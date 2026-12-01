@@ -156,6 +156,23 @@ To run the full unit test suite:
   PYTHONPATH=/data/hereon/wp/user/hailudaw/git_folders/cowriter/cowriter \
     python -m pytest /data/hereon/wp/user/hailudaw/git_folders/cowriter/tests
 
+--------------------------------------------------------------------------------
+5. VISUAL & REPRODUCIBLE README OVERHAUL (March 2026)
+--------------------------------------------------------------------------------
+- Transformed cowriter/README.md into a production-grade, visual developer & author hub:
+  1. Shields.io status badges (Python 3.9+, TeX Live 2022+, 69/69 passing tests, zero-dep core, Apache-2.0, HPC/Maxwell).
+  2. Feature matrix contrasting Socratic Co-writing vs generic generative overwrite.
+  3. Mermaid architecture diagram illustrating CST parsing, local storage, and reactive 3-pane Web Studio.
+  4. Multi-track reproducible environment guides:
+     - Conda/Mamba (environment.yml)
+     - Pure Python Standard Library venv (python3 -m venv)
+     - DESY Maxwell HPC Cluster setup (module load maxwell mamba texlive)
+  5. UI Walkthrough with ASCII 3-pane diagram and screenshot placement specifications.
+  6. Comprehensive CLI reference for `cowriter.parser.cli` (`check`, `blocks`, `bib-check`, `roundtrip`).
+  7. Dual-source literature engine workflow (OpenAlex CSV + references.bib via BM25).
+  8. Overleaf Git synchronization workflow with token caching.
+  9. Privacy, security, and atomic conflict guard guarantees.
+
 ================================================================================
 END OF AI CODING DISCUSSION LOG
 ================================================================================
