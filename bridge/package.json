@@ -1,0 +1,40 @@
+{
+  "name": "cowriter-copilot-bridge",
+  "displayName": "Cowriter Copilot Bridge",
+  "description": "Local OpenAI-compatible loopback bridge to VS Code GitHub Copilot (vscode.lm) for Cowriter. Optional add-on; subject to GitHub Copilot terms.",
+  "version": "1.0.0",
+  "publisher": "cowriter",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "cowriterBridge.authorize",
+        "title": "Cowriter: Authorize & Test GitHub Copilot Bridge"
+      },
+      {
+        "command": "cowriterBridge.status",
+        "title": "Cowriter: Show Copilot Bridge Status"
+      }
+    ],
+    "configuration": {
+      "title": "Cowriter Copilot Bridge",
+      "properties": {
+        "cowriterBridge.port": {
+          "type": "number",
+          "default": 8003,
+          "description": "Localhost port for the OpenAI-compatible Copilot bridge."
+        }
+      }
+    }
+  }
+}

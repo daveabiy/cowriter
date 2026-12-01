@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use Cowriter in your work, please cite it."
+title: "Cowriter: a question-driven LaTeX co-writing studio"
+type: software
+authors:
+  - alias: "daveabiy" 
+  - orchid: https://orcid.org/0009-0008-6817-2219
+license: Apache-2.0
+repository-code: "https://github.com/daveabiy/cowriter"

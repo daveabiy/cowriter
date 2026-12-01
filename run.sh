@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Cowriter launcher. Starts (or restarts) the server in the background.
+#
+# Usage: COWRITER_PROJECT=/path/to/latex/project ./run.sh [--fg] [--stop] [--restart]
+#                [--copilot|--vllm] [--port N] [--model M] [--base-url URL]
+# Environment: see .env.example. Python: COWRITER_PYTHON (default: python3 on PATH).
+set -u
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export COWRITER_PROJECT="${COWRITER_PROJECT:-$PWD}"
+if [[ -f "$DIR/.env" ]]; then set -a; . "$DIR/.env"; set +a; fi
+PORT="${COWRITER_PORT:-8765}"
+DATA_HOME="${COWRITER_HOME:-$HOME/.cowriter}"
+mkdir -p "$DATA_HOME"
+
+SERVER_ARGS=()
+FG_MODE=0
+STOP_ONLY=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --stop) STOP_ONLY=1; shift ;;
+        --restart) shift ;;
+        --copilot|--vscode) SERVER_ARGS+=(--provider vscode_bridge); shift ;;
+        --vllm) SERVER_ARGS+=(--provider local_vllm); shift ;;
+        --provider|--model|--base-url) SERVER_ARGS+=("$1" "${2:-}"); shift 2 ;;
+        --port) PORT="${2:-$PORT}"; export COWRITER_PORT="$PORT"; SERVER_ARGS+=(--port "$PORT"); shift 2 ;;
+        --fg) FG_MODE=1; shift ;;
+        *) SERVER_ARGS+=("$1"); shift ;;
+    esac
+done
+
+PID_FILE="$DATA_HOME/server-$PORT.pid"
+LOG="$DATA_HOME/server-$PORT.log"
+
+stop_server() {
+    if [[ -f "$PID_FILE" ]]; then
+        local pid
+        pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+        if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+            for _ in $(seq 1 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+            kill -KILL "$pid" 2>/dev/null || true
+            echo "Stopped Cowriter (PID $pid)."
+        fi
+        rm -f "$PID_FILE"
+    fi
+}
+
+if [[ "$STOP_ONLY" -eq 1 ]]; then stop_server; exit 0; fi
+
+PYTHON_BIN="${COWRITER_PYTHON:-$(command -v python3 || true)}"
+if [[ -z "$PYTHON_BIN" || ! -x "$PYTHON_BIN" ]]; then
+    echo "ERROR: python3 not found. Set COWRITER_PYTHON." >&2
+    exit 1
+fi
+
+stop_server
+
+if [[ "$FG_MODE" -eq 1 ]]; then
+    exec "$PYTHON_BIN" -u "$DIR/cowriter/server.py" "${SERVER_ARGS[@]}"
+fi
+
+nohup "$PYTHON_BIN" -u "$DIR/cowriter/server.py" "${SERVER_ARGS[@]}" > "$LOG" 2>&1 < /dev/null &
+SERVER_PID=$!
+echo "$SERVER_PID" > "$PID_FILE"
+disown "$SERVER_PID" 2>/dev/null || true
+
+sleep 0.8
+if kill -0 "$SERVER_PID" 2>/dev/null; then
+    cat "$LOG"
+    echo "  (Running in background, PID $SERVER_PID)"
+    echo "  Stop: ./run.sh --stop"
+else
+    echo "ERROR: Server failed to start. Log output:" >&2
+    cat "$LOG" >&2
+    rm -f "$PID_FILE"
+    exit 1
+fi

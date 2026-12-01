@@ -1,0 +1,5 @@
+# Cowriter's server uses only the Python standard library (Python >= 3.9).
+# Optional features:
+faster-whisper   # voice dictation
+piper-tts        # read-aloud
+# vllm           # local LLM serving (see serve_llm.sh)
