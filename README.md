@@ -14,6 +14,7 @@ A local, question-driven co-writing studio for LaTeX theses and papers. Cowriter
 
 ## Quick start
 
+**Demo project (included):**
 ```bash
 git clone https://github.com/daveabiy/cowriter.git && cd cowriter
 cp .env.example .env              # optional; edit the LLM endpoint
@@ -21,10 +22,34 @@ COWRITER_PROJECT=$PWD/demo ./run.sh --fg
 # open http://127.0.0.1:8765
 ```
 
-Point `COWRITER_PROJECT` at your own LaTeX project to use it for real. Requires Python >= 3.9 and `pdflatex`/`bibtex` (set `TEXLIVE_BIN` if they are not on `PATH`). Environment name for conda/mamba users: `mamba env create -f environment.yml && mamba activate refiner`.
+**Your Overleaf project:**
+```bash
+cd /path/to/cowriter
+scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
+# username: git, password: your Overleaf Git token
+```
+
+**Requirements:** Python >= 3.9, `pdflatex`/`bibtex` on PATH (or set `TEXLIVE_BIN`). For conda/mamba: `mamba env create -f environment.yml && mamba activate refiner`.
+
+**Optional:** voice dictation and read-aloud (`pip install faster-whisper piper-tts && scripts/get_voice.sh`), or local LLM (`MODEL=<hf-model-id> ./serve_llm.sh` with vLLM).
+
+## Using your own Overleaf project
+
+Cowriter edits a local folder, so an Overleaf project must first be available as a local git clone.
+
+**Quickest way (Overleaf Git):**
+```bash
+scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
+```
+When prompted, enter `git` as username and your personal Overleaf Git token as the password (Account Settings → Git Integration). The project clones to `~/cowriter-projects/<project-id>` and Cowriter starts automatically.
+
+**Alternative routes:**
+1. **Overleaf -> GitHub -> VS Code:** Menu → Sync → GitHub, then `git clone` your GitHub repo and run `COWRITER_PROJECT=... ./run.sh`.
+2. **Manual Overleaf Git:** `git clone https://git.overleaf.com/<project-id>`, then `COWRITER_PROJECT=... ./run.sh`.
+
+**Workflow:** `git pull` before each session, work in Cowriter, then commit and push (and sync back to Overleaf). Cowriter never pushes for you and keeps state outside the project, so nothing extra ends up in your repo. Make a backup branch first.
 
 Optional local LLM: `MODEL=<hf-model-id> ./serve_llm.sh` (needs vLLM).
-Optional voice: `pip install faster-whisper piper-tts && scripts/get_voice.sh`.
 
 ## Privacy
 
