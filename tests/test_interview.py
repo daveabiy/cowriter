@@ -218,6 +218,7 @@ class InterviewTests(unittest.TestCase):
                     self.assertEqual(source.read_text(), content)
 
     def test_previous_save_line_count_change_rejects_later_stale_span(self):
+        app.set_grouping("zoomed")
         source = self.root / self.file
         source.write_text("First paragraph.\n\nSecond paragraph.\n", encoding="utf-8")
         first, second = app.parse_tex_into_blocks(self.file, app.load_state())
@@ -497,6 +498,7 @@ class InterviewTests(unittest.TestCase):
         self.assertTrue(any(q["id"] == "q_test_anchor" for q in res["section_questions"]))
 
         # 3. Insert a new paragraph before the original text (shifting block index from 0 to 1)
+        app.set_grouping("zoomed")
         new_content = "An introductory header paragraph.\n\nThe sample transmission is measured.\n"
         (self.root / self.file).write_text(new_content, encoding="utf-8")
 

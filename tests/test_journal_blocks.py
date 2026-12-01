@@ -3,7 +3,9 @@
 import unittest
 
 from journal_blocks import (
+    group_chunks,
     group_heading_with_first_paragraph,
+    normalize_mode,
     replace_line_span_preserving_endings,
     section_heading_title,
 )
@@ -104,6 +106,38 @@ class HeadingIntroGroupingTests(unittest.TestCase):
     def test_edit_rejects_bad_line_range(self):
         with self.assertRaises(ValueError):
             replace_line_span_preserving_endings("one\n", 1, 2, "bad")
+
+    def test_heading_attaches_across_comment_chunk(self):
+        lines = [r"\section{Intro}", "% note", "", "First paragraph."]
+        spans = group_chunks(
+            [(1, 1, "heading"), (2, 2, "comment"), (4, 4, "paragraph")], lines, "zoomed"
+        )
+        self.assertEqual(len(spans), 1)
+        self.assertEqual((spans[0].start_line, spans[0].end_line, spans[0].source_index), (1, 4, 2))
+        self.assertEqual(spans[0].member_indexes, (1, 2))
+
+    def test_eagle_merges_section_including_figures_and_subsections(self):
+        lines = [
+            r"\section{One}", "Intro.", r"\begin{figure}", r"\end{figure}",
+            r"\subsection{Sub}", "Sub text.", r"\section{Two}", "Second.",
+        ]
+        chunks = [
+            (1, 1, "heading"), (2, 2, "paragraph"), (3, 4, "figure"),
+            (5, 5, "heading"), (6, 6, "paragraph"), (7, 7, "heading"), (8, 8, "paragraph"),
+        ]
+        spans = group_chunks(chunks, lines, "eagle")
+        self.assertEqual(len(spans), 2)
+        self.assertEqual((spans[0].start_line, spans[0].end_line, spans[0].source_index), (1, 6, 1))
+        self.assertEqual(spans[0].member_indexes, (1, 2, 3, 4))
+        self.assertEqual((spans[1].start_line, spans[1].end_line, spans[1].source_index), (7, 8, 6))
+
+    def test_legacy_mode_aliases(self):
+        self.assertEqual(normalize_mode("fine"), "zoomed")
+        self.assertEqual(normalize_mode("heading_paragraph"), "zoomed")
+        self.assertEqual(normalize_mode("short"), "normal")
+        self.assertEqual(normalize_mode("medium"), "normal")
+        self.assertEqual(normalize_mode("section"), "eagle")
+        self.assertEqual(normalize_mode("unknown"), "normal")
 
 
 if __name__ == "__main__":

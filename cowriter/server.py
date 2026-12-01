@@ -458,7 +458,10 @@ def save_interview_answer(
             if THESIS_ROOT.resolve() not in target.parents or not target.is_file():
                 raise InterviewAnswerError(409, {**current, "error": "Source file unavailable"})
             blocks = parse_tex_into_blocks(id_file, state)
-            block = next((b for b in blocks if b["id"] == block_id), None)
+            block = next(
+                (b for b in blocks if b["id"] == block_id or block_id in (b.get("member_ids") or ())),
+                None,
+            )
             if block is None:
                 raise InterviewAnswerError(409, {**current, "error": "Source block unavailable"})
             # block_index is the card position; the id suffix is the raw parser chunk index.

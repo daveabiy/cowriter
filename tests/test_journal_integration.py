@@ -38,6 +38,10 @@ class JournalFixture(unittest.TestCase):
 
 
 class JournalIntegrationTests(JournalFixture):
+    def setUp(self):
+        super().setUp()
+        app.set_grouping("zoomed")
+
     def test_role_environments_match_segmenter(self):
         self.assertEqual(set(journal_blocks.ROLE_ENVIRONMENTS), segmenter.ATOMIC_ENVS)
 
@@ -74,6 +78,7 @@ class JournalIntegrationTests(JournalFixture):
         self.write("\\section{S}\n\nFirst.\n\nSecond.\n")
         q = {"id": "q1", "question": "Why?", "answer": ""}
         app.save_state({"blocks": {FILE + "::block_2": {"questions": [q]}}, "citations": {}})
+        app.set_grouping("zoomed")
         first, second = self.blocks()
         self.assertEqual(first["questions"], [])
         self.assertEqual([x["id"] for x in second["questions"]], ["q1"])
@@ -84,6 +89,7 @@ class JournalIntegrationTests(JournalFixture):
         block_id = FILE + "::block_2"
         app.save_state({"blocks": {block_id: {"questions": [
             {"id": "q1", "question": "Why?", "answer": ""}]}}, "citations": {}})
+        app.set_grouping("zoomed")
         ok = app.save_interview_answer(block_id, "q1", "a", rel_file=FILE, block_index=1)
         self.assertTrue(ok["ok"])
         with self.assertRaises(app.InterviewAnswerError) as ctx:
@@ -134,26 +140,39 @@ class AdaptiveGroupingTests(JournalFixture):
     def test_card_counts_per_mode(self):
         self.write(SAMPLE)
         counts = {m: len(self.cards(m)) for m in journal_blocks.GROUPING_MODES}
-        # fine: heading, 3 paragraphs, figure, paragraph
-        self.assertEqual(counts, {"fine": 6, "heading_paragraph": 5, "short": 4,
-                                  "medium": 3, "section": 3})
+        # zoomed: heading+p1, p2, p3, figure, after; normal: heading+p1+p2+p3, figure, after; eagle: whole section
+        self.assertEqual(counts, {"eagle": 1, "normal": 3, "zoomed": 5})
 
-    def test_ids_stay_first_paragraph_and_figure_is_a_boundary(self):
+    def test_normal_keeps_figure_boundary_and_eagle_merges_everything(self):
         self.write(SAMPLE)
-        cards = self.cards("section")
-        self.assertEqual(cards[0]["id"], FILE + "::block_1")
-        self.assertEqual(cards[0]["member_ids"], [FILE + f"::block_{i}" for i in (1, 2, 3)])
-        self.assertEqual(cards[1]["kind"], "figure")
-        self.assertEqual(cards[2]["content"], "After figure.")
+        normal = self.cards("normal")
+        self.assertEqual(normal[0]["id"], FILE + "::block_1")
+        self.assertEqual(normal[0]["member_ids"], [FILE + f"::block_{i}" for i in (1, 2, 3)])
+        self.assertEqual(normal[1]["kind"], "figure")
+        self.assertEqual(normal[2]["content"], "After figure.")
+
+        eagle = self.cards("eagle")
+        self.assertEqual(len(eagle), 1)
+        self.assertEqual(eagle[0]["id"], FILE + "::block_1")
+        self.assertEqual(eagle[0]["member_ids"], [FILE + f"::block_{i}" for i in (1, 2, 3, 4, 5)])
+        self.assertIn("\\begin{figure}", eagle[0]["content"])
+        self.assertIn("After figure.", eagle[0]["content"])
+
+    def test_heading_followed_by_comment_never_becomes_lonely_title_card(self):
+        self.write("\\section{Intro}\n% comment line\n\nFirst paragraph.\n\nSecond.\n")
+        zoomed = self.cards("zoomed")
+        self.assertEqual(len(zoomed), 2)
+        self.assertIn("\\section{Intro}", zoomed[0]["content"])
+        self.assertIn("First paragraph.", zoomed[0]["content"])
 
     def test_file_override_and_reset(self):
         self.write(SAMPLE)
-        app.set_grouping("section")
-        app.set_grouping("fine", FILE)
-        self.assertEqual(len(self.blocks()), 6)
+        app.set_grouping("eagle")
+        app.set_grouping("zoomed", FILE)
+        self.assertEqual(len(self.blocks()), 5)
         self.assertTrue(app.grouping_info(app.load_state(), FILE)["file_override"])
         app.set_grouping(None, FILE, reset=True)
-        self.assertEqual(len(self.blocks()), 3)
+        self.assertEqual(len(self.blocks()), 1)
         with self.assertRaises(ValueError):
             app.set_grouping("nope")
 
@@ -163,7 +182,7 @@ class AdaptiveGroupingTests(JournalFixture):
             FILE + "::block_1": {"status": "verified"},
             FILE + "::block_2": {"status": "needs_work", "comment": "tighten this"},
         }, "citations": {}})
-        card = self.cards("section")[0]
+        card = self.cards("normal")[0]
         self.assertEqual(card["status"], "unreviewed")  # block_3 has no state yet
         self.assertEqual(card["comment"], "tighten this")
         app.update_block_in_file(
@@ -174,16 +193,15 @@ class AdaptiveGroupingTests(JournalFixture):
         card = self.blocks()[0]
         self.assertEqual(card["status"], "verified")
         self.assertEqual(card["comment"], "tighten this\nalso merge")
-        fine = self.cards("fine")
-        self.assertEqual({b["status"] for b in fine[:4]} - {"verified"}, {"unreviewed"})  # heading only
-        self.assertEqual([b["status"] for b in fine[1:4]], ["verified"] * 3)
-        self.assertEqual(sum(1 for b in fine if b["comment"]), 1)
+        zoomed = self.cards("zoomed")
+        self.assertEqual([b["status"] for b in zoomed[:3]], ["verified"] * 3)
+        self.assertEqual(sum(1 for b in zoomed if b["comment"]), 1)
 
     def test_member_questions_land_on_the_card_once(self):
         self.write(SAMPLE)
         q = {"id": "q9", "question": "Why?", "answer": ""}
-        app.save_state({"blocks": {FILE + "::block_3": {"questions": [q]}}, "citations": {}})
-        card = self.cards("section")[0]
+        app.save_state({"blocks": {FILE + "::block_5": {"questions": [q]}}, "citations": {}})
+        card = self.cards("eagle")[0]
         self.assertEqual([x["id"] for x in card["questions"]], ["q9"])
 
     def test_summarize_questions_llm_and_local_fallback(self):
@@ -192,7 +210,7 @@ class AdaptiveGroupingTests(JournalFixture):
             {"id": "a", "question": "Define x?", "answer": "done", "category": "clarity"},
             {"id": "b", "question": "Why this unit?", "answer": "", "category": "units"},
         ]}}, "citations": {}})
-        app.set_grouping("section")
+        app.set_grouping("normal")
         with patch.object(app, "call_local_llm", return_value="Theme summary"):
             out = app.summarize_questions(FILE, "card", 0)
         self.assertEqual((out["source"], out["summary"], out["count"], out["open"]),
