@@ -4970,7 +4970,79 @@
   }
 
   function llmProvName(p) {
-    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : "Local vLLM";
+    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT plan" : "Local vLLM";
+  }
+
+  let cgStatus = null;
+  let cgLogin = null;
+  let cgPoll = null;
+  async function refreshChatgpt() {
+    try {
+      const q = cgLogin ? "?login_id=" + encodeURIComponent(cgLogin.login_id) : "";
+      const res = await fetch("/api/chatgpt/status" + q);
+      if (res.ok) cgStatus = await res.json();
+    } catch (e) {}
+    if (cgLogin && cgStatus && cgStatus.login_status && cgStatus.login_status !== "waiting") {
+      clearInterval(cgPoll); cgPoll = null; cgLogin = null;
+      if (cgStatus.state === "usage_authorized") { await refreshLlmStatus(); showToast("Signed in with ChatGPT"); }
+      else if (cgStatus.error) showToast(cgStatus.error.message);
+    }
+    renderInspector();
+  }
+  async function chatgptPost(action, body) {
+    const res = await fetch("/api/chatgpt/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    const data = await res.json();
+    if (!res.ok) showToast(data.error || "ChatGPT request failed");
+    return data;
+  }
+  async function chatgptLogin(opts) {
+    const data = await chatgptPost("login_start", opts);
+    if (!data.login_id) return;
+    cgLogin = data;
+    if (cgPoll) clearInterval(cgPoll);
+    cgPoll = setInterval(refreshChatgpt, 2000);
+    await refreshChatgpt();
+  }
+  async function chatgptLogout() {
+    const data = await chatgptPost("logout", {});
+    showToast(data.revoked === false ? "Signed out locally; remote revocation failed. Review sessions at chatgpt.com." : "Signed out of ChatGPT");
+    await refreshChatgpt();
+    await refreshLlmStatus();
+  }
+  async function chatgptSelect(id) { await chatgptPost("select", { profile_id: id }); await refreshChatgpt(); await refreshLlmStatus(); }
+  function chatgptAck() { localStorage.setItem("cowriter_chatgpt_ack", "1"); renderInspector(); }
+  function chatgptCardHtml(cfg) {
+    const st = cgStatus || { state: "signed_out", profiles: [] };
+    const acct = st.account;
+    const labels = {
+      signed_out: "Not signed in", in_progress: "Waiting for sign-in in your browser…",
+      identity_only: "Identity verified; plan usage is not authorized",
+      usage_authorized: "Plan usage authorized", session_expired: "Session expired",
+      usage_limit: "ChatGPT usage limit reached", connection_error: "Connection problem"
+    };
+    const errMsg = st.error ? `<div style="color:var(--red);margin:4px 0;">${escapeHtml(st.error.message)}</div>` : "";
+    const limit = st.state === "usage_limit"
+      ? `<a class="primary" style="display:inline-block;padding:4px 10px;border-radius:6px;" href="${escapeHtml(st.usage_url)}" target="_blank" rel="noopener">Manage usage</a>` : "";
+    const crypto = st.crypto_available === false ? `<div style="color:var(--red);">Install the optional package on the server: <code>pip install cryptography</code></div>` : "";
+    const ack = (st.state === "usage_authorized" && !localStorage.getItem("cowriter_chatgpt_ack"))
+      ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>You're using your ChatGPT plan</strong><br/>Requests from Cowriter count against your ChatGPT usage limits.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
+    const remote = cgLogin ? `<details open style="margin-top:6px;"><summary>Browser did not open?</summary>
+      <div style="word-break:break-all;">Open this link on the machine running your browser, signing in on OpenAI's site only:<br/><input readonly style="width:100%;" value="${escapeHtml(cgLogin.auth_url)}" onclick="this.select()"/>
+      <small>The sign-in returns to <code>127.0.0.1:${cgLogin.port}</code> on the Cowriter host. On a remote host, forward that port (<code>ssh -L ${cgLogin.port}:127.0.0.1:${cgLogin.port} host</code>) or sign in on your laptop with <code>chatgpt_login.py</code> (see README).</small></div></details>` : "";
+    const accounts = (st.profiles || []).length > 1 ? `<select onchange="chatgptSelect(this.value)" style="width:100%;margin:4px 0;">${st.profiles.map(p => `<option value="${escapeHtml(p.id)}" ${acct && p.id === acct.id ? "selected" : ""}>${escapeHtml(p.label || p.id)}${p.sharing ? "" : " (signed out)"}</option>`).join("")}</select>` : "";
+    return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;display:${cfg.provider === "chatgpt" ? "block" : "none"};">
+      <div style="font-weight:700;">Use your ChatGPT plan</div>
+      <div style="margin:4px 0;">${labels[st.state] || st.state}${acct && acct.email ? ` &mdash; ${escapeHtml(acct.email)}` : ""}</div>
+      ${errMsg}${crypto}${ack}${accounts}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${st.state === "usage_authorized" || st.state === "usage_limit" ? "" : `<button class="primary" onclick="chatgptLogin({})">Continue with ChatGPT</button>`}
+        ${(st.profiles || []).length ? `<button onclick="chatgptLogin({new_account:true})">Add account</button>` : ""}
+        ${st.state === "usage_authorized" || st.state === "usage_limit" ? `<button onclick="chatgptLogout()">Sign out</button>` : ""}
+        ${limit}
+        <a href="${escapeHtml(st.usage_url || "https://chatgpt.com/settings/usage")}" target="_blank" rel="noopener" style="align-self:center;">Manage usage</a>
+      </div>${remote}
+      <small>Sign-in happens on OpenAI's site; Cowriter never sees your password. Plan usage is for local, open-source projects. Tokens stay in a private file outside your thesis project.</small>
+    </div>`;
   }
 
   async function openrouterLogin() {
@@ -6074,6 +6146,7 @@
       const copilotModels = (llmStatus && llmStatus.copilot_models) || [];
       const isCopilot = cfg.provider === "vscode_bridge";
       const isOpenRouter = cfg.provider === "openrouter";
+      if (!cgStatus) refreshChatgpt();
       const logContent = logData.markdown || logData.content || "";
       const logFile = logData.file || logData.log_file || "";
 
@@ -6088,11 +6161,13 @@
             <div>
               <label style="font-weight:700;color:var(--muted);">Active LLM Backend:</label>
               <select id="llmProviderSelect" style="width:100%;margin-top:3px;" onchange="quickSwitchLlmBackend(this.value)">
-                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter ? 'selected' : ''}>Local vLLM Server (Port 8001 — Qwen3-235B / 32B)</option>
+                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter && cfg.provider !== 'chatgpt' ? 'selected' : ''}>Local vLLM Server (Port 8001 — Qwen3-235B / 32B)</option>
                 <option value="vscode_bridge" ${isCopilot ? 'selected' : ''}>GitHub Copilot via VS Code Bridge (Port 8002 — Zero GPUs)</option>
                 <option value="openrouter" ${isOpenRouter ? 'selected' : ''}>OpenRouter (ChatGPT, Claude, Gemini… via login)</option>
+                <option value="chatgpt" ${cfg.provider === 'chatgpt' ? 'selected' : ''}>Continue with ChatGPT (your plan)</option>
               </select>
             </div>
+            ${chatgptCardHtml(cfg)}
             <div style="border:1px solid var(--border);border-radius:8px;padding:8px;display:${isOpenRouter ? 'block' : 'none'};">
               <div style="font-weight:700;margin-bottom:6px;">OpenRouter: ${cfg.openrouter_logged_in ? 'logged in' : 'not logged in'}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -6151,7 +6226,9 @@
 
     const activeProv = (llmStatus && llmStatus.config && llmStatus.config.provider) || "local_vllm";
     const activeModelsList = (llmStatus && llmStatus.available_models) || [modelName];
-    const badgeLabel = activeProv === "openrouter"
+    const badgeLabel = activeProv === "chatgpt"
+      ? (isOnline ? "● Using ChatGPT plan" : "○ ChatGPT: sign in")
+      : activeProv === "openrouter"
       ? (isOnline ? "● OpenRouter Online" : (llmStatus && llmStatus.config && llmStatus.config.openrouter_logged_in ? "○ OpenRouter Offline" : "○ OpenRouter: log in"))
       : activeProv === "vscode_bridge"
       ? (isOnline ? "● Copilot Online" : "○ Copilot Bridge Offline")
@@ -6165,10 +6242,12 @@
             ${badgeLabel}
           </span>
           <select style="font-size:11px;padding:2px 6px;width:auto;" title="Switch LLM Backend" onchange="quickSwitchLlmBackend(this.value)">
-            <option value="local_vllm" ${activeProv !== 'vscode_bridge' && activeProv !== 'openrouter' ? 'selected' : ''}>vLLM</option>
+            <option value="local_vllm" ${activeProv !== 'vscode_bridge' && activeProv !== 'openrouter' && activeProv !== 'chatgpt' ? 'selected' : ''}>vLLM</option>
             <option value="vscode_bridge" ${activeProv === 'vscode_bridge' ? 'selected' : ''}>Copilot</option>
             <option value="openrouter" ${activeProv === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
+            <option value="chatgpt" ${activeProv === 'chatgpt' ? 'selected' : ''}>ChatGPT plan</option>
           </select>
+          ${activeProv === 'chatgpt' ? `<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" style="font-size:11px;">Manage usage</a>` : ''}
           <select style="font-size:11px;padding:2px 6px;width:auto;max-width:155px;" title="Select active LLM model" onchange="quickSwitchLlmBackend('${activeProv}', this.value)">
             ${activeModelsList.map(m => `<option value="${escapeHtml(m)}" ${m === modelName ? 'selected' : ''}>${escapeHtml(m.split('/').pop())}</option>`).join("")}
           </select>
