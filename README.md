@@ -441,6 +441,7 @@ git -C ~/cowriter-projects/<project-id> push origin main
 * **Atomic Mutations with Pre-Save Conflict Guards:**
   - Before writing to disk, Cowriter compares the expected source hash against the live file.
   - An automatic timestamped backup is generated in `state/backups/` prior to every modification.
+  - **Restoring a backup:** backups are named `YYYYMMDD_HHMMSS__<path with / written as __>` inside `~/.cowriter/<project>-<hash>/state/backups/` (the newest 50 per file are kept). Copy the one you want over the file in your project.
 * **LLM Data Privacy:** Text is sent *only* to the LLM backend configured in your local `.env`. If using local vLLM or Ollama, zero data leaves your workstation or cluster.
 * **OpenRouter and Copilot send text off-machine:** Only choose these for text you are comfortable sharing with those providers. The OpenRouter key is stored with 0600 permissions and never returned to the browser (details in [Choose an AI Backend](#-choose-an-ai-backend)).
 
@@ -461,14 +462,14 @@ python3 -m pytest
 platform linux -- Python 3.12.16, pytest-9.2.0
 .............................................................. [ 82%]
 .............                                                    [100%]
-75 passed in 0.39s
+96 passed in 0.44s
 ```
 
 ---
 
 ## 📜 License & Academic Attribution
 
-Cowriter is distributed under the **Apache License 2.0** with an accompanying `NOTICE` file. If you use Cowriter to assist in preparing a doctoral dissertation, academic paper, or scientific monograph, please cite the project:
+Cowriter is distributed under the **Apache License 2.0** with an accompanying `NOTICE` file. See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute and [CHANGELOG.md](CHANGELOG.md) for releases. If you use Cowriter to assist in preparing a doctoral dissertation, academic paper, or scientific monograph, please cite the project:
 
 ```bibtex
 @software{cowriter2026,

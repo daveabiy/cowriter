@@ -1,0 +1,20 @@
+name: Bug report
+description: Something else does not work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Ideally using the bundled `demo/` project.
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Python version, OS, LLM backend, and the tail of `~/.cowriter/server-<port>.log` (remove keys or private text).
