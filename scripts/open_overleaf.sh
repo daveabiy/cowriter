@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Clone (or update) an Overleaf project via Overleaf Git and start Cowriter on it.
 #
-# Usage: scripts/open_overleaf.sh <overleaf-project-url-or-id> [target-dir]
+# Usage: scripts/open_overleaf.sh <overleaf-project-url-or-id> [target-dir] [run.sh-args...]
 #   e.g. scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
+#   e.g. scripts/open_overleaf.sh 6aabe6a0b34331f9a568aa5c "" --port 8766
+#   e.g. scripts/open_overleaf.sh 6aabe6a0b34331f9a568aa5c "" --fg
 #
 # Authentication (choose one):
 #   1. Set OVERLEAF_GIT_TOKEN env var (non-interactive, recommended):
@@ -16,9 +18,10 @@
 #
 # Your Overleaf Git token is in Account Settings -> Git Integration.
 # The clone lives outside the Cowriter repo.
+# Additional arguments are passed to run.sh (see run.sh --help for options).
 set -euo pipefail
 
-ARG="${1:?Usage: $0 <overleaf-project-url-or-id> [target-dir]}"
+ARG="${1:?Usage: $0 <overleaf-project-url-or-id> [target-dir] [run.sh-args...]}"
 ID="${ARG##*/}"
 if [[ ! "$ID" =~ ^[0-9a-f]{24}$ ]]; then
     echo "ERROR: could not find a 24-character Overleaf project id in '$ARG'." >&2
@@ -43,6 +46,7 @@ if [[ -d "$DIR/.git" ]]; then
 else
     mkdir -p "$(dirname "$DIR")"
     git clone "$GIT_URL" "$DIR"
+fi
 fi
 
 echo "Project ready in $DIR"
