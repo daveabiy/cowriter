@@ -1380,6 +1380,9 @@
 
   <select id="chapterSelect" onchange="onChapterChange()"></select>
   <select id="fileSelect" onchange="onFileChange()"></select>
+  <select id="groupDefaultSelect" onchange="changeGrouping('default')" title="Project-wide card size"></select>
+  <select id="groupFileSelect" onchange="changeGrouping('file')" title="Card size for this file only"></select>
+  <button onclick="openQuestionSummary()" title="Summarize all questions of this card, section or file">Σ Questions</button>
 
   <div class="pill-group">
     <button id="filterAll" class="active" onclick="setFilter('all')">All Chunks</button>
@@ -2414,7 +2417,54 @@
     const data = await res.json();
     allBlocks = data.blocks || [];
     fileCitations = data.citations || {};
+    renderGroupingControls(data.grouping);
     applyFilter(keepBlockIdx);
+  }
+
+  function renderGroupingControls(g) {
+    if (!g) return;
+    const def = document.getElementById("groupDefaultSelect");
+    const fil = document.getElementById("groupFileSelect");
+    def.innerHTML = g.modes.map(m => `<option value="${m.id}">Project: ${escapeHtml(m.label)}</option>`).join("");
+    def.value = g.default;
+    const label = (g.modes.find(m => m.id === g.default) || {}).label || g.default;
+    fil.innerHTML = `<option value="">This file: project default (${escapeHtml(label)})</option>` +
+      g.modes.map(m => `<option value="${m.id}">This file: ${escapeHtml(m.label)}</option>`).join("");
+    fil.value = g.file_override ? g.mode : "";
+  }
+
+  async function changeGrouping(which) {
+    const body = which === "default"
+      ? { mode: document.getElementById("groupDefaultSelect").value }
+      : { file: currentFile, mode: document.getElementById("groupFileSelect").value, reset: !document.getElementById("groupFileSelect").value };
+    const res = await fetch("/api/grouping", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) { showToast("Could not change grouping"); return; }
+    await reloadCurrentFile(0);
+    showToast("Cards regrouped");
+  }
+
+  async function openQuestionSummary(scope = "card") {
+    let panel = document.getElementById("qSummaryPanel");
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "qSummaryPanel";
+      panel.style.cssText = "position:fixed;right:20px;top:70px;width:460px;max-height:70vh;overflow:auto;z-index:9999;background:var(--bg-card,#fff);color:inherit;border:1px solid #888;border-radius:8px;padding:12px;box-shadow:0 4px 18px rgba(0,0,0,.35);";
+      document.body.appendChild(panel);
+    }
+    panel.innerHTML = `<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><b style="flex:1">Question summary</b>` +
+      ["card", "section", "file"].map(s => `<button ${s === scope ? "class=primary" : ""} onclick="openQuestionSummary('${s}')">${s}</button>`).join("") +
+      `<button onclick="this.closest('#qSummaryPanel').remove()">✕</button></div><div id="qSummaryBody">Summarizing…</div>`;
+    const idx = filteredIndices[activePos];
+    try {
+      const res = await fetch("/api/summarize_questions", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file: currentFile, scope, block_index: idx ?? null }) });
+      const d = await res.json();
+      document.getElementById("qSummaryBody").innerHTML = d.count
+        ? `<div style="opacity:.7;margin-bottom:6px">${d.count} questions, ${d.open} open · ${d.source === "llm" ? "AI summary" : "plain list"}</div><div style="white-space:pre-wrap">${escapeHtml(d.summary)}</div>`
+        : "No questions yet.";
+    } catch (e) {
+      document.getElementById("qSummaryBody").textContent = "Could not summarize questions.";
+    }
   }
 
   function setFilter(f) {
@@ -3344,7 +3394,8 @@
     if (cardEl) {
       cardEl.classList.toggle("verified-card", b.status === "verified");
     }
-    const blockKindLabel = b.heading_start_line ? "HEADING + FIRST PARAGRAPH" : (b.role || b.kind).toUpperCase();
+    const blockKindLabel = (b.member_count > 1 ? `${b.member_count} PARAGRAPHS · ` : "") +
+      (b.heading_start_line ? "HEADING + FIRST PARAGRAPH" : (b.role || b.kind).toUpperCase());
     meta.textContent = `${b.file} · Lines ${b.start_line}–${b.end_line} · ${blockKindLabel} · [${b.status.toUpperCase()}]`;
     posInd.textContent = `Step ${activePos + 1} of ${filteredIndices.length}`;
     document.getElementById("citeCount").textContent = b.citations.length;

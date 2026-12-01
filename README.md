@@ -296,6 +296,9 @@ Cowriter provides real-time scholarly challenge through distinct persona viewpoi
    Caption: Side-by-side KaTeX mathematical verification and synchronized PDF render.
 ```
 
+### 4. Adaptive Card Size
+Choose how many paragraphs stay together on one review card with the two dropdowns in the toolbar: **Project** sets the default for every file, **This file** overrides it for one file. Levels: fine (one paragraph), heading + first paragraph (default), short (~120 words), medium (~300 words), whole section. Figures, tables, headings and abstract/theorem/proof blocks always stay on their own card. A merged card shows the questions, notes and TODOs of all its paragraphs, takes the least complete status, and saving it updates every paragraph. **Σ Questions** summarizes the questions of a card, section or file.
+
 ---
 
 ## 🛠️ Standalone LaTeX Parser & CLI Toolkit

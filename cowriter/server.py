@@ -937,6 +937,86 @@ def _resolve_best_quote_in_block(active_tex: str, question_text: str, explicit_q
     return best_seg[:140]
 
 
+_STATUS_ORDER = ("unreviewed", "needs_work", "verified")
+
+
+def get_grouping_mode(state: Dict[str, Any], rel_path: str) -> str:
+    """Effective card grouping: per-file override, else project default."""
+    cfg = (state.get("settings") or {}).get("grouping") or {}
+    return journal_blocks.normalize_mode((cfg.get("files") or {}).get(rel_path) or cfg.get("default"))
+
+
+def _unique_lines(texts: List[str]) -> str:
+    seen: List[str] = []
+    for text in texts:
+        for line in (text or "").splitlines():
+            if line.strip() and line not in seen:
+                seen.append(line)
+    return "\n".join(seen)
+
+
+def _merge_member_state(
+    rel_path: str,
+    state: Dict[str, Any],
+    span: Any,
+    saved: Dict[str, Any],
+    chunk_text: str,
+    heading_content: str,
+    lines: List[str],
+    raw_chunks: List[Tuple[int, int, str]],
+) -> Dict[str, Any]:
+    """Combine the saved review state of every block folded into one card.
+
+    Status is the least complete one (a card is verified only if all its blocks
+    are); comments and to-dos are merged without duplicates; questions are
+    merged by id. Saving the card writes the result back (see update_block_in_file).
+    """
+    stored = state.get("blocks", {})
+    states = [stored.get(f"{rel_path}::block_{m}", {}) for m in span.member_indexes]
+    if len(states) <= 1:
+        return {
+            "status": saved.get("status", "unreviewed"),
+            "comment": saved.get("comment", ""),
+            "prof_comment": saved.get("prof_comment", ""),
+            "prof_resolved": saved.get("prof_resolved", False),
+            "todos": saved.get("todos", []),
+            "original_snapshot": saved.get("original_snapshot", chunk_text),
+            "questions": saved.get("questions", []),
+            "removed_questions": saved.get("removed_questions", []),
+        }
+
+    def lowest(values: List[str]) -> str:
+        return min(values, key=lambda s: _STATUS_ORDER.index(s) if s in _STATUS_ORDER else 0)
+
+    def unique_by(key: str, items: List[Any]) -> List[Any]:
+        out, seen = [], set()
+        for item in items:
+            marker = item.get(key) if isinstance(item, dict) else item
+            if marker not in seen:
+                seen.add(marker)
+                out.append(item)
+        return out
+
+    with_prof = [st for st in states if st.get("prof_comment")]
+    snapshot = chunk_text
+    if any(st.get("original_snapshot") for st in states):
+        parts = [heading_content] if heading_content else []
+        for m, st in zip(span.member_indexes, states):
+            s_line, e_line, _ = raw_chunks[m]
+            parts.append(st.get("original_snapshot") or "\n".join(lines[s_line - 1:e_line]))
+        snapshot = "\n\n".join(parts)
+    return {
+        "status": lowest([st.get("status", "unreviewed") for st in states]),
+        "comment": _unique_lines([st.get("comment", "") for st in states]),
+        "prof_comment": _unique_lines([st.get("prof_comment", "") for st in states]),
+        "prof_resolved": all(st.get("prof_resolved", False) for st in with_prof) if with_prof else False,
+        "todos": unique_by("", [t for st in states for t in (st.get("todos") or [])]),
+        "original_snapshot": snapshot,
+        "questions": unique_by("id", [q for st in states for q in (st.get("questions") or [])]),
+        "removed_questions": unique_by("id", [q for st in states for q in (st.get("removed_questions") or [])]),
+    }
+
+
 def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     Splits a .tex file into lossless line-span blocks so editing any block
@@ -949,7 +1029,7 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
     lines = text.splitlines()
 
     raw_chunks = segment_lines(lines)
-    spans = journal_blocks.group_heading_with_first_paragraph(raw_chunks, lines)
+    spans = journal_blocks.group_chunks(raw_chunks, lines, get_grouping_mode(state, rel_path))
 
     blocks: List[Dict[str, Any]] = []
     current_section = "Root"
@@ -972,6 +1052,10 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
         content_hash = hashlib.sha1(chunk_text.strip().encode("utf-8")).hexdigest()[:10]
         stable_key = f"{rel_path}::block_{span.source_index}"
         saved = state.get("blocks", {}).get(stable_key, {})
+        merged = _merge_member_state(
+            rel_path, state, span, saved, chunk_text, heading_content, lines, raw_chunks
+        )
+        member_ids = [f"{rel_path}::block_{m}" for m in span.member_indexes] or [stable_key]
 
         citations = extract_citations(chunk_text)
         refs = extract_refs(chunk_text)
@@ -1003,6 +1087,8 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
             "kind": kind,
             "role": span.role,
             "source_block_index": span.source_index,
+            "member_ids": member_ids,
+            "member_count": len(member_ids),
             "heading_content": heading_content if span.heading_start_line is not None else "",
             "heading_start_line": span.heading_start_line,
             "heading_end_line": span.heading_end_line,
@@ -1015,14 +1101,14 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
             "figures": figures,
             "caption": caption_text,
             "inline_comments": inline_comments,
-            "status": saved.get("status", "unreviewed"),
-            "comment": saved.get("comment", ""),
-            "prof_comment": saved.get("prof_comment", ""),
-            "prof_resolved": saved.get("prof_resolved", False),
-            "todos": saved.get("todos", []),
-            "original_snapshot": saved.get("original_snapshot", chunk_text),
-            "questions": [{**q, "answer_revision": q.get("answer_revision", 0)} for q in saved.get("questions", [])],
-            "removed_questions": [{**q, "answer_revision": q.get("answer_revision", 0)} for q in saved.get("removed_questions", [])],
+            "status": merged["status"],
+            "comment": merged["comment"],
+            "prof_comment": merged["prof_comment"],
+            "prof_resolved": merged["prof_resolved"],
+            "todos": merged["todos"],
+            "original_snapshot": merged["original_snapshot"],
+            "questions": [{**q, "answer_revision": q.get("answer_revision", 0)} for q in merged["questions"]],
+            "removed_questions": [{**q, "answer_revision": q.get("answer_revision", 0)} for q in merged["removed_questions"]],
             "chat_history": saved.get("chat_history", []),
             "grammar_suggestions": saved.get("grammar_fixes", []),
             "figure_analysis": saved.get("figure_analysis", None),
@@ -1054,6 +1140,8 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
         raw_to_pos: Dict[int, int] = {}
         for pos, sp in enumerate(spans):
             raw_to_pos[sp.source_index] = pos
+            for member in sp.member_indexes:
+                raw_to_pos[member] = pos
             if sp.heading_source_index is not None:
                 raw_to_pos[sp.heading_source_index] = pos
 
@@ -1997,23 +2085,53 @@ def update_block_in_file(
         raise ValueError(f"Invalid file path: {rel_file}")
 
     original_text = _read_text_exact(target)
+    # When the card merges several blocks, the review state is written back to every
+    # member (with the original text of each) so the card behaves the same at any grouping.
+    members: List[Tuple[str, str]] = []
+    block_now = next((b for b in parse_tex_into_blocks(rel_file, load_state())
+                      if b["id"] == block_id), None)
+    if (block_now and block_now.get("member_count", 1) > 1
+            and (block_now["start_line"], block_now["end_line"]) == (start_line, end_line)):
+        old_lines = original_text.splitlines()
+        raw = segment_lines(old_lines)
+        for member_id in block_now["member_ids"]:
+            m = int(member_id.rpartition("::block_")[2])
+            if m < len(raw):
+                members.append((member_id, "\n".join(old_lines[raw[m][0] - 1:raw[m][1]])))
     new_text, old_chunk = journal_blocks.replace_line_span_preserving_endings(
         original_text, start_line, end_line, new_content
     )
     backup_name = create_backup(rel_file)
     _write_text_atomic(target, new_text)
 
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
     with state_transaction() as state:
-        prev = state.setdefault("blocks", {}).get(block_id, {})
-        state["blocks"][block_id] = {
+        stored = state.setdefault("blocks", {})
+        member_text = dict(members)
+        for member_id, text in members:
+            if member_id == block_id:
+                continue
+            member_prev = stored.get(member_id, {})
+            stored[member_id] = {
+                **member_prev,
+                "status": status,
+                "comment": "",
+                "prof_comment": "",
+                "prof_resolved": prof_resolved,
+                "todos": [],
+                "original_snapshot": member_prev.get("original_snapshot") or text,
+                "updated_at": now,
+            }
+        prev = stored.get(block_id, {})
+        stored[block_id] = {
             **prev,
             "status": status,
             "comment": comment,
             "prof_comment": prof_comment,
             "prof_resolved": prof_resolved,
             "todos": todos,
-            "original_snapshot": prev.get("original_snapshot") or old_chunk,
-            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "original_snapshot": prev.get("original_snapshot") or member_text.get(block_id) or old_chunk,
+            "updated_at": now,
         }
     return {"ok": True, "backup": backup_name}
 
@@ -2036,6 +2154,89 @@ def insert_block_in_file(rel_file: str, after_line: int, new_content: str) -> Di
     addition = newline + body + newline + newline
     _write_text_atomic(target, "".join(head) + addition + "".join(source_lines[insert_idx:]))
     return {"ok": True, "backup": backup_name}
+
+
+def grouping_info(state: Dict[str, Any], rel_file: str = "") -> Dict[str, Any]:
+    cfg = (state.get("settings") or {}).get("grouping") or {}
+    return {
+        "modes": [{"id": k, "label": v[0]} for k, v in journal_blocks.GROUPING_MODES.items()],
+        "default": journal_blocks.normalize_mode(cfg.get("default")),
+        "mode": get_grouping_mode(state, rel_file),
+        "file_override": bool(rel_file and (cfg.get("files") or {}).get(rel_file)),
+    }
+
+
+def set_grouping(mode: Optional[str], rel_file: str = "", reset: bool = False) -> Dict[str, Any]:
+    """Set the project default (no file) or a per-file override; `reset` removes an override."""
+    if not reset and mode not in journal_blocks.GROUPING_MODES:
+        raise ValueError("Unknown grouping mode")
+    with state_transaction() as state:
+        cfg = state.setdefault("settings", {}).setdefault("grouping", {})
+        if rel_file:
+            files = cfg.setdefault("files", {})
+            if reset:
+                files.pop(rel_file, None)
+            else:
+                files[rel_file] = mode
+        elif not reset:
+            cfg["default"] = mode
+        return grouping_info(state, rel_file)
+
+
+def _collect_questions(rel_file: str, scope: str, block_index: Optional[int]) -> List[Dict[str, Any]]:
+    blocks = parse_tex_into_blocks(rel_file, load_state())
+    anchor = blocks[block_index] if block_index is not None and 0 <= block_index < len(blocks) else None
+    if scope == "card" and anchor:
+        selected = [anchor]
+    elif scope == "section" and anchor:
+        selected = [b for b in blocks if b["section"] == anchor["section"]]
+    else:
+        selected = blocks
+    return [
+        {"card": b["index"] + 1, "lines": f"{b['start_line']}-{b['end_line']}",
+         "category": q.get("category") or "general", "question": q.get("question", ""),
+         "answer": (q.get("answer") or "").strip()}
+        for b in selected for q in (b.get("questions") or []) if q.get("question")
+    ]
+
+
+def _local_question_summary(items: List[Dict[str, Any]]) -> str:
+    by_category: Dict[str, List[Dict[str, Any]]] = {}
+    for item in items:
+        by_category.setdefault(item["category"], []).append(item)
+    open_count = sum(1 for i in items if not i["answer"])
+    out = [f"{len(items)} questions, {open_count} still open."]
+    for category, group in sorted(by_category.items()):
+        out.append(f"\n{category} ({len(group)})")
+        out.extend(f"- [{'answered' if i['answer'] else 'open'}] card {i['card']}: {i['question']}" for i in group)
+    return "\n".join(out)
+
+
+def summarize_questions(rel_file: str, scope: str = "card", block_index: Optional[int] = None) -> Dict[str, Any]:
+    """Condense the Socratic questions of a card, section or file; falls back to a plain grouped list."""
+    items = _collect_questions(rel_file, scope, block_index)
+    if not items:
+        return {"ok": True, "summary": "", "count": 0, "open": 0, "source": "none"}
+    open_count = sum(1 for i in items if not i["answer"])
+    listing = "\n".join(
+        f"{n}. (card {i['card']}, {i['category']}, {'answered: ' + i['answer'][:200] if i['answer'] else 'OPEN'}) {i['question']}"
+        for n, i in enumerate(items[:60], 1)
+    )
+    messages = [
+        {"role": "system", "content": (
+            "You condense review questions about a scientific text for its author. Merge duplicates and "
+            "near-duplicates, group by theme, and say which themes are still OPEN versus answered. Use at "
+            "most 10 short bullets, quote card numbers, and never write replacement text for the paper.")},
+        {"role": "user", "content": f"Questions:\n{listing}"},
+    ]
+    source, summary = "llm", ""
+    try:
+        summary = call_local_llm(messages, temperature=0.2, max_tokens=700, task="triage").strip()
+    except (RuntimeError, urllib.error.URLError, TimeoutError, OSError) as exc:
+        logger.warning("Question summary fell back to a local list: %s", exc)
+    if not summary:
+        source, summary = "local", _local_question_summary(items)
+    return {"ok": True, "summary": summary, "count": len(items), "open": open_count, "source": source}
 
 
 @_serialized_with(STATE_LOCK)
@@ -3924,7 +4125,12 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "blocks": blocks,
                 "citations": file_citations,
                 "section_questions": get_questions_for_file(rel_file, state),
+                "grouping": grouping_info(state, rel_file),
             })
+            return
+
+        if route == "/api/grouping":
+            self._send_json(grouping_info(load_state(), (qs.get("file") or [""])[0]))
             return
 
         if route == "/api/all_questions":
@@ -4387,6 +4593,20 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                             s_cfg["vllm_model"] = body["model"]
                             s_cfg["model"] = body["model"]
                 self._send_json(probe_local_llm_models())
+                return
+
+            if route == "/api/grouping":
+                self._send_json(set_grouping(
+                    body.get("mode"), str(body.get("file") or ""), bool(body.get("reset", False)),
+                ))
+                return
+
+            if route == "/api/summarize_questions":
+                bi = body.get("block_index")
+                self._send_json(summarize_questions(
+                    body["file"], str(body.get("scope", "card")),
+                    int(bi) if bi is not None else None,
+                ))
                 return
 
             if route == "/api/llm_questions":

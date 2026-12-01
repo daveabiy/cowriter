@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Adaptive grouping: choose how many paragraphs form one review card (fine, heading + first
+  paragraph, short ~120 words, medium ~300 words, whole section). Set it for the whole project
+  and override it per file. Figures, tables, headings and abstract/theorem/proof blocks always
+  stay separate.
+- A merged card shows the questions, notes and TODOs of all its paragraphs; its status is the
+  least complete one, and saving it updates every paragraph.
+- "Σ Questions" summarizes the questions of a card, section or file (AI summary, or a plain
+  grouped list if no AI backend is reachable).
+
 ## 0.1.0
 
 First tagged release.

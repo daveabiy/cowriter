@@ -1,4 +1,4 @@
-# Cowriter's server uses only the Python standard library (Python >= 3.9).
+# Cowriter's server uses only the Python standard library (Python >= 3.12).
 # Optional features:
 faster-whisper   # voice dictation
 piper-tts        # read-aloud
