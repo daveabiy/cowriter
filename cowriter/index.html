@@ -2711,6 +2711,48 @@
     renderInspector();
   }
 
+  // Render section commands with balanced arguments. Regexes that stop at
+  // the first '}' misrender titles containing \textbf{...} or optional titles.
+  function renderSectionHeadings(s) {
+    const tagByCommand = {
+      part: "h2", chapter: "h2", section: "h3", subsection: "h4",
+      subsubsection: "h5", paragraph: "h5", subparagraph: "h5"
+    };
+    function findEnd(from, opening, closing) {
+      if (s[from] !== opening) return -1;
+      let depth = 0;
+      for (let i = from; i < s.length; i++) {
+        if (s[i] !== opening && s[i] !== closing) continue;
+        let slashes = 0;
+        for (let j = i - 1; j >= 0 && s[j] === "\\"; j--) slashes++;
+        if (slashes % 2) continue;
+        if (s[i] === opening) depth++;
+        else if (--depth === 0) return i + 1;
+      }
+      return -1;
+    }
+    const skipSpace = (i) => { while (i < s.length && /\s/.test(s[i])) i++; return i; };
+    const re = /\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\b/g;
+    let result = "", offset = 0, match;
+    while ((match = re.exec(s)) !== null) {
+      let i = skipSpace(re.lastIndex);
+      if (s[i] === "*") i = skipSpace(i + 1);
+      if (s[i] === "[") {
+        i = findEnd(i, "[", "]");
+        if (i < 0) continue;
+        i = skipSpace(i);
+      }
+      if (s[i] !== "{") continue;
+      const end = findEnd(i, "{", "}");
+      if (end < 0) continue;
+      const tag = tagByCommand[match[1]];
+      result += s.slice(offset, match.index) + `<${tag} style="margin:4px 0;color:var(--accent);">${s.slice(i + 1, end - 1)}</${tag}>`;
+      offset = end;
+      re.lastIndex = end;
+    }
+    return result + s.slice(offset);
+  }
+
   // Convert LaTeX prose to clean readable HTML (strips raw figure/subfigure scaffolding so prose is clean)
   function latexToReadableHtml(tex, isFigureBlock = false) {
     if (!tex) return "";
@@ -2740,11 +2782,8 @@
     // Highlight inline % comments
     s = s.replace(/(^|\n)(\s*%[^\n]*)/g, '$1<span style="color:var(--muted);font-style:italic;font-size:14px;">$2</span>');
 
-    // Headings
-    s = s.replace(/\\chapter\*?\{([^}]+)\}/g, '<h2 style="margin:4px 0;color:var(--accent);">$1</h2>');
-    s = s.replace(/\\section\*?\{([^}]+)\}/g, '<h3 style="margin:4px 0;color:var(--accent);">$1</h3>');
-    s = s.replace(/\\subsection\*?\{([^}]+)\}/g, '<h4 style="margin:4px 0;color:var(--accent);">$1</h4>');
-    s = s.replace(/\\subsubsection\*?\{([^}]+)\}/g, '<h5 style="margin:4px 0;color:var(--accent);">$1</h5>');
+    // Headings (balanced arguments; handles \textbf{...} and optional titles)
+    s = renderSectionHeadings(s);
 
     // Basic formatting macros
     s = s.replace(/\\textbf\{([^}]+)\}/g, "<strong>$1</strong>");
@@ -3091,8 +3130,8 @@
 
   function _detectBlockSectionTitle(block, fallbackTitle = "Preamble / Intro") {
     if (!block || !block.content) return fallbackTitle;
-    const m = block.content.match(/\\(?:chapter|section|subsection|subsubsection)\*?\{([^}]+)\}/);
-    return m ? m[1].trim() : null;
+    // The server parses section titles with balanced braces; trust its `section`.
+    return (block.heading_content || block.kind === "heading") ? (block.section || fallbackTitle) : null;
   }
 
   function renderOutline() {
@@ -3134,7 +3173,12 @@
           </div>
         `;
       }
-      const snippet = b.content.replace(/^[%\s]+/gm, "").slice(0, 52);
+      const firstProse = b.heading_content
+        ? b.content.slice(b.heading_content.length).replace(/\\label\{[^}]*\}/g, "").trim()
+        : b.content;
+      const snippet = b.heading_content
+        ? `${b.section} — ${firstProse.replace(/^[%\s]+/gm, "").slice(0, 48)}`
+        : firstProse.replace(/^[%\s]+/gm, "").slice(0, 52);
       const hasNote = Boolean(b.comment) || (b.todos && b.todos.length > 0);
       return `
         ${headerHtml}
@@ -3143,6 +3187,7 @@
             <span>#${b.index + 1} · L${b.start_line}-${b.end_line}</span>
             <div style="display:flex;gap:3px;">
               ${b.kind === 'figure' ? '<span class="badge fig">FIG</span>' : ''}
+              ${b.role ? `<span class="badge">${escapeHtml(b.role.toUpperCase())}</span>` : ''}
               ${hasNote ? '<span class="badge prof">Note</span>' : ''}
               <span class="badge ${b.status}">${b.status === 'verified' ? '✓' : b.status}</span>
             </div>
@@ -3299,7 +3344,8 @@
     if (cardEl) {
       cardEl.classList.toggle("verified-card", b.status === "verified");
     }
-    meta.textContent = `${b.file} · Lines ${b.start_line}–${b.end_line} · ${b.kind.toUpperCase()} · [${b.status.toUpperCase()}]`;
+    const blockKindLabel = b.heading_start_line ? "HEADING + FIRST PARAGRAPH" : (b.role || b.kind).toUpperCase();
+    meta.textContent = `${b.file} · Lines ${b.start_line}–${b.end_line} · ${blockKindLabel} · [${b.status.toUpperCase()}]`;
     posInd.textContent = `Step ${activePos + 1} of ${filteredIndices.length}`;
     document.getElementById("citeCount").textContent = b.citations.length;
     document.getElementById("todoCount").textContent = (b.todos || []).length;
@@ -3625,7 +3671,8 @@
       prof_comment: profIn ? profIn.value : b.prof_comment,
       prof_resolved: profRes ? profRes.checked : b.prof_resolved,
       todos: b.todos || [],
-      block_id: b.id
+      block_id: b.id,
+      expected_source_hash: b.content_hash
     };
 
     const res = await fetch("/api/save_block", {
@@ -3653,6 +3700,11 @@
       }
       // Automatically compile the section in the background to verify LaTeX & diagnose any new or pre-existing errors
       verifySectionPdfAfterSave(savedFile, savedBlockIndex, savedStartLine, savedEndLine, savedDraft);
+    } else if (res.status === 409 && out.source_hash !== undefined) {
+      try { await navigator.clipboard.writeText(draftContent); } catch (_) { /* clipboard optional */ }
+      if (confirm("This block changed on disk since it was loaded, so nothing was saved.\n\nOK = reload the file from disk (your draft is copied to the clipboard).\nCancel = keep editing.")) {
+        await reloadCurrentFile(b.index);
+      }
     } else {
       alert("Error saving block: " + (out.error || "Unknown"));
     }

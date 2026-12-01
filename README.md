@@ -343,6 +343,8 @@ PYTHONPATH=cowriter python3 -m cowriter.parser.cli blocks ch2_absorption/ch2.tex
 PYTHONPATH=cowriter python3 -m cowriter.parser.cli blocks ch2_absorption/ch2.tex --json
 ```
 
+In the review UI, a section heading and its first prose paragraph form one card (the card keeps the paragraph's block id, so saved review state stays valid). Abstracts, theorem-like environments and proofs stay a single card with a `role` (`abstract`, `theorem`, `proof`, `frontmatter`). Saves only touch the card's exact lines, preserve CRLF/final-newline, and are rejected with a "changed on disk" prompt if the file was edited elsewhere.
+
 ---
 
 ### 3. BibTeX Validator & Macro Resolver (`bib-check`)
