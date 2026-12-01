@@ -4262,18 +4262,22 @@
       box.innerHTML = `<div style="font-size:11px;color:var(--muted);">${data.suggestions.length} of ${data.corpus_size} papers</div>` + data.suggestions.map(s => `
         <div class="cite-card" style="margin-top:8px;">
           <div style="font-weight:600;color:var(--accent);">${escapeHtml(s.title)} (${escapeHtml(s.year)})</div>
-          <div style="font-size:11px;color:var(--muted);">
-            ${s.cited ? `<b>in references.bib as ${escapeHtml(s.bib_key)}</b>${s.cited_in_this_block ? " (already cited here)" : ""}` : "not cited yet"}
+          <div style="font-size:11px;color:var(--muted);margin-top:2px;">
+            ${s.from_bib ? `<span style="background:rgba(46,204,113,0.15);color:#27ae60;font-weight:600;padding:1px 5px;border-radius:3px;">in references.bib as ${escapeHtml(s.bib_key)}</span>` : (s.cited ? `<span style="font-weight:600;">in references.bib as ${escapeHtml(s.bib_key)}</span>` : `<span style="color:#e67e22;font-weight:600;">OpenAlex corpus</span>`)}
+            ${s.cited_in_this_block ? " (already cited here)" : ""}
+            ${s.authors ? ` · ${escapeHtml(s.authors.length > 50 ? s.authors.slice(0, 50) + "..." : s.authors)}` : ""}
+            ${s.venue ? ` · <i>${escapeHtml(s.venue)}</i>` : ""}
             ${s.mark ? ` · marked: <b>${escapeHtml(s.mark)}</b>` : ""}
             · matches: ${s.matched_terms.map(escapeHtml).join(", ")}
           </div>
           ${s.abstract ? `<div class="abstract-box">${escapeHtml(s.abstract)}</div>` : `<div style="font-size:11.5px;color:var(--muted);">No abstract in list.</div>`}
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <a href="${escapeHtml(s.id)}" target="_blank" rel="noopener" style="font-size:12px;">Open paper page</a>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;">
+            ${s.id && (s.id.startsWith("http://") || s.id.startsWith("https://")) ? `<a href="${escapeHtml(s.id)}" target="_blank" rel="noopener" style="font-size:12px;">Open paper page</a>` : ""}
+            ${s.cited ? `<button onclick="navigator.clipboard.writeText('\\\\cite{${s.bib_key}}'); showToast('Copied \\\\cite{${s.bib_key}}')">Copy \\cite{${s.bib_key}}</button>` : ""}
             <button onclick='markSuggestedPaper(${JSON.stringify(s.id)}, "relevant")'>Relevant</button>
             <button onclick='markSuggestedPaper(${JSON.stringify(s.id)}, "read")'>Read</button>
             <button onclick='markSuggestedPaper(${JSON.stringify(s.id)}, "dismissed")'>Dismiss</button>
-            ${s.cited ? "" : `<button onclick='addSuggestedPaper(${JSON.stringify(s.id)})'>+ Add to references.bib</button>`}
+            ${s.cited ? "" : `<button onclick='addSuggestedPaper(${JSON.stringify(s.openalex_id || s.id)})'>+ Add to references.bib</button>`}
           </div>
         </div>
       `).join("");
