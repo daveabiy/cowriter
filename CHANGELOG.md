@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New backend **Continue with ChatGPT**: documented OAuth + PKCE + OIDC sign-in, ID-token verification
+  (optional `cryptography`), rotating-token refresh, revoke on sign-out, dynamic model list, streaming
+  Responses API with typed errors and no billing fallback. Credentials live outside the project
+  (`~/.config/cowriter/chatgpt`, 0600). Added `chatgpt_login.py` for laptop sign-in, same-origin
+  checks on POST routes, and an `/api/llm_cancel` route. Eligibility is unconfirmed; see README.
+
 - Smarter generated questions: the model first analyses claims, assumptions and gaps, then asks 5-6
   gap-specific questions (generic ones are forbidden; personas are only a tone tag). Local context now
   includes the section outline, two preceding blocks and earlier labels, and the token budget is larger.

@@ -169,6 +169,7 @@ Cowriter talks to any OpenAI-compatible chat endpoint. Pick **one** of the follo
 | Backend | Best for | Cost / privacy | Setup |
 | :--- | :--- | :--- | :--- |
 | **OpenRouter** | Easiest start from a laptop. Access to ChatGPT, Claude, Gemini and many others with one key. | Pay per use. Your text is sent to OpenRouter and the model vendor. | Create a key at openrouter.ai, then see below |
+| **Continue with ChatGPT** | You have a ChatGPT Plus/Pro/Business plan and run Cowriter locally for your own project. | Uses your ChatGPT plan limits (no API billing). Text goes to OpenAI. | `pip install cryptography`, then see below |
 | **GitHub Copilot bridge** | You already have Copilot in VS Code. | Subject to your Copilot plan and terms. | Install the VS Code extension in [`bridge/`](bridge/) and click Allow once |
 | **Local vLLM / Ollama / LM Studio** | Sensitive text, or you have a GPU or cluster. | Nothing leaves your machine or cluster. | Point `LLM_BASE_URL` in `.env` at the server |
 
@@ -189,6 +190,23 @@ export OPENROUTER_API_KEY=sk-or-v1-...        # takes priority over a saved key
 ```
 
 The key is stored in `~/.cowriter/<project>-<hash>/state/openrouter_key.json` with owner-only permissions (0600) and is never sent back to the browser. **Log out** in the same box deletes it. If the OAuth login is rejected on a forwarded or non-standard port, use the paste-a-key route; it behaves the same.
+
+### Continue with ChatGPT (your plan)
+
+Uses OpenAI's documented OAuth Authorization Code + PKCE + OIDC flow ("Sign in with ChatGPT", plan usage for open-source local apps). You sign in only on OpenAI's site; Cowriter never sees your password or cookies. It calls the public `https://api.openai.com/v1/responses` route with `store:false` and streaming, and discovers models from `/v1/models`. It never uses undocumented ChatGPT web endpoints and never falls back to another paid provider when your plan limit is reached (the UI shows **Manage usage**).
+
+1. `pip install cryptography` (needed to verify the ID-token signature; Cowriter says so if it is missing).
+2. **Partner > Log & Model**, backend **Continue with ChatGPT**, click **Continue with ChatGPT**, sign in and allow plan usage.
+3. Pick a model from the list. Headless: `./run.sh --provider chatgpt`.
+
+Credentials are stored in `~/.config/cowriter/chatgpt/` (override with `COWRITER_CHATGPT_DIR`): directory 0700, files 0600, outside your LaTeX project and Git, never sent to the browser, logs or prompts. **Sign out** revokes the refresh token at OpenAI and clears the tokens locally.
+
+**Remote host (Maxwell/VM).** The sign-in redirects to `http://127.0.0.1:<port>/auth/callback`, which reaches the machine running your browser. Either:
+
+- forward the port: `ssh -L 1455:127.0.0.1:1455 maxwell` (the UI shows the actual port and an authorization link), then click the button; or
+- sign in on your laptop: copy `cowriter/chatgpt_auth.py` and `cowriter/chatgpt_login.py` there, run `python chatgpt_login.py USER@maxwell`, and run the printed `scp` commands. The server keeps its own host id and owns token refresh from then on.
+
+Limitations: eligibility is for open-source and local personal projects; hosted or paid deployments need OpenAI's approval, and Cowriter's eligibility is not confirmed. Usage of a transferred session cannot yet be attributed or revoked per host. Temperature and output-length controls are not supported on this route. Structured output relies on prompting. Figure analysis works only if the chosen model accepts images. Live behaviour has not been verified in CI; the tests are mocked. Manual check: sign in, list models, run one question, sign out, confirm the session is gone at chatgpt.com.
 
 ### GitHub Copilot bridge
 

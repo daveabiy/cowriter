@@ -35,6 +35,7 @@ from contextlib import contextmanager
 
 import action_layer
 import journal_blocks
+import chatgpt_auth
 import latex_env
 import paper_suggest
 from pathlib import Path
@@ -2352,7 +2353,9 @@ def _discover_copilot_bridge_url() -> str:
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_DEFAULT_MODEL = "openrouter/auto"
-LLM_PROVIDERS = ("local_vllm", "vscode_bridge", "openrouter")
+LLM_PROVIDERS = ("local_vllm", "vscode_bridge", "openrouter", "chatgpt")
+CHATGPT_DEFAULT_MODEL = ""  # discovered dynamically from /v1/models; never hard-coded
+LLM_CANCEL = threading.Event()  # set by /api/llm_cancel; checked by streaming providers
 _OPENROUTER_PENDING: Dict[str, Dict[str, Any]] = {}
 _OPENROUTER_LOCK = threading.Lock()
 
@@ -2466,6 +2469,9 @@ def get_effective_llm_config() -> Dict[str, Any]:
     elif provider == "openrouter":
         base_url = OPENROUTER_BASE_URL
         model = openrouter_model
+    elif provider == "chatgpt":
+        base_url = chatgpt_auth.API_BASE
+        model = custom.get("chatgpt_model") or CHATGPT_DEFAULT_MODEL
     else:
         base_url = vllm_base_url
         model = vllm_model
@@ -2474,6 +2480,7 @@ def get_effective_llm_config() -> Dict[str, Any]:
         "openrouter_base_url": OPENROUTER_BASE_URL,
         "openrouter_model": openrouter_model,
         "openrouter_logged_in": bool(_openrouter_key()),
+        "chatgpt_model": custom.get("chatgpt_model") or CHATGPT_DEFAULT_MODEL,
         "base_url": base_url,
         "api_key": custom.get("api_key") or fresh_env["LLM_API_KEY"],
         "model": model,
@@ -2523,6 +2530,19 @@ def probe_local_llm_models() -> Dict[str, Any]:
         online = or_ok
         models = or_models
         err = or_err
+    elif cfg["provider"] == "chatgpt":
+        cg_models: List[str] = []
+        online, err = False, None
+        try:
+            cg_models = [m["slug"] for m in chatgpt_auth.list_models(chatgpt_auth.MANAGER.access_token())]
+            online = bool(cg_models)
+            if not online:
+                err = "ChatGPT returned no models for this account."
+        except chatgpt_auth.ChatGPTError as e:
+            err = str(e)
+        models = cg_models
+        if models and cfg["model"] not in models:
+            cfg["model"] = models[0]
     elif cfg["provider"] == "vscode_bridge":
         online = cop_ok
         models = cop_models
@@ -2532,7 +2552,7 @@ def probe_local_llm_models() -> Dict[str, Any]:
         models = vllm_models
         err = vllm_err
 
-    if models and cfg["model"] not in models and cfg["provider"] != "openrouter":
+    if models and cfg["model"] not in models and cfg["provider"] not in ("openrouter", "chatgpt"):
         cfg["model"] = models[0]
 
     return {
@@ -2551,6 +2571,38 @@ def probe_local_llm_models() -> Dict[str, Any]:
     }
 
 
+def _call_chatgpt(messages: List[Dict[str, Any]]) -> str:
+    """ChatGPT-plan inference via the documented Responses API. Always streams; no silent fallback.
+
+    temperature / max_output_tokens are unsupported on this route and are omitted.
+    """
+    mgr = chatgpt_auth.MANAGER
+    cfg = get_effective_llm_config()
+    model = cfg.get("model") or ""
+    try:
+        token = mgr.access_token()
+        if not model:
+            listed = chatgpt_auth.list_models(token)
+            if not listed:
+                raise chatgpt_auth.ChatGPTError("no_models", "No ChatGPT models are available for this account.")
+            model = listed[0]["slug"]
+        instructions, items = chatgpt_auth.messages_to_responses(messages)
+        LLM_CANCEL.clear()
+        try:
+            text = chatgpt_auth.stream_response(token, model=model, instructions=instructions,
+                                                input_items=items, cancel=LLM_CANCEL)
+        except chatgpt_auth.ChatGPTError as e:
+            if e.status != 401:
+                raise
+            token = mgr.force_refresh_token()  # one retry after a rejected token
+            text = chatgpt_auth.stream_response(token, model=model, instructions=instructions,
+                                                input_items=items, cancel=LLM_CANCEL)
+    except chatgpt_auth.ChatGPTError as e:
+        mgr.note_inference_error(e)
+        raise RuntimeError(f"[chatgpt:{e.code}] {e}") from e
+    return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
+
+
 def call_local_llm(
     messages: List[Dict[str, Any]],
     temperature: Optional[float] = None,
@@ -2558,6 +2610,8 @@ def call_local_llm(
     task: str = "interview",
 ) -> str:
     """Zero-dependency OpenAI-compatible chat completion client (supports Local vLLM & VS Code Copilot Bridge)."""
+    if get_effective_llm_config().get("provider") == "chatgpt":
+        return _call_chatgpt(messages)
     status = probe_local_llm_models()
     cfg = status["config"]
     models = status.get("models") or []
@@ -4297,6 +4351,14 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(probe_local_llm_models())
             return
 
+        if route == "/api/chatgpt/status":
+            st = chatgpt_auth.MANAGER.status()
+            lid = (qs.get("login_id") or [""])[0]
+            if lid:
+                st["login_status"] = chatgpt_auth.MANAGER.login_status(lid)
+            self._send_json(st)
+            return
+
         if route == "/api/openrouter/callback":
             try:
                 openrouter_login_finish((qs.get("s") or [""])[0], (qs.get("code") or [""])[0])
@@ -4436,9 +4498,44 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         except (urllib.error.URLError, TimeoutError, subprocess.TimeoutExpired):
             self._send_json({"error": "The voice operation failed or timed out. Check the LLM for polishing or retry with a shorter passage."}, status=502)
 
+    def _handle_chatgpt_post(self, route: str, body: Dict[str, Any]) -> None:
+        mgr = chatgpt_auth.MANAGER
+        action = route.rsplit("/", 1)[-1]
+        try:
+            if action == "login_start":
+                res = mgr.start_login(new_profile=bool(body.get("new_account")),
+                                      profile_id=body.get("profile_id") or None,
+                                      launch_browser=bool(body.get("launch_browser", True)))
+                with state_transaction() as state:
+                    state.setdefault("llm_settings", {})["provider"] = "chatgpt"
+                self._send_json(res)
+            elif action == "select":
+                self._send_json({"account": mgr.select_profile(str(body.get("profile_id") or ""))})
+            elif action == "logout":
+                self._send_json(mgr.logout(body.get("profile_id") or None))
+            elif action == "models":
+                self._send_json({"models": chatgpt_auth.list_models(mgr.access_token())})
+            else:
+                self._send_json({"error": "Unknown ChatGPT action."}, status=404)
+        except chatgpt_auth.ChatGPTError as e:
+            self._send_json({"error": str(e), "code": e.code}, status=400)
+
+    def _same_origin(self) -> bool:
+        """Reject cross-site browser POSTs (CSRF / DNS rebinding). Non-browser clients send no Origin."""
+        host = (self.headers.get("Host") or "").lower()
+        if host and host.split(":")[0] not in ("127.0.0.1", "localhost", "[::1]") and os.environ.get("COWRITER_ALLOW_ANY_HOST") != "1":
+            return False
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        return urllib.parse.urlparse(origin).netloc.lower() == host
+
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
+        if not self._same_origin():
+            self._send_json({"error": "Cross-origin request rejected."}, status=403)
+            return
         if route in ("/api/voice/transcribe", "/api/voice/polish", "/api/voice/narrate"):
             self._handle_voice_post(route)
             return
@@ -4602,6 +4699,15 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(openrouter_login_start(origin))
                 return
 
+            if route.startswith("/api/chatgpt/"):
+                self._handle_chatgpt_post(route, body)
+                return
+
+            if route == "/api/llm_cancel":
+                LLM_CANCEL.set()
+                self._send_json({"ok": True})
+                return
+
             if route == "/api/llm_settings":
                 if body.get("openrouter_logout"):
                     _clear_openrouter_key()
@@ -4616,10 +4722,12 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     s_cfg["provider"] = new_provider
                     if body.get("openrouter_model"):
                         s_cfg["openrouter_model"] = str(body["openrouter_model"])
+                    if body.get("chatgpt_model"):
+                        s_cfg["chatgpt_model"] = str(body["chatgpt_model"])
                     for k in ("api_key", "max_tokens", "temperature", "vllm_base_url", "vllm_model", "copilot_base_url", "copilot_model", "routine_model"):
                         if k in body and body[k] is not None:
                             s_cfg[k] = body[k]
-                    if "base_url" in body and body["base_url"] and new_provider != "openrouter":
+                    if "base_url" in body and body["base_url"] and new_provider not in ("openrouter", "chatgpt"):
                         if new_provider == "vscode_bridge":
                             s_cfg["copilot_base_url"] = body["base_url"]
                         else:
@@ -4628,6 +4736,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     if "model" in body and body["model"]:
                         if new_provider == "openrouter":
                             s_cfg["openrouter_model"] = body["model"]
+                        elif new_provider == "chatgpt":
+                            s_cfg["chatgpt_model"] = body["model"]
                         elif new_provider == "vscode_bridge":
                             s_cfg["copilot_model"] = body["model"]
                         else:
@@ -4901,7 +5011,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Thesis Refiner Studio Server")
     parser.add_argument(
         "--provider",
-        choices=["local_vllm", "vscode_bridge", "copilot", "openrouter"],
+        choices=["local_vllm", "vscode_bridge", "copilot", "openrouter", "chatgpt"],
         help="Select LLM backend: local_vllm (port 8001) or vscode_bridge/copilot (VS Code GitHub Copilot)",
     )
     parser.add_argument("--model", help="Set active LLM model ID (e.g. gpt-4o, claude-3.5-sonnet, Qwen/Qwen3-32B)")
@@ -4913,19 +5023,21 @@ def main() -> None:
         with state_transaction() as state:
             s_cfg = state.setdefault("llm_settings", {})
             if args.provider:
-                s_cfg["provider"] = ("openrouter" if args.provider == "openrouter"
+                s_cfg["provider"] = (args.provider if args.provider in ("openrouter", "chatgpt")
                                      else "vscode_bridge" if args.provider in ("vscode_bridge", "copilot")
                                      else "local_vllm")
             eff_prov = s_cfg.get("provider", "local_vllm")
             if args.model:
                 if eff_prov == "openrouter":
                     s_cfg["openrouter_model"] = args.model
+                elif eff_prov == "chatgpt":
+                    s_cfg["chatgpt_model"] = args.model
                 elif eff_prov == "vscode_bridge":
                     s_cfg["copilot_model"] = args.model
                 else:
                     s_cfg["vllm_model"] = args.model
                     s_cfg["model"] = args.model
-            if args.base_url and eff_prov != "openrouter":
+            if args.base_url and eff_prov not in ("openrouter", "chatgpt"):
                 if eff_prov == "vscode_bridge":
                     s_cfg["copilot_base_url"] = args.base_url
                 else:
