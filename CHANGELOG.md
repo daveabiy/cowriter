@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+- Live render: math is protected from prose formatting (labels, `%` comments, `\nonumber`
+  stripped; label shown as a chip), more environments (gather, multline, flalign, alignat,
+  eqnarray) and macros (`\bm`, `\mathds`) are typeset, and KaTeX re-renders if it loads late.
+- Eagle folds a leading comment banner into the first section card.
+
 - Adaptive card view (**Eagle** / **Normal** / **Zoomed**) as an always-visible toolbar toggle
   with an **All files / This file** scope button:
   - **Eagle:** merges each top-level section (including figures, tables, subsections, and comments).
-  - **Normal (default):** merges consecutive prose paragraphs up to ~300 words while keeping
+  - **Normal (default):** merges up to 2 consecutive prose paragraphs (~150 words) while keeping
     figures, tables, and abstract/theorem/proof blocks separate.
   - **Zoomed:** one block per card, attaching standalone headings across comment lines so 1-line
     titles never sit alone.

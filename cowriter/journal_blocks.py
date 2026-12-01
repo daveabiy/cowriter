@@ -161,10 +161,11 @@ def _chunk_words(chunk: RawSpan, lines: Sequence[str]) -> int:
 # - normal: consecutive plain paragraphs merged up to ~300 words; figures/tables/roles stay separate
 # - eagle: whole top-level section (or whole file if no \section/\chapter), including figures/tables
 DEFAULT_MODE = "normal"
+MAX_NORMAL_PARAGRAPHS = 2
 GROUPING_MODES = {
     # id: (short label, target words after which a card is closed; None = unlimited)
     "eagle": ("Eagle", None),
-    "normal": ("Normal", 300),
+    "normal": ("Normal", 150),
     "zoomed": ("Zoomed", None),
 }
 _LEGACY_MODE_ALIASES = {
@@ -205,6 +206,9 @@ def _group_eagle(chunks: Sequence[RawSpan], lines: Sequence[str]) -> List[Review
         if _is_top_section_heading(chunks[idx], lines):
             starts.append(idx)
     starts.append(n)
+    # A comment-only banner at the top of a file belongs to the first section card.
+    if len(starts) > 2 and all(c[2] == "comment" for c in chunks[starts[0]:starts[1]]):
+        del starts[1]
 
     result: List[ReviewSpan] = []
     for seg_start, seg_end in zip(starts, starts[1:]):
@@ -304,7 +308,9 @@ def group_chunks(
             members = lead_comments + [first]
             last = first
             words = _chunk_words(chunks[first], lines)
-            while mode == "normal" and (target_words is None or words < target_words):
+            paragraphs = 1
+            while (mode == "normal" and paragraphs < MAX_NORMAL_PARAGRAPHS
+                   and (target_words is None or words < target_words)):
                 j = last + 1
                 skipped = []
                 while j < n and chunks[j][2] == "comment":
@@ -314,6 +320,7 @@ def group_chunks(
                     break
                 members.extend(skipped + [j])
                 words += _chunk_words(chunks[j], lines)
+                paragraphs += 1
                 last = j
             result.append(ReviewSpan(
                 start_line=heading[0] if heading else chunks[first][0],

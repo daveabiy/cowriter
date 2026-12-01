@@ -299,7 +299,7 @@ Cowriter provides real-time scholarly challenge through distinct persona viewpoi
 ### 4. Adaptive Card Size (Eagle / Normal / Zoomed)
 Choose how much context appears in one review card using the toolbar toggle (**🦅 Eagle** | **📖 Normal** | **🔍 Zoomed**) plus the **All files / This file** scope button:
 * **Eagle:** merges each top-level section (including figures, tables, subsections, and comments) into one card for a high-level view.
-* **Normal (default):** merges consecutive prose paragraphs up to ~300 words and attaches headings to their first paragraph, while keeping figures, tables, and abstract/theorem/proof blocks separate.
+* **Normal (default):** merges up to 2 consecutive prose paragraphs (~150 words) and attaches headings to their first paragraph, while keeping figures, tables, and abstract/theorem/proof blocks separate.
 * **Zoomed:** one block per card, attaching standalone headings to their immediately following paragraph (even across comment lines) so 1-line titles never sit alone.
 
 A merged card combines the questions, notes, and TODOs of all its blocks, takes the least complete status, and saving updates every member block. **Σ Questions** summarizes the questions of a card, section, or file and lets you add the combined summary directly onto the current card.

@@ -1889,7 +1889,11 @@
     "\\atten": "A",
     "\\fresnel": "\\mathrm{Fr}",
     "\\dsf": "\\mathrm{dsf}",
-    "\\holo": "I"
+    "\\holo": "I",
+    "\\bm": "\\boldsymbol{#1}",
+    "\\mathds": "\\mathbb{#1}",
+    "\\dd": "\\mathrm{d}",
+    "\\checkmark": "\\surd"
   };
 
   let chapters = [];
@@ -2899,6 +2903,29 @@
     return result + s.slice(offset);
   }
 
+  // Math spans: display environments, $$..$$, \[..\], \(..\) and inline $..$.
+  const MATH_ENVS = "equation|align|alignat|gather|multline|flalign|eqnarray";
+  const MATH_RE = new RegExp(
+    `\\\\begin\\{(${MATH_ENVS})(\\*?)\\}[\\s\\S]*?\\\\end\\{\\1\\2\\}` +
+    `|\\$\\$[\\s\\S]*?\\$\\$` +
+    `|\\\\\\[[\\s\\S]*?\\\\\\]` +
+    `|\\\\\\([\\s\\S]*?\\\\\\)` +
+    `|(?<!\\\\)\\$(?!\\$)(?:\\\\[\\s\\S]|[^$\\\\\\n]|\\n(?!\\s*\\n))+?\\$`,
+    "g"
+  );
+
+  // KaTeX has no \label and no multline/flalign; strip comments/labels and map to supported envs.
+  function cleanMathForKatex(raw) {
+    const labels = [];
+    const display = !/^\$(?!\$)|^\\\(/.test(raw);
+    let text = raw.replace(/(^|[^\\])%[^\n]*/g, "$1");
+    text = text.replace(/\\label\{([^}]*)\}/g, (_, l) => { labels.push(l.trim()); return ""; });
+    text = text.replace(/\\(?:nonumber|notag)\b/g, "");
+    text = text.replace(/\\(begin|end)\{multline(\*?)\}/g, "\\$1{gather$2}");
+    text = text.replace(/\\(begin|end)\{flalign(\*?)\}/g, "\\$1{align$2}");
+    return { text: text.replace(/\n\s*\n/g, "\n"), labels, display };
+  }
+
   // Convert LaTeX prose to clean readable HTML (strips raw figure/subfigure scaffolding so prose is clean)
   function latexToReadableHtml(tex, isFigureBlock = false) {
     if (!tex) return "";
@@ -2919,6 +2946,15 @@
         ).join("");
       }
     }
+
+    // Pull math out first so prose regexes never inject HTML inside equations
+    const mathSlots = [];
+    s = s.replace(MATH_RE, (raw) => {
+      const cleaned = cleanMathForKatex(raw);
+      const labelChips = cleaned.labels.map(l => `<span class="ref-chip" style="opacity:0.75;">#${escapeHtml(l)}</span>`).join(" ");
+      mathSlots.push(escapeHtml(cleaned.text) + (cleaned.display && labelChips ? ` ${labelChips}` : ""));
+      return `\uE000${mathSlots.length - 1}\uE001`;
+    });
 
     s = s
       .replace(/&/g, "&amp;")
@@ -2959,7 +2995,7 @@
     s = s.replace(/\\label\{([^}]+)\}/g, '<span class="ref-chip" style="opacity:0.75;">#$1</span>');
 
     s = s.replace(/---/g, "&mdash;").replace(/--/g, "&ndash;").replace(/~/g, "&nbsp;");
-    return s;
+    return s.replace(/\uE000(\d+)\uE001/g, (_, i) => mathSlots[Number(i)] ?? "");
   }
 
   function typesetMath(el) {
@@ -2973,6 +3009,12 @@
           { left: "\\begin{equation*}", right: "\\end{equation*}", display: true },
           { left: "\\begin{align}", right: "\\end{align}", display: true },
           { left: "\\begin{align*}", right: "\\end{align*}", display: true },
+          { left: "\\begin{alignat}", right: "\\end{alignat}", display: true },
+          { left: "\\begin{alignat*}", right: "\\end{alignat*}", display: true },
+          { left: "\\begin{gather}", right: "\\end{gather}", display: true },
+          { left: "\\begin{gather*}", right: "\\end{gather*}", display: true },
+          { left: "\\begin{eqnarray}", right: "\\end{eqnarray}", display: true },
+          { left: "\\begin{eqnarray*}", right: "\\end{eqnarray*}", display: true },
           { left: "$", right: "$", display: false },
           { left: "\\(", right: "\\)", display: false }
         ],
@@ -2981,6 +3023,11 @@
       });
     } catch (e) {}
   }
+
+  // KaTeX is loaded with `defer` from a CDN; re-typeset once it is ready if the first render beat it.
+  window.addEventListener("load", () => {
+    if (window.renderMathInElement && allBlocks.length) { try { renderAll(); } catch (e) {} }
+  });
 
   function renderAll() {
     renderProgress();
@@ -3695,10 +3742,12 @@
   function extractMathExpressions(tex) {
     if (!tex) return [];
     const matches = [];
-    const blockRe = /(\\begin\{(?:equation\*?|align\*?)\}[\s\S]*?\\end\{(?:equation\*?|align\*?)\}|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\])/g;
+    const blockRe = new RegExp(
+      `(\\\\begin\\{(?:${MATH_ENVS})(\\*?)\\}[\\s\\S]*?\\\\end\\{(?:${MATH_ENVS})\\2\\}|\\$\\$[\\s\\S]*?\\$\\$|\\\\\\[[\\s\\S]*?\\\\\\])`, "g"
+    );
     let m;
     while ((m = blockRe.exec(tex)) !== null) {
-      matches.push({ kind: "Display Equation", raw: m[1].trim() });
+      matches.push({ kind: "Display Equation", raw: cleanMathForKatex(m[1].trim()).text.trim() });
     }
     const inlineRe = /(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)|\\\(([\s\S]+?)\\\)/g;
     while ((m = inlineRe.exec(tex)) !== null) {
