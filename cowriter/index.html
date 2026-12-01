@@ -2417,8 +2417,22 @@
     const data = await res.json();
     allBlocks = data.blocks || [];
     fileCitations = data.citations || {};
-    renderGroupingControls(data.grouping);
+    if (data.grouping) renderGroupingControls(data.grouping);
+    else await loadGroupingControls();
     applyFilter(keepBlockIdx);
+  }
+
+  async function loadGroupingControls() {
+    try {
+      const res = await fetch(`/api/grouping?file=${encodeURIComponent(currentFile || "")}`);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      renderGroupingControls(await res.json());
+    } catch (e) {
+      for (const id of ["groupDefaultSelect", "groupFileSelect"]) {
+        document.getElementById(id).innerHTML = `<option value="">card size unavailable (restart server)</option>`;
+      }
+      console.error("grouping controls:", e);
+    }
   }
 
   function renderGroupingControls(g) {
