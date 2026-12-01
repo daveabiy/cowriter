@@ -1372,7 +1372,10 @@
 
 <header>
   <button onclick="toggleOutline()" title="Show/Hide Left Outline">☰ Outline</button>
-  <div class="brand">🌱 Thesis Refiner</div>
+  <div class="brand">🌱 Cowriter</div>
+  <button id="projectSelectBtn" onclick="openProjectModal()" title="Switch or sync LaTeX/Overleaf project" style="display:flex;align-items:center;gap:5px;font-weight:700;">
+    <span>📂</span><span id="projectNavLabel">Project</span>
+  </button>
   <button id="returnNavBtn" class="return-nav-pill" onclick="popReturnHistory()" title="Return to your previous paragraph before jumping">⬅ Back</button>
 
   <select id="chapterSelect" onchange="onChapterChange()"></select>
@@ -1428,6 +1431,9 @@
         <button class="focus-only-btn" onclick="toggleZenMode()" style="font-size:11px;padding:4px 9px;color:var(--red);border-color:rgba(248,113,113,0.5);" title="Exit Focus Mode and restore upper header (Alt+Z)">✕ Exit Focus</button>
       </div>
     </div>
+
+    <!-- Empty Workspace / Project Setup Card -->
+    <div id="emptyProjectContainer" style="display:none;"></div>
 
     <!-- Interactive Side-by-Side Comparison Split View (Opens when comparing similar blocks across chapters) -->
     <div id="sideBySideDock" class="sbs-dock"></div>
@@ -1525,6 +1531,7 @@
 
 <div id="figureLightboxModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeFigureLightbox()"></div>
 <div id="fullTextMapModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeFullTextMapModal()"></div>
+<div id="projectModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeProjectModal()"></div>
 <div id="toast" class="toast"></div>
 
 <script src="/calm.js"></script>
@@ -1898,6 +1905,8 @@
   let fullTextMapOpen = false;
   let fullTextChapterCache = {}; // chId -> overview data
   let llmStatus = null;
+  let currentProjectInfo = null;
+  let projectModalOpen = false;
   let similarCache = {};         // block_id -> {matches, synthesis}
   let partnerLoading = false;
 
@@ -2055,17 +2064,323 @@
     }
   }
 
+  function updateProjectNavLabel() {
+    const lbl = document.getElementById("projectNavLabel");
+    if (!lbl) return;
+    if (currentProjectInfo && currentProjectInfo.project_name) {
+      lbl.textContent = currentProjectInfo.project_name;
+    } else {
+      lbl.textContent = "Project";
+    }
+  }
+
+  function showEmptyProjectState() {
+    const ep = document.getElementById("emptyProjectContainer");
+    if (!ep) return;
+    const savedToken = localStorage.getItem("cowriter_overleaf_token") || "";
+    ep.innerHTML = `
+      <div style="max-width:760px;margin:32px auto;background:var(--card);border:2px solid var(--border);border-radius:16px;padding:32px;box-shadow:0 12px 40px rgba(0,0,0,0.25);">
+        <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;">
+          <span style="font-size:36px;">🌱</span>
+          <div>
+            <h2 style="margin:0;font-size:22px;color:var(--accent);">Welcome to Cowriter</h2>
+            <p style="margin:4px 0 0;font-size:13px;color:var(--muted);">No LaTeX documents or chapters are currently loaded in this workspace.</p>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:24px;">
+          <!-- Option A: Overleaf Git -->
+          <div style="background:var(--bg);border:1.5px solid var(--border);border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <div style="font-weight:800;font-size:15px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+                <span>🍃</span> Overleaf Project (via Git)
+              </div>
+              <p style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.4;">
+                Paste your Overleaf project link or 24-character ID and Git token to clone directly.
+              </p>
+              <div style="margin-bottom:10px;">
+                <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Overleaf Link or ID:</label>
+                <input id="emptyOverleafId" type="text" placeholder="e.g. 6aabe6a0b34331f9a568aa5c" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--fg);font-size:12px;font-family:monospace;" />
+              </div>
+              <div style="margin-bottom:14px;">
+                <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Overleaf Git Token:</label>
+                <input id="emptyOverleafToken" type="password" value="${escapeHtml(savedToken)}" placeholder="Paste Overleaf Git token" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--fg);font-size:12px;" />
+              </div>
+            </div>
+            <button onclick="submitOverleafProject(document.getElementById('emptyOverleafId').value, document.getElementById('emptyOverleafToken').value)" style="width:100%;padding:10px;background:var(--accent);color:#fff;font-weight:800;font-size:13px;border-radius:8px;border:none;cursor:pointer;">
+              📥 Clone & Open Overleaf Project
+            </button>
+          </div>
+
+          <!-- Option B: Local Directory -->
+          <div style="background:var(--bg);border:1.5px solid var(--border);border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;">
+            <div>
+              <div style="font-weight:800;font-size:15px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+                <span>📁</span> Local LaTeX Folder
+              </div>
+              <p style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.4;">
+                Open any directory on this machine containing <code>main.tex</code>, chapter folders, or individual <code>.tex</code> files.
+              </p>
+              <div style="margin-bottom:14px;">
+                <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Folder Path:</label>
+                <input id="emptyLocalPath" type="text" placeholder="/path/to/latex/workspace" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--fg);font-size:12px;font-family:monospace;" />
+              </div>
+            </div>
+            <button onclick="submitLocalProject(document.getElementById('emptyLocalPath').value)" style="width:100%;padding:10px;background:var(--card);border:1.5px solid var(--accent);color:var(--accent);font-weight:800;font-size:13px;border-radius:8px;cursor:pointer;">
+              📂 Open Local Folder
+            </button>
+          </div>
+        </div>
+
+        <div style="margin-top:22px;text-align:center;border-top:1px dashed var(--border);padding-top:16px;">
+          <span style="font-size:12px;color:var(--muted);margin-right:10px;">Want to explore features first?</span>
+          <button onclick="loadDemoProject()" style="padding:6px 14px;background:transparent;border:1px solid var(--border);border-radius:6px;font-size:12px;color:var(--fg);cursor:pointer;font-weight:600;">
+            ⚡ Load Sample Demo Paper
+          </button>
+        </div>
+      </div>
+    `;
+    ep.style.display = "block";
+    const pc = document.getElementById("prevCard");
+    const ac = document.getElementById("activeCardEl");
+    const nc = document.getElementById("nextCard");
+    if (pc) pc.style.display = "none";
+    if (ac) ac.style.display = "none";
+    if (nc) nc.style.display = "none";
+  }
+
+  function hideEmptyProjectState() {
+    const ep = document.getElementById("emptyProjectContainer");
+    if (ep) ep.style.display = "none";
+    const pc = document.getElementById("prevCard");
+    const ac = document.getElementById("activeCardEl");
+    const nc = document.getElementById("nextCard");
+    if (pc) pc.style.display = "";
+    if (ac) ac.style.display = "";
+    if (nc) nc.style.display = "";
+  }
+
+  async function openProjectModal() {
+    const modal = document.getElementById("projectModal");
+    if (!modal) return;
+    projectModalOpen = true;
+    const savedToken = localStorage.getItem("cowriter_overleaf_token") || "";
+
+    try {
+      const res = await fetch("/api/project");
+      if (res.ok) currentProjectInfo = await res.json();
+    } catch (e) {}
+
+    const isGit = currentProjectInfo?.is_git;
+    const projPath = currentProjectInfo?.project_path || "None";
+    const projName = currentProjectInfo?.project_name || "Cowriter";
+
+    modal.innerHTML = `
+      <div style="background:var(--card);border:2px solid var(--accent);border-radius:16px;max-width:680px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 20px 50px rgba(0,0,0,0.5);padding:24px;position:relative;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:22px;">📂</span>
+            <span style="font-weight:800;font-size:17px;">Project & Overleaf Settings</span>
+          </div>
+          <button onclick="closeProjectModal()" style="font-size:13px;padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);cursor:pointer;">✕ Close</button>
+        </div>
+
+        <!-- Current Active Workspace -->
+        <div style="background:var(--bg);border-radius:10px;padding:14px;margin-bottom:20px;border:1px solid var(--border);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:0.5px;">Current Workspace</span>
+            ${isGit ? '<span style="font-size:11px;background:rgba(34,197,94,0.15);color:var(--green);padding:2px 8px;border-radius:999px;font-weight:700;">Git Active</span>' : ''}
+          </div>
+          <div style="font-weight:700;font-size:14px;margin-bottom:4px;word-break:break-all;">${escapeHtml(projName)}</div>
+          <div style="font-size:11.5px;color:var(--muted);word-break:break-all;font-family:monospace;">${escapeHtml(projPath)}</div>
+          ${isGit ? `
+            <div style="margin-top:12px;display:flex;align-items:center;gap:10px;">
+              <button onclick="syncGitProject()" style="padding:6px 14px;background:var(--green);color:#fff;border:none;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:6px;">
+                🔄 Pull Latest from Overleaf / Git
+              </button>
+              <span style="font-size:11.5px;color:var(--muted);">Sync latest commits directly into Cowriter</span>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Switch to Overleaf -->
+        <div style="border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;">
+          <div style="font-weight:800;font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+            <span>🍃</span> Switch / Open Overleaf Project
+          </div>
+          <div style="margin-bottom:8px;">
+            <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Overleaf Link or 24-char Project ID:</label>
+            <input id="modalOverleafId" type="text" placeholder="e.g. 6aabe6a0b34331f9a568aa5c or https://www.overleaf.com/project/..." style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:12px;font-family:monospace;" />
+          </div>
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Overleaf Git Token:</label>
+            <input id="modalOverleafToken" type="password" value="${escapeHtml(savedToken)}" placeholder="Paste Overleaf Git token" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:12px;" />
+          </div>
+          <button onclick="submitOverleafProject(document.getElementById('modalOverleafId').value, document.getElementById('modalOverleafToken').value)" style="padding:8px 16px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer;">
+            📥 Clone & Open Project
+          </button>
+        </div>
+
+        <!-- Switch to Local Folder -->
+        <div style="border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;">
+          <div style="font-weight:800;font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+            <span>📁</span> Switch to Local Folder
+          </div>
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;">Directory Path:</label>
+            <input id="modalLocalPath" type="text" placeholder="/path/to/latex/workspace" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:12px;font-family:monospace;" />
+          </div>
+          <button onclick="submitLocalProject(document.getElementById('modalLocalPath').value)" style="padding:8px 16px;background:var(--bg);border:1px solid var(--border);color:var(--fg);border-radius:6px;font-weight:700;font-size:12px;cursor:pointer;">
+            📂 Switch Folder
+          </button>
+        </div>
+
+        <!-- Demo button -->
+        <div style="display:flex;justify-content:flex-end;">
+          <button onclick="loadDemoProject()" style="padding:6px 12px;background:transparent;border:1px dashed var(--border);border-radius:6px;font-size:11.5px;color:var(--muted);cursor:pointer;">
+            ⚡ Load Demo Sample
+          </button>
+        </div>
+      </div>
+    `;
+    modal.classList.add("open");
+  }
+
+  function closeProjectModal() {
+    projectModalOpen = false;
+    const modal = document.getElementById("projectModal");
+    if (modal) {
+      modal.classList.remove("open");
+      modal.innerHTML = "";
+    }
+  }
+
+  async function submitOverleafProject(idVal, tokenVal) {
+    if (!idVal || !idVal.trim()) {
+      showToast("Please enter an Overleaf project link or 24-character ID.");
+      return;
+    }
+    idVal = idVal.trim();
+    tokenVal = (tokenVal || "").trim();
+    if (tokenVal) {
+      localStorage.setItem("cowriter_overleaf_token", tokenVal);
+    }
+    const tokenToUse = tokenVal || localStorage.getItem("cowriter_overleaf_token") || "";
+    if (!tokenToUse) {
+      showToast("Overleaf Git token is required to clone private Overleaf projects.");
+      return;
+    }
+    showToast("Cloning Overleaf repository... this may take a few seconds.");
+    try {
+      const res = await fetch("/api/project/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          overleaf_id: idVal,
+          overleaf_token: tokenToUse
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("Error: " + (data.error || "Failed to clone Overleaf project"));
+        return;
+      }
+      showToast("✓ Overleaf project loaded successfully!");
+      closeProjectModal();
+      await initApp();
+    } catch (e) {
+      showToast("Request failed: " + e.message);
+    }
+  }
+
+  async function submitLocalProject(pathVal) {
+    if (!pathVal || !pathVal.trim()) {
+      showToast("Please enter a local directory path.");
+      return;
+    }
+    showToast("Opening local LaTeX folder...");
+    try {
+      const res = await fetch("/api/project/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: pathVal.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("Error: " + (data.error || "Failed to open folder"));
+        return;
+      }
+      showToast("✓ Project folder loaded!");
+      closeProjectModal();
+      await initApp();
+    } catch (e) {
+      showToast("Request failed: " + e.message);
+    }
+  }
+
+  async function loadDemoProject() {
+    showToast("Loading demo paper...");
+    try {
+      const res = await fetch("/api/project/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ demo: true })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("Error: " + (data.error || "Failed to load demo"));
+        return;
+      }
+      showToast("✓ Demo paper loaded!");
+      closeProjectModal();
+      await initApp();
+    } catch (e) {
+      showToast("Request failed: " + e.message);
+    }
+  }
+
+  async function syncGitProject() {
+    showToast("Pulling latest changes from Overleaf/Git...");
+    try {
+      const res = await fetch("/api/project/sync", {
+        method: "POST"
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("Git sync error: " + (data.error || "Failed to sync"));
+        return;
+      }
+      showToast(data.message || "✓ Project is up-to-date!");
+      await reloadCurrentFile();
+    } catch (e) {
+      showToast("Sync failed: " + e.message);
+    }
+  }
+
   async function initApp() {
-    const [res, llmRes] = await Promise.all([
+    const [res, llmRes, projRes] = await Promise.all([
       fetch("/api/structure"),
-      fetch("/api/llm_status").catch(() => null)
+      fetch("/api/llm_status").catch(() => null),
+      fetch("/api/project").catch(() => null)
     ]);
     const data = await res.json();
     if (llmRes && llmRes.ok) {
       llmStatus = await llmRes.json();
     }
+    if (projRes && projRes.ok) {
+      currentProjectInfo = await projRes.json();
+      updateProjectNavLabel();
+    }
     chapters = data.chapters || [];
     await RefinerUX.init(data.repository_id);
+
+    if (!chapters || chapters.length === 0) {
+      showEmptyProjectState();
+      renderOutline();
+      return;
+    }
+    hideEmptyProjectState();
+
     const chSel = document.getElementById("chapterSelect");
     chSel.innerHTML = chapters.map((c, idx) =>
       `<option value="${idx}">${c.id}</option>`
@@ -2782,6 +3097,18 @@
 
   function renderOutline() {
     const pane = document.getElementById("outlinePane");
+    if (!pane) return;
+    if (!chapters || chapters.length === 0) {
+      pane.innerHTML = `
+        <div style="padding:20px 14px;text-align:center;color:var(--muted);font-size:12px;line-height:1.5;">
+          <div style="font-size:26px;margin-bottom:8px;">📂</div>
+          <div style="font-weight:700;color:var(--fg);margin-bottom:6px;">No Project Open</div>
+          <div style="margin-bottom:12px;">Open an Overleaf project or local LaTeX directory to begin.</div>
+          <button onclick="openProjectModal()" style="padding:7px 14px;font-size:12px;border-radius:6px;background:var(--accent);color:#fff;border:none;cursor:pointer;font-weight:700;">📂 Open Project</button>
+        </div>
+      `;
+      return;
+    }
     // Group blocks by their containing \section / \subsection so the current section is highlighted in color
     const blockSecMap = {};
     let runningSec = currentFile ? currentFile.split("/").pop().replace(".tex", "") : "Section";
@@ -5579,7 +5906,9 @@
   // Keyboard shortcuts: Alt+Up / Alt+Down to navigate paragraphs, Alt+Z for Calm Focus Mode, Ctrl+S to save, Esc to close studio/split
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (fullTextMapOpen) {
+      if (projectModalOpen) {
+        closeProjectModal();
+      } else if (fullTextMapOpen) {
         closeFullTextMapModal();
       } else if (figLightboxOpen) {
         closeFigureLightbox();

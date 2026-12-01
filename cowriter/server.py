@@ -35,7 +35,7 @@ from contextlib import contextmanager
 import action_layer
 import paper_suggest
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 logger = logging.getLogger("cowriter")
 
@@ -62,6 +62,58 @@ VOICES_DIR = Path(os.environ.get("COWRITER_VOICES") or (_DATA_BASE / "voices")).
 
 for _d in (STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUILD_DIR, FIG_PREVIEW_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+
+def set_project_root(new_root: Union[str, Path]) -> None:
+    """Dynamically switch the active LaTeX project directory."""
+    global THESIS_ROOT, DATA_DIR, STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUILD_DIR, FIG_PREVIEW_DIR, STATE_FILE, QUESTIONS_FILE
+    new_root_path = Path(new_root).expanduser().resolve()
+    THESIS_ROOT = new_root_path
+    DATA_DIR = _DATA_BASE / f"{THESIS_ROOT.name}-{hashlib.sha1(str(THESIS_ROOT).encode()).hexdigest()[:8]}"
+    STATE_DIR = DATA_DIR / "state"
+    BACKUP_DIR = STATE_DIR / "backups"
+    LOGS_DIR = STATE_DIR / "logs"
+    CACHE_DIR = DATA_DIR / "cache"
+    BUILD_DIR = CACHE_DIR / "build"
+    FIG_PREVIEW_DIR = CACHE_DIR / "fig_previews"
+    STATE_FILE = STATE_DIR / "review_state.json"
+    QUESTIONS_FILE = STATE_DIR / "questions.json"
+    for _d in (STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUILD_DIR, FIG_PREVIEW_DIR):
+        _d.mkdir(parents=True, exist_ok=True)
+    os.environ["COWRITER_PROJECT"] = str(THESIS_ROOT)
+    logger.info("Active project switched to: %s (data: %s)", THESIS_ROOT, DATA_DIR)
+
+
+def get_primary_bib_path() -> Path:
+    """Return the primary .bib file path in the project."""
+    candidates = ["references.bib", "refs.bib", "main.bib", "sample.bib"]
+    for c in candidates:
+        p = THESIS_ROOT / c
+        if p.exists():
+            return p
+    bib_files = sorted(THESIS_ROOT.glob("*.bib"))
+    if bib_files:
+        return bib_files[0]
+    return THESIS_ROOT / "references.bib"
+
+
+def get_project_bib() -> Dict[str, Any]:
+    """Find and parse all .bib files in THESIS_ROOT, merging them."""
+    bib_files = sorted(THESIS_ROOT.glob("*.bib"))
+    if not bib_files:
+        bib_files = sorted(THESIS_ROOT.glob("*/*.bib"))
+    if not bib_files:
+        return {}
+    merged: Dict[str, Any] = {}
+    for bf in bib_files:
+        try:
+            parsed = parse_bibtex_file(bf)
+            for k, v in parsed.items():
+                if k not in merged:
+                    merged[k] = v
+        except Exception:
+            continue
+    return merged
 
 
 def _load_dotenv_files() -> Dict[str, str]:
@@ -761,7 +813,7 @@ def suggest_papers_for_block(
         raise ValueError("Block not found")
     block = blocks[max(0, min(len(blocks) - 1, block_index))]
     text = draft_override or block["content"]
-    bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+    bib = get_project_bib()
     result = paper_suggest.suggest_papers(
         PAPER_CORPUS_DIR, text, bib,
         limit=max(1, min(int(limit), 20)), min_year=min_year, exclude_cited=exclude_cited,
@@ -1161,38 +1213,56 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
 def discover_thesis_structure() -> List[Dict[str, Any]]:
     """Find all chapters and their section .tex files in the workspace."""
     chapters: List[Dict[str, Any]] = []
-    chapter_dirs = sorted(
-        [d for d in THESIS_ROOT.iterdir() if d.is_dir() and (d.name.startswith("ch") or d.name.startswith("appendix_"))],
+    input_pat = re.compile(r"^\s*\\(?:input|include)\{([^}]+)\}", re.MULTILINE)
+    ignored_dirs = {
+        "cache", "build", "typings", "node_modules", "voices", "__pycache__",
+        "bridge", "cowriter", "tests", "figures", "figures_placeholder",
+        "images", "styles", "dataset", "dataset_preview", ".git", ".state"
+    }
+
+    # 1. Multi-chapter structure: subdirectories containing .tex files
+    subdirs = sorted(
+        [d for d in THESIS_ROOT.iterdir() if d.is_dir() and not d.name.startswith(".") and d.name not in ignored_dirs],
         key=lambda p: p.name
     )
-    input_pat = re.compile(r"^\s*\\input\{([^}]+)\}", re.MULTILINE)
 
-    for cdir in chapter_dirs:
+    for cdir in subdirs:
+        has_tex = any(cdir.glob("*.tex")) or (any((cdir / "sections").glob("*.tex")) if (cdir / "sections").exists() else False)
+        is_ch_named = cdir.name.startswith("ch") or cdir.name.startswith("appendix_") or "chapter" in cdir.name.lower()
+        if not (has_tex or is_ch_named):
+            continue
+
         tex_files: List[str] = []
         main_candidates = sorted(cdir.glob("*.tex"))
         for mc in main_candidates:
             rel_mc = mc.relative_to(THESIS_ROOT).as_posix()
-            tex_files.append(rel_mc)
-            content = mc.read_text(encoding="utf-8", errors="replace")
-            for im in input_pat.finditer(content):
-                inp = im.group(1).strip()
-                if not inp.endswith(".tex"):
-                    inp += ".tex"
-                inp_path = THESIS_ROOT / inp
-                if not inp_path.exists():
-                    inp_path = cdir / inp
-                if inp_path.exists():
-                    rel_inp = inp_path.relative_to(THESIS_ROOT).as_posix()
-                    if rel_inp not in tex_files:
-                        tex_files.append(rel_inp)
+            if rel_mc not in tex_files:
+                tex_files.append(rel_mc)
+            try:
+                content = mc.read_text(encoding="utf-8", errors="replace")
+                for im in input_pat.finditer(content):
+                    inp = im.group(1).strip()
+                    if not inp.endswith(".tex"):
+                        inp += ".tex"
+                    inp_path = THESIS_ROOT / inp
+                    if not inp_path.exists():
+                        inp_path = cdir / inp
+                    if inp_path.exists():
+                        rel_inp = inp_path.relative_to(THESIS_ROOT).as_posix()
+                        if rel_inp not in tex_files:
+                            tex_files.append(rel_inp)
+            except Exception:
+                pass
 
-        # Also add any other sections/*.tex not yet listed
         sec_dir = cdir / "sections"
         if sec_dir.exists():
             for sf in sorted(sec_dir.glob("*.tex")):
                 rel_sf = sf.relative_to(THESIS_ROOT).as_posix()
                 if rel_sf not in tex_files:
                     tex_files.append(rel_sf)
+
+        if not tex_files:
+            continue
 
         todo_md_path = cdir / "TODO.md"
         todo_md = todo_md_path.read_text(encoding="utf-8", errors="replace") if todo_md_path.exists() else ""
@@ -1203,6 +1273,55 @@ def discover_thesis_structure() -> List[Dict[str, Any]]:
             "files": tex_files,
             "todo_md": todo_md,
         })
+
+    # 2. Top-level / Root .tex files (e.g. main.tex, paper.tex, demo/main.tex)
+    root_tex = sorted([f for f in THESIS_ROOT.glob("*.tex") if not f.name.startswith(".")])
+    if root_tex:
+        doc_files: List[str] = []
+        ordered_roots = sorted(
+            root_tex,
+            key=lambda f: (0 if f.stem.lower() in ("main", "paper", "article", "thesis") else 1, f.name)
+        )
+        for rf in ordered_roots:
+            rel_rf = rf.relative_to(THESIS_ROOT).as_posix()
+            if rel_rf not in doc_files:
+                doc_files.append(rel_rf)
+            try:
+                content = rf.read_text(encoding="utf-8", errors="replace")
+                for im in input_pat.finditer(content):
+                    inp = im.group(1).strip()
+                    if not inp.endswith(".tex"):
+                        inp += ".tex"
+                    inp_path = THESIS_ROOT / inp
+                    if inp_path.exists():
+                        rel_inp = inp_path.relative_to(THESIS_ROOT).as_posix()
+                        if rel_inp not in doc_files:
+                            doc_files.append(rel_inp)
+            except Exception:
+                pass
+
+        root_sec_dir = THESIS_ROOT / "sections"
+        if root_sec_dir.exists():
+            for sf in sorted(root_sec_dir.glob("*.tex")):
+                rel_sf = sf.relative_to(THESIS_ROOT).as_posix()
+                if rel_sf not in doc_files:
+                    doc_files.append(rel_sf)
+
+        if not chapters:
+            chapters.append({
+                "id": "document",
+                "title": "Document",
+                "files": doc_files,
+                "todo_md": "",
+            })
+        else:
+            chapters.insert(0, {
+                "id": "document",
+                "title": "Main Document",
+                "files": doc_files,
+                "todo_md": "",
+            })
+
     return chapters
 
 
@@ -1390,9 +1509,12 @@ def run_pdflatex_isolated(
             r"\\begin{\1}[H]",
             snippet_tex,
         )
+        preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
+        bib_stem = get_primary_bib_path().stem
+        bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
         wrapper = (
             "\\documentclass[11pt,a4paper]{scrreprt}\n"
-            "\\input{preamble}\n"
+            f"{preamble_line}"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
             "\\usepackage[paperwidth=16cm,paperheight=22cm,margin=10mm]{geometry}\n"
@@ -1401,7 +1523,7 @@ def run_pdflatex_isolated(
             "\\begin{document}\n"
             f"{fixed_snippet}\n"
             "\\bibliographystyle{plainnat}\n"
-            "\\bibliography{references}\n"
+            f"{bib_line}"
             "\\end{document}\n"
         )
         tex_target = BUILD_DIR / f"{jobname}.tex"
@@ -1409,9 +1531,11 @@ def run_pdflatex_isolated(
     elif mode == "section":
         sec_path = (THESIS_ROOT / rel_file).resolve()
         sec_no_ext = Path(rel_file).with_suffix("").as_posix()
+        sec_raw = sec_path.read_text(encoding="utf-8", errors="replace") if sec_path.exists() else ""
+        is_standalone = "\\documentclass" in sec_raw and "\\begin{document}" in sec_raw
         instrumented_sec = sec_no_ext
         if sec_path.exists():
-            raw_lines = sec_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            raw_lines = sec_raw.splitlines()
             total = len(raw_lines)
             s_idx = max(0, min(total, (start_line or 1) - 1))
             e_idx = max(s_idx, min(total, end_line or total))
@@ -1438,9 +1562,7 @@ def run_pdflatex_isolated(
             sec_copy.write_text("\n".join(patched_lines), encoding="utf-8")
             instrumented_sec = "_refiner_section_only"
 
-        wrapper = (
-            "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n"
-            "\\input{preamble}\n"
+        macro_defs = (
             "\\usepackage{xcolor}\n"
             "\\definecolor{RefinerSecFg}{HTML}{0369A1}\n"
             "\\definecolor{RefinerSecBannerBg}{HTML}{E0F2FE}\n"
@@ -1449,24 +1571,47 @@ def run_pdflatex_isolated(
             "\\definecolor{RefinerBlockBg}{HTML}{FEF3C7}\n"
             "\\definecolor{RefinerBlockBadge}{HTML}{92400E}\n"
             "\\makeatletter\n"
-            "\\newcommand{\\RefinerRecordLabel}[1]{\\protected@write\\@auxout{}{\\string\\newlabel{#1}{{\\thepage}{\\thepage}}}}\n"
+            "\\providecommand{\\RefinerRecordLabel}[1]{\\protected@write\\@auxout{}{\\string\\newlabel{#1}{{\\thepage}{\\thepage}}}}\n"
             "\\makeatother\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
-            "\\begin{document}\n"
-            f"\\input{{{instrumented_sec}}}\n"
-            "\\bibliographystyle{plainnat}\n"
-            "\\bibliography{references}\n"
-            "\\end{document}\n"
         )
-        tex_target = BUILD_DIR / f"{jobname}.tex"
-        tex_target.write_text(wrapper, encoding="utf-8")
+        if is_standalone:
+            inst_text = (BUILD_DIR / "_refiner_section_only.tex").read_text(encoding="utf-8", errors="replace")
+            idx = inst_text.find("\\begin{document}")
+            if idx >= 0:
+                full_src = inst_text[:idx] + macro_defs + inst_text[idx:]
+            else:
+                full_src = macro_defs + inst_text
+            tex_target = BUILD_DIR / f"{jobname}.tex"
+            tex_target.write_text(full_src, encoding="utf-8")
+        else:
+            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else ""
+            bib_stem = get_primary_bib_path().stem
+            bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
+            wrapper = (
+                "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n"
+                f"{preamble_line}"
+                f"{macro_defs}"
+                "\\begin{document}\n"
+                f"\\input{{{instrumented_sec}}}\n"
+                "\\bibliographystyle{plainnat}\n"
+                f"{bib_line}"
+                "\\end{document}\n"
+            )
+            tex_target = BUILD_DIR / f"{jobname}.tex"
+            tex_target.write_text(wrapper, encoding="utf-8")
     else:
         # Determine chapter root tex file or compile the requested file wrapped in scrbook
         parts = Path(rel_file).parts
-        ch_folder = parts[0] if parts else ""
-        ch_main = list((THESIS_ROOT / ch_folder).glob("ch*.tex")) + list((THESIS_ROOT / ch_folder).glob("appendix_*.tex"))
+        ch_folder = parts[0] if len(parts) > 1 else ""
+        ch_main = (list((THESIS_ROOT / ch_folder).glob("ch*.tex")) + list((THESIS_ROOT / ch_folder).glob("appendix_*.tex"))) if ch_folder else []
         include_target = ch_main[0].relative_to(THESIS_ROOT).with_suffix("").as_posix() if ch_main else Path(rel_file).with_suffix("").as_posix()
+        
+        target_path = (THESIS_ROOT / f"{include_target}.tex").resolve()
+        target_src = target_path.read_text(encoding="utf-8", errors="replace") if target_path.exists() else ""
+        is_standalone = "\\documentclass" in target_src and "\\begin{document}" in target_src
+
         instrumented_target = _prepare_chapter_tex_with_markers(
             include_target=include_target,
             active_rel_file=rel_file,
@@ -1474,29 +1619,48 @@ def run_pdflatex_isolated(
             end_line=end_line,
             highlight_mode=highlight_mode,
         )
-        wrapper = (
-            "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n"
-            "\\input{preamble}\n"
+
+        macro_defs = (
             "\\usepackage{xcolor}\n"
             "\\definecolor{RefinerSecFg}{HTML}{0369A1}\n"
             "\\definecolor{RefinerSecBannerBg}{HTML}{E0F2FE}\n"
             "\\definecolor{RefinerSecBannerFg}{HTML}{0C4A6E}\n"
-            "\\makeatletter\n"
-            "\\newcommand{\\RefinerRecordLabel}[1]{\\protected@write\\@auxout{}{\\string\\newlabel{#1}{{\\thepage}{\\thepage}}}}\n"
-            "\\makeatother\n"
             "\\definecolor{RefinerBlockFg}{HTML}{B45309}\n"
             "\\definecolor{RefinerBlockBg}{HTML}{FEF3C7}\n"
             "\\definecolor{RefinerBlockBadge}{HTML}{92400E}\n"
+            "\\makeatletter\n"
+            "\\providecommand{\\RefinerRecordLabel}[1]{\\protected@write\\@auxout{}{\\string\\newlabel{#1}{{\\thepage}{\\thepage}}}}\n"
+            "\\makeatother\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
-            "\\begin{document}\n"
-            f"\\input{{{instrumented_target}}}\n"
-            "\\bibliographystyle{plainnat}\n"
-            "\\bibliography{references}\n"
-            "\\end{document}\n"
         )
-        tex_target = BUILD_DIR / f"{jobname}.tex"
-        tex_target.write_text(wrapper, encoding="utf-8")
+
+        if is_standalone:
+            inst_path = BUILD_DIR / f"{instrumented_target}.tex"
+            inst_text = inst_path.read_text(encoding="utf-8", errors="replace") if inst_path.exists() else target_src
+            idx = inst_text.find("\\begin{document}")
+            if idx >= 0:
+                full_src = inst_text[:idx] + macro_defs + inst_text[idx:]
+            else:
+                full_src = macro_defs + inst_text
+            tex_target = BUILD_DIR / f"{jobname}.tex"
+            tex_target.write_text(full_src, encoding="utf-8")
+        else:
+            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else ""
+            bib_stem = get_primary_bib_path().stem
+            bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
+            wrapper = (
+                "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n"
+                f"{preamble_line}"
+                f"{macro_defs}"
+                "\\begin{document}\n"
+                f"\\input{{{instrumented_target}}}\n"
+                "\\bibliographystyle{plainnat}\n"
+                f"{bib_line}"
+                "\\end{document}\n"
+            )
+            tex_target = BUILD_DIR / f"{jobname}.tex"
+            tex_target.write_text(wrapper, encoding="utf-8")
 
     # Use single-slash TEXINPUTS on THESIS_ROOT to avoid slow recursive scanning of huge data/code dirs
     texinputs = f"{THESIS_ROOT.as_posix()}:{BUILD_DIR.as_posix()}:"
@@ -1861,9 +2025,10 @@ def insert_block_in_file(rel_file: str, after_line: int, new_content: str) -> Di
 
 @_serialized_with(STATE_LOCK)
 def append_bibtex_entry(bibtex_raw: str) -> Dict[str, Any]:
-    bib_path = THESIS_ROOT / "references.bib"
-    backup_name = create_backup("references.bib")
-    current = bib_path.read_text(encoding="utf-8", errors="replace")
+    bib_path = get_primary_bib_path()
+    rel_bib = bib_path.relative_to(THESIS_ROOT).as_posix() if THESIS_ROOT in bib_path.parents else bib_path.name
+    backup_name = create_backup(rel_bib) if bib_path.exists() else ""
+    current = bib_path.read_text(encoding="utf-8", errors="replace") if bib_path.exists() else ""
     bib_path.write_text(current.rstrip() + "\n\n" + bibtex_raw.strip() + "\n", encoding="utf-8")
     return {"ok": True, "backup": backup_name}
 
@@ -1908,7 +2073,7 @@ def cached_block_check(task: str):
                 deps = []
                 paths = [THESIS_ROOT / "notation.tex", THESIS_ROOT / "preamble.tex"]
                 if task == "figure":
-                    paths += [THESIS_ROOT / rel_file, THESIS_ROOT / "references.bib"]
+                    paths += [THESIS_ROOT / rel_file, get_primary_bib_path()]
                     paths += [THESIS_ROOT / name for name in resolve_figure_files(tex)]
                 for path in paths:
                     deps.append((str(path), hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"))
@@ -2169,7 +2334,7 @@ def build_thesis_block_context(
             for name, neighbor in (("Preceding", prev_b), ("Following", next_b)):
                 if neighbor:
                     lines.append(f"{name} block #{neighbor['index'] + 1}: " + re.sub(r"\s+", " ", neighbor["content"])[:120])
-            bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+            bib = get_project_bib()
             for key in extract_citations(active_tex):
                 lines.append(f"Cited {key}: {bib.get(key, {}).get('title', '[missing bibliography entry]')[:180]}")
         return {"context_text": "\n".join(lines), "context_tier": tier,
@@ -2277,7 +2442,7 @@ def build_thesis_block_context(
             pass
 
     # 4. Citations in current block
-    bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+    bib = get_project_bib()
     cite_lines: List[str] = []
     for ck in extract_citations(active_tex):
         entry = bib.get(ck)
@@ -2286,7 +2451,7 @@ def build_thesis_block_context(
                 f"- \\cite{{{ck}}}: {entry.get('title', '')[:180]}"
             )
         else:
-            cite_lines.append(f"- \\cite{{{ck}}}: [MISSING IN references.bib]")
+            cite_lines.append(f"- \\cite{{{ck}}}: [MISSING IN bibliography]")
 
     # 5. Previously logged Q&A answers on this block
     answered_qa = [
@@ -2483,20 +2648,6 @@ PERSPECTIVE_DESCRIPTIONS: Dict[str, str] = {
         "single material, Fresnel regime), units, or operator definitions."
     ),
 }
-
-
-def _infer_question_scope(category: str, lens_key: str, item_scope: str = "") -> str:
-    sc = (item_scope or "").strip().lower()
-    if sc in ("thesis", "section", "local"):
-        return sc
-    cat_l = (category or "").lower()
-    if "thesis" in cat_l or "🏛" in cat_l or "cross-chapter" in cat_l or lens_key == "thesis_holistic":
-        return "thesis"
-    if "section" in cat_l or "🗺" in cat_l or "chapter" in cat_l or lens_key == "section_arc":
-        return "section"
-    if lens_key == "holistic":
-        return "thesis" if ("thesis" in cat_l or "chapter" in cat_l) else "section"
-    return "local"
 
 
 def heuristic_fallback_questions(
@@ -3498,10 +3649,25 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
 
+        if route == "/api/project":
+            has_tex = bool(list(THESIS_ROOT.glob("*.tex")) or list(THESIS_ROOT.glob("*/*.tex")))
+            chapters = discover_thesis_structure()
+            demo_dir = (REFINER_DIR.parent / "demo").resolve()
+            self._send_json({
+                "project_path": str(THESIS_ROOT),
+                "project_name": THESIS_ROOT.name,
+                "is_git": (THESIS_ROOT / ".git").exists(),
+                "has_tex": has_tex,
+                "chapters_count": len(chapters),
+                "demo_available": demo_dir.exists() and any(demo_dir.glob("*.tex")),
+                "demo_path": str(demo_dir),
+            })
+            return
+
         if route == "/api/structure":
             state = load_state()
             chapters = discover_thesis_structure()
-            bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+            bib = get_project_bib()
             self._send_json({
                 "chapters": chapters,
                 "repository_id": hashlib.sha256(str(THESIS_ROOT.resolve()).encode("utf-8")).hexdigest(),
@@ -3514,7 +3680,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             rel_file = (qs.get("path") or [""])[0]
             state = load_state()
             blocks = parse_tex_into_blocks(rel_file, state)
-            bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+            bib = get_project_bib()
             cite_state = state.get("citations", {})
 
             # Attach citation details for all cited keys in this file & backfill target_quote/scope on saved questions
@@ -3625,7 +3791,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
 
         if route == "/api/SearchBib":
             q = (qs.get("q") or [""])[0].lower()
-            bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+            bib = get_project_bib()
             matches = []
             for k, v in bib.items():
                 hay = f"{k} {v.get('title', '')} {v.get('author', '')} {v.get('year', '')}".lower()
@@ -3828,10 +3994,82 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(res)
                 return
 
+            if route == "/api/project/open":
+                path_arg = (body.get("path") or "").strip()
+                overleaf_id_raw = (body.get("overleaf_id") or "").strip()
+                overleaf_token = (body.get("overleaf_token") or "").strip()
+
+                if overleaf_id_raw:
+                    m = re.search(r"([0-9a-f]{24})", overleaf_id_raw.lower())
+                    if not m:
+                        self._send_json({"ok": False, "error": "Invalid Overleaf project URL or ID (must contain a 24-character hex ID)."}, status=400)
+                        return
+                    clean_id = m.group(1)
+                    target_dir = (Path.home() / "cowriter-projects" / clean_id).resolve()
+                    token = overleaf_token or os.environ.get("OVERLEAF_GIT_TOKEN", "").strip()
+                    git_url = f"https://git:{token}@git.overleaf.com/{clean_id}" if token else f"https://git.overleaf.com/{clean_id}"
+
+                    if (target_dir / ".git").exists():
+                        res = subprocess.run(["git", "-C", str(target_dir), "pull", "--ff-only"], capture_output=True, text=True)
+                        if res.returncode != 0 and token:
+                            subprocess.run(["git", "-C", str(target_dir), "remote", "set-url", "origin", git_url], capture_output=True)
+                            res = subprocess.run(["git", "-C", str(target_dir), "pull", "--ff-only"], capture_output=True, text=True)
+                        if res.returncode != 0:
+                            err_msg = (res.stderr or res.stdout).replace(token, "***") if token else (res.stderr or res.stdout)
+                            self._send_json({"ok": False, "error": f"Failed to pull Overleaf project: {err_msg}"}, status=400)
+                            return
+                    else:
+                        target_dir.parent.mkdir(parents=True, exist_ok=True)
+                        res = subprocess.run(["git", "clone", git_url, str(target_dir)], capture_output=True, text=True)
+                        if res.returncode != 0:
+                            err_msg = (res.stderr or res.stdout).replace(token, "***") if token else (res.stderr or res.stdout)
+                            self._send_json({"ok": False, "error": f"Failed to clone Overleaf project: {err_msg}"}, status=400)
+                            return
+
+                    set_project_root(target_dir)
+                    chaps = discover_thesis_structure()
+                    self._send_json({
+                        "ok": True,
+                        "project_path": str(THESIS_ROOT),
+                        "project_name": THESIS_ROOT.name,
+                        "chapters": chaps,
+                    })
+                    return
+
+                if path_arg:
+                    p = Path(path_arg).expanduser().resolve()
+                    if not p.exists() or not p.is_dir():
+                        self._send_json({"ok": False, "error": f"Directory not found: {path_arg}"}, status=400)
+                        return
+                    set_project_root(p)
+                    chaps = discover_thesis_structure()
+                    self._send_json({
+                        "ok": True,
+                        "project_path": str(THESIS_ROOT),
+                        "project_name": THESIS_ROOT.name,
+                        "chapters": chaps,
+                    })
+                    return
+
+                self._send_json({"ok": False, "error": "Neither path nor overleaf_id was provided."}, status=400)
+                return
+
+            if route == "/api/project/sync":
+                if not (THESIS_ROOT / ".git").exists():
+                    self._send_json({"ok": False, "error": "Current project is not a git repository."}, status=400)
+                    return
+                res = subprocess.run(["git", "-C", str(THESIS_ROOT), "pull", "--ff-only"], capture_output=True, text=True)
+                self._send_json({
+                    "ok": res.returncode == 0,
+                    "output": res.stdout or res.stderr,
+                    "error": res.stderr if res.returncode != 0 else "",
+                })
+                return
+
             if route == "/api/verify_citation":
                 key = body["key"]
                 query_override = body.get("query", "")
-                bib = parse_bibtex_file(THESIS_ROOT / "references.bib")
+                bib = get_project_bib()
                 entry = bib.get(key, {"key": key, "title": key})
                 online = verify_citation_online(entry, query_override=query_override)
                 with state_transaction() as state:

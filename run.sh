@@ -15,24 +15,14 @@ PORT="${COWRITER_PORT:-8765}"
 DATA_HOME="${COWRITER_HOME:-$HOME/.cowriter}"
 mkdir -p "$DATA_HOME"
 
-# Check if a port is available
+# Check if a port is available using bash's built-in /dev/tcp
 port_available() {
     local port=$1
-    # Try to bind a socket to the port using Python (portable across systems)
-    python3 -c "
-import socket
-try:
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(('127.0.0.1', $port))
-    s.close()
-    exit(0)
-except:
-    exit(1)
-" 2>/dev/null
+    # Try to connect to the port; if it fails, port is available
+    (echo >/dev/tcp/127.0.0.1/$port) 2>/dev/null && return 1 || return 0
 }
 
-# Try to find an available port (original or up to 5 random attempts)
+# Try to find an available port (original or up to 5 sequential attempts)
 find_available_port() {
     local requested_port=$1
     local port=$requested_port
@@ -43,12 +33,11 @@ find_available_port() {
         return 0
     fi
     
-    echo "Port $port in use, trying random ports..." >&2
+    echo "Port $port in use, trying sequential ports..." >&2
     
-    # Try up to 5 random ports
+    # Try up to 5 sequential ports (increment by 1)
     for attempt in $(seq 1 5); do
-        # Random port between 8000 and 65535
-        port=$((RANDOM % 57535 + 8000))
+        port=$((requested_port + attempt))
         if port_available "$port"; then
             echo "Found available port: $port" >&2
             echo "$port"
@@ -57,7 +46,7 @@ find_available_port() {
     done
     
     # If no port found after 5 attempts, give up
-    echo "ERROR: Could not find an available port after 5 attempts." >&2
+    echo "ERROR: Could not find an available port in range $requested_port-$((requested_port + 5))." >&2
     return 1
 }
 
