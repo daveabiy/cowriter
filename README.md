@@ -100,8 +100,8 @@ Cowriter requires **Python >= 3.9** and **pdflatex / bibtex**. Choose the workfl
 git clone https://github.com/daveabiy/cowriter.git
 cd cowriter
 
-# 2. Create and activate environment
-mamba env create -f environment.yml
+# 2. Create and activate environment with python 3.12 or later
+mamba env create -f environment.yml 
 mamba activate refiner
 
 # 3. Launch on bundled demo project
