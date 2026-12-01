@@ -26,7 +26,6 @@ COWRITER_PROJECT=$PWD/demo ./run.sh --fg
 ```bash
 cd /path/to/cowriter
 scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
-# username: git, password: your Overleaf Git token
 ```
 
 **Requirements:** Python >= 3.9, `pdflatex`/`bibtex` on PATH (or set `TEXLIVE_BIN`). For conda/mamba: `mamba env create -f environment.yml && mamba activate refiner`.
@@ -37,11 +36,25 @@ scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
 
 Cowriter edits a local folder, so an Overleaf project must first be available as a local git clone.
 
-**Quickest way (Overleaf Git):**
+**Quickest way (Overleaf Git, non-interactive):**
+Get your Overleaf Git token from Account Settings → Git Integration, then:
 ```bash
+export OVERLEAF_GIT_TOKEN=<your-git-token>
 scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
 ```
-When prompted, enter `git` as username and your personal Overleaf Git token as the password (Account Settings → Git Integration). The project clones to `~/cowriter-projects/<project-id>` and Cowriter starts automatically.
+The project clones to `~/cowriter-projects/<project-id>` and Cowriter starts automatically.
+
+**Alternative (interactive prompt):**
+```bash
+scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
+# When prompted for password, paste your Overleaf Git token (Account Settings → Git Integration)
+```
+
+**Git credentials store (remember token):**
+```bash
+git config --global credential.helper store
+# Then run the script; it will store your token for future use
+```
 
 **Alternative routes:**
 1. **Overleaf -> GitHub -> VS Code:** Menu → Sync → GitHub, then `git clone` your GitHub repo and run `COWRITER_PROJECT=... ./run.sh`.

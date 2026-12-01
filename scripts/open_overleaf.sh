@@ -4,9 +4,18 @@
 # Usage: scripts/open_overleaf.sh <overleaf-project-url-or-id> [target-dir]
 #   e.g. scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
 #
-# Overleaf asks for credentials: user "git", password = your personal Overleaf Git
-# token (Account Settings -> Git Integration). Type it into the prompt yourself;
-# it is never stored by this script. The clone lives outside the Cowriter repo.
+# Authentication (choose one):
+#   1. Set OVERLEAF_GIT_TOKEN env var (non-interactive, recommended):
+#      export OVERLEAF_GIT_TOKEN=<your-git-token>
+#      scripts/open_overleaf.sh <project-id>
+#   2. Use git credentials store (after first time):
+#      git config --global credential.helper store
+#   3. Interactive prompt (fall back if no token or credentials):
+#      scripts/open_overleaf.sh <project-id>
+#      (enter token when prompted for password)
+#
+# Your Overleaf Git token is in Account Settings -> Git Integration.
+# The clone lives outside the Cowriter repo.
 set -euo pipefail
 
 ARG="${1:?Usage: $0 <overleaf-project-url-or-id> [target-dir]}"
@@ -22,11 +31,18 @@ case "$DIR" in
     "$ROOT"|"$ROOT"/*) echo "ERROR: target must be outside the Cowriter repo ($ROOT)." >&2; exit 2 ;;
 esac
 
+# Build git URL: use token if provided via env var, otherwise fall back to interactive
+if [[ -n "${OVERLEAF_GIT_TOKEN:-}" ]]; then
+    GIT_URL="https://git:${OVERLEAF_GIT_TOKEN}@git.overleaf.com/$ID"
+else
+    GIT_URL="https://git.overleaf.com/$ID"
+fi
+
 if [[ -d "$DIR/.git" ]]; then
     git -C "$DIR" pull --ff-only
 else
     mkdir -p "$(dirname "$DIR")"
-    git clone "https://git.overleaf.com/$ID" "$DIR"
+    git clone "$GIT_URL" "$DIR"
 fi
 
 echo "Project ready in $DIR"
