@@ -4,6 +4,8 @@
 # Usage: COWRITER_PROJECT=/path/to/latex/project ./run.sh [--fg] [--stop] [--restart]
 #                [--copilot|--vllm] [--port N] [--model M] [--base-url URL]
 # Environment: see .env.example. Python: COWRITER_PYTHON (default: python3 on PATH).
+#
+# If the specified port is in use, automatically tries up to 5 random ports.
 set -u
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,9 +15,56 @@ PORT="${COWRITER_PORT:-8765}"
 DATA_HOME="${COWRITER_HOME:-$HOME/.cowriter}"
 mkdir -p "$DATA_HOME"
 
+# Check if a port is available
+port_available() {
+    local port=$1
+    # Try to bind a socket to the port using Python (portable across systems)
+    python3 -c "
+import socket
+try:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(('127.0.0.1', $port))
+    s.close()
+    exit(0)
+except:
+    exit(1)
+" 2>/dev/null
+}
+
+# Try to find an available port (original or up to 5 random attempts)
+find_available_port() {
+    local requested_port=$1
+    local port=$requested_port
+    
+    # Try the requested port first
+    if port_available "$port"; then
+        echo "$port"
+        return 0
+    fi
+    
+    echo "Port $port in use, trying random ports..." >&2
+    
+    # Try up to 5 random ports
+    for attempt in $(seq 1 5); do
+        # Random port between 8000 and 65535
+        port=$((RANDOM % 57535 + 8000))
+        if port_available "$port"; then
+            echo "Found available port: $port" >&2
+            echo "$port"
+            return 0
+        fi
+    done
+    
+    # If no port found after 5 attempts, give up
+    echo "ERROR: Could not find an available port after 5 attempts." >&2
+    return 1
+}
+
 SERVER_ARGS=()
 FG_MODE=0
 STOP_ONLY=0
+EXPLICIT_PORT=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --stop) STOP_ONLY=1; shift ;;
@@ -23,11 +72,22 @@ while [[ $# -gt 0 ]]; do
         --copilot|--vscode) SERVER_ARGS+=(--provider vscode_bridge); shift ;;
         --vllm) SERVER_ARGS+=(--provider local_vllm); shift ;;
         --provider|--model|--base-url) SERVER_ARGS+=("$1" "${2:-}"); shift 2 ;;
-        --port) PORT="${2:-$PORT}"; export COWRITER_PORT="$PORT"; SERVER_ARGS+=(--port "$PORT"); shift 2 ;;
+        --port) PORT="${2:-$PORT}"; EXPLICIT_PORT=1; export COWRITER_PORT="$PORT"; SERVER_ARGS+=(--port "$PORT"); shift 2 ;;
         --fg) FG_MODE=1; shift ;;
         *) SERVER_ARGS+=("$1"); shift ;;
     esac
 done
+
+# If port is in use and was not explicitly set, try to find an available one
+if [[ "$EXPLICIT_PORT" -eq 0 ]]; then
+    if ! port_available "$PORT"; then
+        new_port=$(find_available_port "$PORT") || exit 1
+        PORT="$new_port"
+        # Update SERVER_ARGS to use the new port
+        SERVER_ARGS=(--port "$PORT" "${SERVER_ARGS[@]}")
+        export COWRITER_PORT="$PORT"
+    fi
+fi
 
 PID_FILE="$DATA_HOME/server-$PORT.pid"
 LOG="$DATA_HOME/server-$PORT.log"
