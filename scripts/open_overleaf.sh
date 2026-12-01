@@ -6,15 +6,13 @@
 #   e.g. scripts/open_overleaf.sh 6aabe6a0b34331f9a568aa5c "" --port 8766
 #   e.g. scripts/open_overleaf.sh 6aabe6a0b34331f9a568aa5c "" --fg
 #
-# Authentication (choose one):
-#   1. Set OVERLEAF_GIT_TOKEN env var (non-interactive, recommended):
+# Authentication:
+#   1. Script prompts interactively if no OVERLEAF_GIT_TOKEN env var is set.
+#   2. Optionally set OVERLEAF_GIT_TOKEN for non-interactive use:
 #      export OVERLEAF_GIT_TOKEN=<your-git-token>
 #      scripts/open_overleaf.sh <project-id>
-#   2. Use git credentials store (after first time):
+#   3. Or use git credentials store:
 #      git config --global credential.helper store
-#   3. Interactive prompt (fall back if no token or credentials):
-#      scripts/open_overleaf.sh <project-id>
-#      (enter token when prompted for password)
 #
 # Your Overleaf Git token is in Account Settings -> Git Integration.
 # The clone lives outside the Cowriter repo.
@@ -34,19 +32,28 @@ case "$DIR" in
     "$ROOT"|"$ROOT"/*) echo "ERROR: target must be outside the Cowriter repo ($ROOT)." >&2; exit 2 ;;
 esac
 
-# Build git URL: use token if provided via env var, otherwise fall back to interactive
-if [[ -n "${OVERLEAF_GIT_TOKEN:-}" ]]; then
-    GIT_URL="https://git:${OVERLEAF_GIT_TOKEN}@git.overleaf.com/$ID"
-else
-    GIT_URL="https://git.overleaf.com/$ID"
+# Build git URL: use token if provided via env var
+# If not provided, prompt interactively for it (cleaner than git's username/password prompt)
+if [[ -z "${OVERLEAF_GIT_TOKEN:-}" ]]; then
+    echo ""
+    echo "Overleaf Git requires authentication."
+    echo "Get your token at: Account Settings → Git Integration"
+    echo ""
+    read -rsp "Paste your Overleaf Git token: " OVERLEAF_GIT_TOKEN
+    echo ""
+    if [[ -z "$OVERLEAF_GIT_TOKEN" ]]; then
+        echo "ERROR: No token provided." >&2
+        exit 1
+    fi
 fi
+
+GIT_URL="https://git:${OVERLEAF_GIT_TOKEN}@git.overleaf.com/$ID"
 
 if [[ -d "$DIR/.git" ]]; then
     git -C "$DIR" pull --ff-only
 else
     mkdir -p "$(dirname "$DIR")"
     git clone "$GIT_URL" "$DIR"
-fi
 fi
 
 echo "Project ready in $DIR"

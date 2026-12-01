@@ -36,24 +36,24 @@ scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
 
 Cowriter edits a local folder, so an Overleaf project must first be available as a local git clone.
 
-**Quickest way (Overleaf Git, non-interactive):**
-Get your Overleaf Git token from Account Settings → Git Integration, then:
+**Simplest way (interactive prompt):**
+```bash
+scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
+# When prompted, paste your Overleaf Git token (Account Settings → Git Integration)
+```
+The project clones to `~/cowriter-projects/<project-id>` and Cowriter starts automatically.
+
+**Non-interactive (recommended for scripting/automation):**
 ```bash
 export OVERLEAF_GIT_TOKEN=<your-git-token>
 scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
 ```
-The project clones to `~/cowriter-projects/<project-id>` and Cowriter starts automatically.
 
-**Alternative (interactive prompt):**
-```bash
-scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
-# When prompted for password, paste your Overleaf Git token (Account Settings → Git Integration)
-```
-
-**Git credentials store (remember token):**
+**Git credentials store (remember token for future clones):**
 ```bash
 git config --global credential.helper store
-# Then run the script; it will store your token for future use
+scripts/open_overleaf.sh https://www.overleaf.com/project/<project-id>
+# After first use, git remembers your token
 ```
 
 **Alternative routes:**
