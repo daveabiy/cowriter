@@ -26,6 +26,9 @@ class ReviewSpan:
     heading_end_line: Optional[int] = None
     heading_source_index: Optional[int] = None
     role: Optional[str] = None
+    # Raw parser chunk indexes of every prose chunk folded into this span, first
+    # one is the span's own id (`source_index`). The heading chunk is not included.
+    member_indexes: Tuple[int, ...] = ()
 
 
 _SECTION_CMD = re.compile(
@@ -144,47 +147,109 @@ def _safe_gap(lines: Sequence[str], last_heading_line: int, first_para_line: int
     return len(gap) <= 12 and all(_SAFE_LINE.fullmatch(ln) for ln in gap)
 
 
-def group_heading_with_first_paragraph(
-    chunks: Sequence[RawSpan], lines: Sequence[str]
+def _chunk_words(chunk: RawSpan, lines: Sequence[str]) -> int:
+    start, end, _ = chunk
+    return sum(
+        len(re.findall(r"\w+", ln))
+        for ln in lines[start - 1:end] if not ln.lstrip().startswith("%")
+    )
+
+
+# How many blocks stay together on one review card. The user picks one; every
+# mode keeps figures, tables, headings and role blocks (abstract/theorem/proof)
+# as hard boundaries, and the card keeps the first paragraph's block id.
+DEFAULT_MODE = "heading_paragraph"
+GROUPING_MODES = {
+    # id: (label, target words after which a card is closed; None = unlimited)
+    "fine": ("Fine: one card per block", None),
+    "heading_paragraph": ("Heading + first paragraph", None),
+    "short": ("Short cards (about 120 words)", 120),
+    "medium": ("Medium cards (about 300 words)", 300),
+    "section": ("Whole section text", None),
+}
+
+
+def normalize_mode(mode: Optional[str]) -> str:
+    return mode if mode in GROUPING_MODES else DEFAULT_MODE
+
+
+def group_chunks(
+    chunks: Sequence[RawSpan], lines: Sequence[str], mode: Optional[str] = DEFAULT_MODE,
 ) -> List[ReviewSpan]:
     """Compose display/edit spans from lossless parser spans.
 
     A heading is grouped only with the immediately following *prose* block.
-    Never merge across figures, equations, lists, other headings, or any
-    unknown construct.  Sectioning source coordinates remain available as
-    heading_* metadata for outlines and downstream semantic analysis.
+    Depending on `mode`, further prose blocks (skipping pure comment blocks
+    between them) are appended until the mode's word target is reached, or to
+    the end of the section for "section". Never merge across figures, tables,
+    equations, other headings or role blocks. Sectioning source coordinates
+    remain available as heading_* metadata for outlines.
     """
+    mode = normalize_mode(mode)
+    target_words = GROUPING_MODES[mode][1]
+    n = len(chunks)
+    in_bounds = lambda c: 1 <= c[0] <= c[1] <= len(lines)  # noqa: E731
+
+    def is_plain(k: int) -> bool:
+        c = chunks[k]
+        return (c[2] == "paragraph" and in_bounds(c)
+                and detect_role("\n".join(lines[c[0] - 1:c[1]])) is None)
+
     result: List[ReviewSpan] = []
     i = 0
-    while i < len(chunks):
+    while i < n:
         start, end, kind = chunks[i]
-        if kind == "heading" and i + 1 < len(chunks):
-            next_start, next_end, next_kind = chunks[i + 1]
-            heading_tex = "\n".join(lines[start - 1:end])
-            if (
-                next_kind == "paragraph"
-                and 1 <= start <= end < next_start <= next_end <= len(lines)
-                and _heading_is_standalone(heading_tex)
-                and _safe_gap(lines, end, next_start)
-                and detect_role("\n".join(lines[next_start - 1:next_end])) is None
-            ):
-                result.append(ReviewSpan(
-                    start_line=start,
-                    end_line=next_end,
-                    kind="paragraph",
-                    source_index=i + 1,  # Retain saved first-paragraph state.
-                    heading_start_line=start,
-                    heading_end_line=end,
-                    heading_source_index=i,
-                ))
-                i += 2
-                continue
+        first = None      # index of the first prose chunk of a grouped card
+        heading = None    # (start, end, chunk index) when a heading leads the card
+        if mode != "fine":
+            if kind == "heading" and i + 1 < n and is_plain(i + 1):
+                next_start = chunks[i + 1][0]
+                heading_tex = "\n".join(lines[start - 1:end]) if in_bounds(chunks[i]) else ""
+                if (end < next_start and _heading_is_standalone(heading_tex)
+                        and _safe_gap(lines, end, next_start)):
+                    first, heading = i + 1, (start, end, i)
+            elif mode != "heading_paragraph" and is_plain(i):
+                first = i
+        if first is not None:
+            members = [first]
+            last = first
+            words = _chunk_words(chunks[first], lines)
+            while mode != "heading_paragraph" and (target_words is None or words < target_words):
+                j = last + 1
+                skipped = []
+                while j < n and chunks[j][2] == "comment":
+                    skipped.append(j)
+                    j += 1
+                if j >= n or not is_plain(j):
+                    break
+                members.extend(skipped + [j])
+                words += _chunk_words(chunks[j], lines)
+                last = j
+            result.append(ReviewSpan(
+                start_line=heading[0] if heading else chunks[first][0],
+                end_line=chunks[last][1],
+                kind="paragraph",
+                source_index=first,  # Retain saved first-paragraph state.
+                heading_start_line=heading[0] if heading else None,
+                heading_end_line=heading[1] if heading else None,
+                heading_source_index=heading[2] if heading else None,
+                member_indexes=tuple(members),
+            ))
+            i = last + 1
+            continue
         role = None
-        if kind == "paragraph" and 1 <= start <= end <= len(lines):
+        if kind == "paragraph" and in_bounds(chunks[i]):
             role = detect_role("\n".join(lines[start - 1:end]))
-        result.append(ReviewSpan(start, end, kind, i, role=role))
+        result.append(ReviewSpan(start, end, kind, i, role=role, member_indexes=(i,)))
         i += 1
     return result
+
+
+def group_heading_with_first_paragraph(
+    chunks: Sequence[RawSpan], lines: Sequence[str]
+) -> List[ReviewSpan]:
+    """The default grouping: a heading with its first prose paragraph."""
+    return group_chunks(chunks, lines, DEFAULT_MODE)
 
 
 def replace_line_span_preserving_endings(
