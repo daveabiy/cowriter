@@ -1,0 +1,31 @@
+name: Parser mis-split a block
+description: A paragraph, heading, environment or card boundary came out wrong.
+labels: [parser]
+body:
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Minimal LaTeX snippet
+      description: The smallest piece of .tex that reproduces it. Remove private text first.
+      render: latex
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For example "the abstract should be one card" or "the heading should not merge with the paragraph".
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Line ranges of the cards you saw, or the output of `PYTHONPATH=cowriter python3 -m cowriter.parser.cli blocks <file> --json`.
+    validations:
+      required: true
+  - type: input
+    id: template
+    attributes:
+      label: Document class or journal template
+      placeholder: e.g. article, revtex4-2, elsarticle, thesis class
