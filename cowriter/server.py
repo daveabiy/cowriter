@@ -33,16 +33,16 @@ import uuid
 from contextlib import contextmanager
 
 import action_layer
+import latex_env
 import paper_suggest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 logger = logging.getLogger("cowriter")
 
-# Optional: directory containing pdflatex/bibtex if not already on PATH.
-_TEXLIVE_BIN = os.environ.get("TEXLIVE_BIN", "").strip()
-if _TEXLIVE_BIN and os.path.isdir(_TEXLIVE_BIN) and _TEXLIVE_BIN not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = f"{_TEXLIVE_BIN}:{os.environ.get('PATH', '')}"
+# Ensure modern TeX Live (DESY Maxwell or system) is on PATH
+_LATEX_ENV_INFO = latex_env.ensure_texlive_env()
+logger.info(f"TeX Live compiler initialized: {_LATEX_ENV_INFO}")
 
 REFINER_DIR = Path(__file__).resolve().parent  # app assets (index.html, calm.*)
 THESIS_ROOT = Path(os.environ.get("COWRITER_PROJECT") or os.getcwd()).expanduser().resolve()
@@ -1352,15 +1352,28 @@ def _prepare_chapter_tex_with_markers(
 
     def _instrument_active_file(src_path: Path, is_sec_highlight: bool, is_block_highlight: bool) -> str:
         raw_lines = src_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        full_text = "\n".join(raw_lines)
+        is_standalone = "\\documentclass" in full_text and "\\begin{document}" in full_text
+
+        b_doc_idx = -1
+        e_doc_idx = -1
+        for i, l_text in enumerate(raw_lines):
+            if "\\begin{document}" in l_text and b_doc_idx == -1:
+                b_doc_idx = i
+            if "\\end{document}" in l_text:
+                e_doc_idx = i
+
+        body_start_idx = (b_doc_idx + 1) if (is_standalone and b_doc_idx >= 0) else 0
         total = len(raw_lines)
-        s_idx = max(0, min(total, (start_line or 1) - 1))
+        raw_start = (start_line or 1) - 1
+        s_idx = max(body_start_idx, min(total, raw_start))
         e_idx = max(s_idx, min(total, end_line or total))
 
         marker_tex = (
             "\\hypertarget{refineractive}{}%\n"
             "\\RefinerRecordLabel{refiner:active}%\n"
         )
-        if is_block_highlight and start_line > 0:
+        if is_block_highlight and start_line > 0 and start_line > (b_doc_idx + 1 if is_standalone else 0):
             restore_color = "RefinerSecFg" if is_sec_highlight else "black"
             before_block = (
                 marker_tex
@@ -1378,17 +1391,47 @@ def _prepare_chapter_tex_with_markers(
             patched_lines = raw_lines[:s_idx] + [marker_tex] + raw_lines[s_idx:]
 
         body = "\n".join(patched_lines)
+
         if is_sec_highlight:
-            body = (
-                "\\color{RefinerSecFg}%\n"
-                "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
-                + active_rel_file.replace("_", "\\_")
-                + "}}}%\n\\par\\smallskip\n"
-                + body
-                + "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
-                + active_rel_file.replace("_", "\\_")
-                + "}}}\\par\\color{black}%\n"
-            )
+            if is_standalone:
+                # For standalone documents, never put \color or banners before \documentclass!
+                # Place banner start right after \begin{document} and banner end before \end{document}.
+                b_doc_idx = -1
+                e_doc_idx = -1
+                for i, l_text in enumerate(patched_lines):
+                    if "\\begin{document}" in l_text and b_doc_idx == -1:
+                        b_doc_idx = i
+                    if "\\end{document}" in l_text:
+                        e_doc_idx = i
+
+                banner_start = (
+                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
+                    + active_rel_file.replace("_", "\\_")
+                    + "}}}%\\par\\smallskip\n\\color{RefinerSecFg}%\n"
+                )
+                banner_end = (
+                    "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
+                    + active_rel_file.replace("_", "\\_")
+                    + "}}}\\par\\color{black}%\n"
+                )
+                if b_doc_idx >= 0:
+                    patched_lines.insert(b_doc_idx + 1, banner_start)
+                    if e_doc_idx >= 0:
+                        patched_lines.insert(e_doc_idx + 1, banner_end)
+                    else:
+                        patched_lines.append(banner_end)
+                body = "\n".join(patched_lines)
+            else:
+                body = (
+                    "\\color{RefinerSecFg}%\n"
+                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
+                    + active_rel_file.replace("_", "\\_")
+                    + "}}}%\n\\par\\smallskip\n"
+                    + body
+                    + "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
+                    + active_rel_file.replace("_", "\\_")
+                    + "}}}\\par\\color{black}%\n"
+                )
         active_copy = BUILD_DIR / "_refiner_active_section.tex"
         active_copy.write_text(body, encoding="utf-8")
         return "_refiner_active_section"
@@ -1573,6 +1616,8 @@ def run_pdflatex_isolated(
             "\\makeatletter\n"
             "\\providecommand{\\RefinerRecordLabel}[1]{\\protected@write\\@auxout{}{\\string\\newlabel{#1}{{\\thepage}{\\thepage}}}}\n"
             "\\makeatother\n"
+            "\\providecommand{\\hypertarget}[2]{#2}\n"
+            "\\providecommand{\\hyperlink}[2]{#2}\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
         )
@@ -1631,6 +1676,8 @@ def run_pdflatex_isolated(
             "\\makeatletter\n"
             "\\providecommand{\\RefinerRecordLabel}[1]{\\protected@write\\@auxout{}{\\string\\newlabel{#1}{{\\thepage}{\\thepage}}}}\n"
             "\\makeatother\n"
+            "\\providecommand{\\hypertarget}[2]{#2}\n"
+            "\\providecommand{\\hyperlink}[2]{#2}\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
         )
@@ -1682,17 +1729,11 @@ def run_pdflatex_isolated(
         pdflatex -interaction=nonstopmode -halt-on-error -shell-escape -output-directory="{BUILD_DIR.as_posix()}" "{jobname}.tex"
         """
 
+    shell_preamble = latex_env.get_tex_shell_preamble(THESIS_ROOT, BUILD_DIR)
     cmd = f"""
-    export TEXINPUTS="{texinputs}$TEXINPUTS"
-    export BIBINPUTS="{THESIS_ROOT.as_posix()}:{BUILD_DIR.as_posix()}:$BIBINPUTS"
+    {shell_preamble}
     if ! command -v pdflatex >/dev/null 2>&1; then
-        if [ -f /etc/profile.d/modules.sh ]; then
-            source /etc/profile.d/modules.sh
-            module load texlive
-        fi
-    fi
-    if ! command -v pdflatex >/dev/null 2>&1; then
-        echo "ERROR: pdflatex not found in PATH (set TEXLIVE_BIN or load your TeX module)."
+        echo "ERROR: pdflatex not found in PATH or Maxwell modules."
         exit 127
     fi
     cd "{BUILD_DIR.as_posix()}"
@@ -3662,6 +3703,10 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "demo_available": demo_dir.exists() and any(demo_dir.glob("*.tex")),
                 "demo_path": str(demo_dir),
             })
+            return
+
+        if route == "/api/latex_status":
+            self._send_json(latex_env.get_latex_status())
             return
 
         if route == "/api/structure":

@@ -15,6 +15,15 @@ PORT="${COWRITER_PORT:-8765}"
 DATA_HOME="${COWRITER_HOME:-$HOME/.cowriter}"
 mkdir -p "$DATA_HOME"
 
+# Ensure DESY Maxwell / HPC TeX Live is loaded for pdflatex and packages
+if [ -f /etc/profile.d/modules.sh ]; then
+    source /etc/profile.d/modules.sh
+    module load maxwell texlive 2>/dev/null || module load texlive 2>/dev/null || true
+fi
+if [ -d "/opt/texlive/2022/bin/x86_64-linux" ] && [[ ":$PATH:" != *":/opt/texlive/2022/bin/x86_64-linux:"* ]]; then
+    export PATH="/opt/texlive/2022/bin/x86_64-linux:$PATH"
+fi
+
 # Check if a port is available using bash's built-in /dev/tcp
 port_available() {
     local port=$1

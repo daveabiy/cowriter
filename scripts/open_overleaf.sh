@@ -28,6 +28,15 @@ fi
 DIR="${2:-$HOME/cowriter-projects/$ID}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Ensure TeX Live (Maxwell / HPC) is loaded
+if [ -f /etc/profile.d/modules.sh ]; then
+    source /etc/profile.d/modules.sh
+    module load maxwell texlive 2>/dev/null || module load texlive 2>/dev/null || true
+fi
+if [ -d "/opt/texlive/2022/bin/x86_64-linux" ] && [[ ":$PATH:" != *":/opt/texlive/2022/bin/x86_64-linux:"* ]]; then
+    export PATH="/opt/texlive/2022/bin/x86_64-linux:$PATH"
+fi
+
 case "$DIR" in
     "$ROOT"|"$ROOT"/*) echo "ERROR: target must be outside the Cowriter repo ($ROOT)." >&2; exit 2 ;;
 esac
