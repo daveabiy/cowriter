@@ -140,16 +140,18 @@ class AdaptiveGroupingTests(JournalFixture):
     def test_card_counts_per_mode(self):
         self.write(SAMPLE)
         counts = {m: len(self.cards(m)) for m in journal_blocks.GROUPING_MODES}
-        # zoomed: heading+p1, p2, p3, figure, after; normal: heading+p1+p2+p3, figure, after; eagle: whole section
-        self.assertEqual(counts, {"eagle": 1, "normal": 3, "zoomed": 5})
+        # zoomed: heading+p1, p2, p3, figure, after; normal: heading+p1+p2, p3, figure, after; eagle: whole section
+        self.assertEqual(counts, {"eagle": 1, "normal": 4, "zoomed": 5})
+        self.assertLess(counts["eagle"], counts["normal"])
+        self.assertLess(counts["normal"], counts["zoomed"])
 
     def test_normal_keeps_figure_boundary_and_eagle_merges_everything(self):
         self.write(SAMPLE)
         normal = self.cards("normal")
         self.assertEqual(normal[0]["id"], FILE + "::block_1")
-        self.assertEqual(normal[0]["member_ids"], [FILE + f"::block_{i}" for i in (1, 2, 3)])
-        self.assertEqual(normal[1]["kind"], "figure")
-        self.assertEqual(normal[2]["content"], "After figure.")
+        self.assertEqual(normal[0]["member_ids"], [FILE + f"::block_{i}" for i in (1, 2)])
+        self.assertEqual(normal[2]["kind"], "figure")
+        self.assertEqual(normal[3]["content"], "After figure.")
 
         eagle = self.cards("eagle")
         self.assertEqual(len(eagle), 1)
@@ -157,6 +159,10 @@ class AdaptiveGroupingTests(JournalFixture):
         self.assertEqual(eagle[0]["member_ids"], [FILE + f"::block_{i}" for i in (1, 2, 3, 4, 5)])
         self.assertIn("\\begin{figure}", eagle[0]["content"])
         self.assertIn("After figure.", eagle[0]["content"])
+
+    def test_eagle_folds_leading_comment_banner_into_section(self):
+        self.write("% ===== banner =====\n\n\\section{S}\n\nOne.\n\nTwo.\n")
+        self.assertEqual(len(self.cards("eagle")), 1)
 
     def test_heading_followed_by_comment_never_becomes_lonely_title_card(self):
         self.write("\\section{Intro}\n% comment line\n\nFirst paragraph.\n\nSecond.\n")
@@ -181,9 +187,10 @@ class AdaptiveGroupingTests(JournalFixture):
         app.save_state({"blocks": {
             FILE + "::block_1": {"status": "verified"},
             FILE + "::block_2": {"status": "needs_work", "comment": "tighten this"},
+            FILE + "::block_3": {"status": "verified"},
         }, "citations": {}})
         card = self.cards("normal")[0]
-        self.assertEqual(card["status"], "unreviewed")  # block_3 has no state yet
+        self.assertEqual(card["status"], "needs_work")  # lowest status among members
         self.assertEqual(card["comment"], "tighten this")
         app.update_block_in_file(
             FILE, card["start_line"], card["end_line"], card["content"], "verified",
