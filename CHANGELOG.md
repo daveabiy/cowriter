@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Smarter generated questions: the model first analyses claims, assumptions and gaps, then asks 5-6
+  gap-specific questions (generic ones are forbidden; personas are only a tone tag). Local context now
+  includes the section outline, two preceding blocks and earlier labels, and the token budget is larger.
+  The page warns when only offline fallback questions were produced.
 - Live render: math is protected from prose formatting (labels, `%` comments, `\nonumber`
   stripped; label shown as a chip), more environments (gather, multline, flalign, alignat,
   eqnarray) and macros (`\bm`, `\mathds`) are typeset, and KaTeX re-renders if it loads late.
