@@ -34,6 +34,7 @@ import uuid
 from contextlib import contextmanager
 
 import action_layer
+import journal_blocks
 import latex_env
 import paper_suggest
 from pathlib import Path
@@ -451,8 +452,7 @@ def save_interview_answer(
         if rel_file is not None or block_index is not None or expected_source_hash is not None:
             id_file, separator, id_index = block_id.rpartition("::block_")
             if (not separator or not id_index.isdigit()
-                    or (rel_file is not None and rel_file != id_file)
-                    or (block_index is not None and block_index != int(id_index))):
+                    or (rel_file is not None and rel_file != id_file)):
                 raise InterviewAnswerError(409, {**current, "error": "Block identity conflict"})
             target = (THESIS_ROOT / id_file).resolve()
             if THESIS_ROOT.resolve() not in target.parents or not target.is_file():
@@ -461,6 +461,9 @@ def save_interview_answer(
             block = next((b for b in blocks if b["id"] == block_id), None)
             if block is None:
                 raise InterviewAnswerError(409, {**current, "error": "Source block unavailable"})
+            # block_index is the card position; the id suffix is the raw parser chunk index.
+            if block_index is not None and block_index != block["index"]:
+                raise InterviewAnswerError(409, {**current, "error": "Block identity conflict"})
             source_hash = block["content_hash"]
             if expected_source_hash is not None and expected_source_hash != source_hash:
                 raise InterviewAnswerError(409, {**current, "error": "Source conflict", "source_hash": source_hash})
@@ -946,20 +949,28 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
     lines = text.splitlines()
 
     raw_chunks = segment_lines(lines)
+    spans = journal_blocks.group_heading_with_first_paragraph(raw_chunks, lines)
 
     blocks: List[Dict[str, Any]] = []
     current_section = "Root"
 
-    for idx, (s_line, e_line, kind) in enumerate(raw_chunks):
+    for idx, span in enumerate(spans):
+        s_line, e_line, kind = span.start_line, span.end_line, span.kind
         chunk_text = "\n".join(lines[s_line - 1: e_line])
-        if kind == "heading":
-            hm = re.search(r"\\(?:chapter|section|subsection|subsubsection)\*?\{([^}]+)\}", chunk_text)
-            if hm:
-                current_section = hm.group(1).strip()
+        heading_content = ""
+        if span.heading_start_line is not None and span.heading_end_line is not None:
+            heading_content = "\n".join(lines[span.heading_start_line - 1: span.heading_end_line])
+        elif kind == "heading":
+            heading_content = chunk_text
+        if heading_content:
+            title = journal_blocks.section_heading_title(heading_content)
+            if title:
+                current_section = title
 
-        # Positional ID; content_hash separately detects changed source.
+        # ID keeps the raw parser chunk index (so saved state stays valid even when
+        # a heading is merged into the next paragraph); `index` is the card position.
         content_hash = hashlib.sha1(chunk_text.strip().encode("utf-8")).hexdigest()[:10]
-        stable_key = f"{rel_path}::block_{idx}"
+        stable_key = f"{rel_path}::block_{span.source_index}"
         saved = state.get("blocks", {}).get(stable_key, {})
 
         citations = extract_citations(chunk_text)
@@ -990,6 +1001,11 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
             "start_line": s_line,
             "end_line": e_line,
             "kind": kind,
+            "role": span.role,
+            "source_block_index": span.source_index,
+            "heading_content": heading_content if span.heading_start_line is not None else "",
+            "heading_start_line": span.heading_start_line,
+            "heading_end_line": span.heading_end_line,
             "section": current_section,
             "content": chunk_text,
             "content_hash": content_hash,
@@ -1034,6 +1050,12 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
     if file_questions:
         matched_qs: Dict[int, List[Dict[str, Any]]] = {}
         matched_rqs: Dict[int, List[Dict[str, Any]]] = {}
+        # Raw parser chunk index (incl. a merged heading's chunk) -> card position.
+        raw_to_pos: Dict[int, int] = {}
+        for pos, sp in enumerate(spans):
+            raw_to_pos[sp.source_index] = pos
+            if sp.heading_source_index is not None:
+                raw_to_pos[sp.heading_source_index] = pos
 
         for q in file_questions:
             if not isinstance(q, dict) or not q.get("id"):
@@ -1063,21 +1085,19 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
                                 best_score = score
                                 best_idx = b["index"]
 
-            # 3. Fallback to question's stored block_index
-            if best_idx < 0:
-                stored_idx = qc.get("block_index")
-                if isinstance(stored_idx, int) and 0 <= stored_idx < len(blocks):
-                    best_idx = stored_idx
-
-            # 4. Fallback to block_id
+            # 3. Fallback to block_id (raw parser index -> current card position)
             if best_idx < 0:
                 bid = qc.get("block_id") or ""
                 if "::block_" in bid:
                     idx_str = bid.rpartition("::block_")[2]
                     if idx_str.isdigit():
-                        idx_val = int(idx_str)
-                        if 0 <= idx_val < len(blocks):
-                            best_idx = idx_val
+                        best_idx = raw_to_pos.get(int(idx_str), -1)
+
+            # 4. Fallback to question's stored block_index (a card position)
+            if best_idx < 0:
+                stored_idx = qc.get("block_index")
+                if isinstance(stored_idx, int) and 0 <= stored_idx < len(blocks):
+                    best_idx = stored_idx
 
             if best_idx < 0:
                 best_idx = 0 if blocks else -1
@@ -1914,6 +1934,30 @@ def diagnose_latex_compile_error(
 # ---------------------------------------------------------------------------
 # Safe File Mutation Operations
 # ---------------------------------------------------------------------------
+def _read_text_exact(path: Path) -> str:
+    """Read text without newline translation so CRLF files round-trip unchanged."""
+    with open(path, "r", encoding="utf-8", errors="replace", newline="") as handle:
+        return handle.read()
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Write via temp file + os.replace, keeping mode and exact line endings."""
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=path.parent,
+            prefix=path.name + ".", suffix=".tmp", delete=False,
+        ) as handle:
+            tmp = Path(handle.name)
+            handle.write(text)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None and tmp.exists():
+            tmp.unlink()
+
+
 @_serialized_with(STATE_LOCK)
 def update_block_in_file(
     rel_file: str,
@@ -1952,15 +1996,12 @@ def update_block_in_file(
     if not target.is_file():
         raise ValueError(f"Invalid file path: {rel_file}")
 
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-    if start_line < 1 or end_line > len(lines) or start_line > end_line:
-        raise ValueError("Line range out of bounds; please reload file.")
-
+    original_text = _read_text_exact(target)
+    new_text, old_chunk = journal_blocks.replace_line_span_preserving_endings(
+        original_text, start_line, end_line, new_content
+    )
     backup_name = create_backup(rel_file)
-    old_chunk = "\n".join(lines[start_line - 1: end_line])
-    new_lines = new_content.splitlines()
-    updated_lines = lines[: start_line - 1] + new_lines + lines[end_line:]
-    target.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+    _write_text_atomic(target, new_text)
 
     with state_transaction() as state:
         prev = state.setdefault("blocks", {}).get(block_id, {})
@@ -1984,11 +2025,16 @@ def insert_block_in_file(rel_file: str, after_line: int, new_content: str) -> Di
         raise ValueError(f"Invalid file path: {rel_file}")
 
     backup_name = create_backup(rel_file)
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-    insert_idx = max(0, min(len(lines), after_line))
-    addition = ["", new_content.strip(), ""]
-    updated_lines = lines[:insert_idx] + addition + lines[insert_idx:]
-    target.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+    source_lines = _read_text_exact(target).splitlines(keepends=True)
+    newline = next(("\r\n" if ln.endswith("\r\n") else "\n"
+                    for ln in source_lines if ln.endswith(("\r\n", "\n"))), "\n")
+    insert_idx = max(0, min(len(source_lines), after_line))
+    head = source_lines[:insert_idx]
+    if head and not head[-1].endswith(("\r\n", "\n")):
+        head[-1] += newline
+    body = new_content.strip().replace("\r\n", "\n").replace("\r", "\n").replace("\n", newline)
+    addition = newline + body + newline + newline
+    _write_text_atomic(target, "".join(head) + addition + "".join(source_lines[insert_idx:]))
     return {"ok": True, "backup": backup_name}
 
 
@@ -3925,10 +3971,12 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     continue
                 sec_title = fpath.split("/")[-1].replace(".tex", "").replace("_", " ").title()
                 for fb in f_blocks:
-                    if fb["kind"] == "heading":
-                        m_h = re.search(r"\\(?:chapter|section|subsection)\*?\{([^}]+)\}", fb["content"])
-                        if m_h:
-                            sec_title = m_h.group(1).strip()
+                    if fb["kind"] == "heading" or fb.get("heading_content"):
+                        title = journal_blocks.section_heading_title(
+                            fb.get("heading_content") or fb["content"]
+                        )
+                        if title:
+                            sec_title = title
                             break
                 sections_out.append({
                     "file": fpath,

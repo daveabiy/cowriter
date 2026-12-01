@@ -38,6 +38,13 @@ FLOAT_ENVS = set(STRUCTURAL_FLOAT_ENVIRONMENTS) | {
 
 LIST_ENVS = {"itemize", "enumerate", "description"}
 
+# Environments whose body may contain blank lines but must remain a single block.
+# Keep in sync with journal_blocks.ROLE_ENVIRONMENTS (checked by a test).
+ATOMIC_ENVS = {
+    "abstract", "proof", "theorem", "lemma", "proposition", "corollary",
+    "definition", "remark", "claim", "conjecture", "assumption", "example",
+}
+
 
 def segment_lines(lines: List[str]) -> List[Tuple[int, int, str]]:
     """
@@ -125,7 +132,7 @@ def segment_lines(lines: List[str]) -> List[Tuple[int, int, str]]:
         # 4. Regular paragraph (including inline math, display equation, or lists)
         start = i
         math_or_list_depth = 0
-        tracked_envs = MATH_ENVIRONMENTS | LIST_ENVS
+        tracked_envs = MATH_ENVIRONMENTS | LIST_ENVS | ATOMIC_ENVS
 
         while i < n:
             cur = lines[i]
