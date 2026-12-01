@@ -2671,9 +2671,25 @@ def build_thesis_block_context(
     if not include_holistic:
         lines = [MACRO_LEGEND, "### ACTIVE BLOCK", active_tex]
         if tier == "local":
-            for name, neighbor in (("Preceding", prev_b), ("Following", next_b)):
-                if neighbor:
-                    lines.append(f"{name} block #{neighbor['index'] + 1}: " + re.sub(r"\s+", " ", neighbor["content"])[:120])
+            sections = []
+            for blk in blocks:
+                sec = (blk.get("section") or "").strip()
+                if sec and sec not in sections:
+                    sections.append(sec)
+            if sections:
+                lines.append("Section outline of this file: " + " > ".join(sections[:12]))
+            earlier = [blk for blk in blocks[max(0, idx - 2):idx] if blk["kind"] != "comment"]
+            for blk in earlier:
+                lines.append(f"Preceding block #{blk['index'] + 1} ({blk['kind']}): "
+                             + re.sub(r"\s+", " ", blk["content"])[:700])
+            if next_b:
+                lines.append(f"Following block #{next_b['index'] + 1}: "
+                             + re.sub(r"\s+", " ", next_b["content"])[:300])
+            defined = []
+            for blk in blocks[:idx]:
+                defined.extend(blk.get("labels") or [])
+            if defined:
+                lines.append("Labels defined earlier in this file: " + ", ".join(defined[-15:]))
             bib = get_project_bib()
             for key in extract_citations(active_tex):
                 lines.append(f"Cited {key}: {bib.get(key, {}).get('title', '[missing bibliography entry]')[:180]}")
@@ -3087,6 +3103,24 @@ def heuristic_fallback_questions(
     return qs
 
 
+QUESTION_QUALITY_RULES = (
+    "QUALITY BAR (read first):\n"
+    "- Work like a sharp referee who has read the whole context: first find what the ACTIVE BLOCK claims, "
+    "what it silently assumes, which symbols or numbers it uses without definition, and which steps lack evidence.\n"
+    "- Every question must target ONE concrete gap you found, quote the exact words involved, and be answerable "
+    "with a specific thing (a number, a derivation step, a citation, a figure, a decision).\n"
+    "- Prefer questions whose answer would change the text. Skip anything the context already answers.\n"
+    "- FORBIDDEN generic questions such as 'can you add more detail?', 'what is the key insight?', "
+    "'is this clear to readers?' or any question that would fit any paragraph.\n"
+    "- Order the questions by importance, most damaging gap first.\n\n"
+)
+QUESTION_OUTPUT_NOTE = (
+    "\n\nOUTPUT SHAPE: return ONE JSON object, analysis first: "
+    '{"analysis": {"claims": ["..."], "assumptions": ["..."], "gaps": ["..."]}, '
+    '"questions": <the list described above>}. Keep each analysis item under 25 words.'
+)
+
+
 def generate_block_questions(
     rel_file: str,
     block_index: int,
@@ -3135,23 +3169,25 @@ def generate_block_questions(
         perspectives_bullet_list = "\n".join(f"- {v}" for k, v in PERSPECTIVE_DESCRIPTIONS.items() if k not in ("section_arc", "thesis_holistic"))
         prompt = (
             "Read the ACTIVE BLOCK and its immediate neighbors carefully.\n"
-            "Before the author rewrites or edits this block, generate 7 to 8 sharp, specific Socratic "
-            "questions from a dynamic mix of points of view:\n"
+            "Before the author rewrites or edits this block, generate 5 to 6 sharp, specific Socratic "
+            "questions. Personas are only an optional tone tag; do not force one question per persona:\n"
             "- Use only local block-level perspectives; do not invent section or whole-thesis context.\n"
-            "- Include 5 to 6 block-level multi-persona questions (e.g. `👨‍🏫 As the Advisor`, `😈 As a Harsh Critic`, `🌟 Positive Appreciation + Clarification`, `📖 As a First-Time Reader`, `🎓 As a PhD Student`, `✒️ As a Scientific Editor`).\n\n"
+            "- Persona labels you may use: `👨‍🏫 As the Advisor`, `😈 As a Harsh Critic`, `🌟 Positive Appreciation + Clarification`, `📖 As a First-Time Reader`, `🎓 As a PhD Student`, `✒️ As a Scientific Editor`.\n\n"
             "Available perspectives:\n"
             f"{perspectives_bullet_list}\n\n"
             "IMPORTANT: For every question, include:\n"
             "- `target_quote`: an EXACT verbatim 4-to-12 word phrase or equation substring copied directly from the ACTIVE BLOCK that the question refers to.\n"
             "- `scope`: `\"local\"`, `\"section\"`, or `\"thesis\"`.\n"
             "- `related_context`: short note on which sentence, section block, or thesis chapter this connects to.\n"
-            "Return ONLY valid JSON as a list of 7 to 8 objects with keys: "
+            "Return ONLY valid JSON as a list of 5 to 6 objects with keys: "
             '[{"id": "q1", "category": "e.g. 🗺️ Entire Section Arc / 🏛️ Whole-Thesis View / 👨‍🏫 As the Advisor / 😈 As a Harsh Critic / 🌟 Positive Appreciation + Clarification", "scope": "local | section | thesis", "related_context": "...", "target_quote": "exact verbatim phrase from active block", "question": "...", "why": "1 short sentence explaining why this matters"}]'
         )
 
     used_llm = False
     llm_error = None
+    analysis: Any = None
     questions: List[Dict[str, Any]] = []
+    prompt = QUESTION_QUALITY_RULES + prompt + QUESTION_OUTPUT_NOTE
     try:
         raw = call_local_llm(
             messages=[
@@ -3159,11 +3195,12 @@ def generate_block_questions(
                 {"role": "system", "content": pkt["context_text"]},
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.35,
-            max_tokens=1800,
+            temperature=0.5,
+            max_tokens=3500,
         )
         parsed = _extract_json_from_llm(raw)
         if isinstance(parsed, dict) and "questions" in parsed:
+            analysis = parsed.get("analysis")
             parsed = parsed["questions"]
         if isinstance(parsed, list) and len(parsed) > 0:
             used_llm = True
@@ -3247,6 +3284,7 @@ def generate_block_questions(
         "source": "local_vllm" if used_llm else "heuristic",
         "used_llm": used_llm,
         "llm_error": llm_error,
+        "analysis": analysis,
         "lens_focus": lens_key,
         "added_count": len(new_unique),
         "new_question_ids": [q["id"] for q in new_unique],

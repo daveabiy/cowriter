@@ -5060,6 +5060,10 @@
         const count = out.questions.length;
         const added = typeof out.added_count === "number" ? out.added_count : count;
         renderActiveCard();
+        if (out.used_llm === false) {
+          showToast("Model gave no usable questions; showing generic offline ones" + (out.llm_error ? ": " + out.llm_error : ""));
+          return;
+        }
         showToast(out.source === "local_vllm"
           ? `📌 Saved +${added} question options (${count} total options in bank) via Qwen3!`
           : `📌 Saved +${added} question options (${count} total options in bank)`);
