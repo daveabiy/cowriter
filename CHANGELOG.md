@@ -2,14 +2,19 @@
 
 ## Unreleased
 
-- Adaptive grouping: choose how many paragraphs form one review card (fine, heading + first
-  paragraph, short ~120 words, medium ~300 words, whole section). Set it for the whole project
-  and override it per file. Figures, tables, headings and abstract/theorem/proof blocks always
-  stay separate.
-- A merged card shows the questions, notes and TODOs of all its paragraphs; its status is the
-  least complete one, and saving it updates every paragraph.
-- "Σ Questions" summarizes the questions of a card, section or file (AI summary, or a plain
-  grouped list if no AI backend is reachable).
+- Adaptive card view (**Eagle** / **Normal** / **Zoomed**) as an always-visible toolbar toggle
+  with an **All files / This file** scope button:
+  - **Eagle:** merges each top-level section (including figures, tables, subsections, and comments).
+  - **Normal (default):** merges consecutive prose paragraphs up to ~300 words while keeping
+    figures, tables, and abstract/theorem/proof blocks separate.
+  - **Zoomed:** one block per card, attaching standalone headings across comment lines so 1-line
+    titles never sit alone.
+- A merged card shows the questions, notes and TODOs of all its blocks; its status is the least
+  complete one, and saving it updates every member block.
+- **Σ Questions** summarizes the questions of a card, section or file (AI summary, or a plain
+  grouped list if offline) and includes **＋ Add summary to this card** to save it onto the card.
+- `run.sh` now stops an existing Cowriter process on the requested port before checking port
+  availability, so restarts stay on port `8765`.
 
 ## 0.1.0
 

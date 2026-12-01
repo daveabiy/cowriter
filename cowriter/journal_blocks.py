@@ -34,6 +34,7 @@ class ReviewSpan:
 _SECTION_CMD = re.compile(
     r"\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\b"
 )
+_TOP_SECTION_CMD = re.compile(r"\\(?:part|chapter|section)\b")
 _SAFE_LINE = re.compile(r"\s*(?:\\label\s*\{[^{}]*\}\s*)*(?:%.*)?$")
 _METADATA_COMMAND = re.compile(r"\\label\s*\{[^{}]*\}")
 
@@ -155,22 +156,100 @@ def _chunk_words(chunk: RawSpan, lines: Sequence[str]) -> int:
     )
 
 
-# How many blocks stay together on one review card. The user picks one; every
-# mode keeps figures, tables, headings and role blocks (abstract/theorem/proof)
-# as hard boundaries, and the card keeps the first paragraph's block id.
-DEFAULT_MODE = "heading_paragraph"
+# How many blocks stay together on one review card.
+# - zoomed: one block per card (standalone headings attach to their first paragraph)
+# - normal: consecutive plain paragraphs merged up to ~300 words; figures/tables/roles stay separate
+# - eagle: whole top-level section (or whole file if no \section/\chapter), including figures/tables
+DEFAULT_MODE = "normal"
 GROUPING_MODES = {
-    # id: (label, target words after which a card is closed; None = unlimited)
-    "fine": ("Fine: one card per block", None),
-    "heading_paragraph": ("Heading + first paragraph", None),
-    "short": ("Short cards (about 120 words)", 120),
-    "medium": ("Medium cards (about 300 words)", 300),
-    "section": ("Whole section text", None),
+    # id: (short label, target words after which a card is closed; None = unlimited)
+    "eagle": ("Eagle", None),
+    "normal": ("Normal", 300),
+    "zoomed": ("Zoomed", None),
+}
+_LEGACY_MODE_ALIASES = {
+    "fine": "zoomed",
+    "heading_paragraph": "zoomed",
+    "short": "normal",
+    "medium": "normal",
+    "section": "eagle",
 }
 
 
 def normalize_mode(mode: Optional[str]) -> str:
-    return mode if mode in GROUPING_MODES else DEFAULT_MODE
+    if mode in GROUPING_MODES:
+        return mode
+    if mode in _LEGACY_MODE_ALIASES:
+        return _LEGACY_MODE_ALIASES[mode]
+    return DEFAULT_MODE
+
+
+def _is_top_section_heading(chunk: RawSpan, lines: Sequence[str]) -> bool:
+    if chunk[2] != "heading":
+        return False
+    start, end, _ = chunk
+    if not (1 <= start <= end <= len(lines)):
+        return False
+    raw = "\n".join(lines[start - 1:end])
+    beginning = re.sub(r"\A(?:\s*%[^\n]*\n|\s*\n)*", "", raw).lstrip()
+    return bool(_TOP_SECTION_CMD.match(beginning))
+
+
+def _group_eagle(chunks: Sequence[RawSpan], lines: Sequence[str]) -> List[ReviewSpan]:
+    """Merge each top-level section (including figures, tables, subsections) into one card."""
+    n = len(chunks)
+    if n == 0:
+        return []
+    starts = [0]
+    for idx in range(1, n):
+        if _is_top_section_heading(chunks[idx], lines):
+            starts.append(idx)
+    starts.append(n)
+
+    result: List[ReviewSpan] = []
+    for seg_start, seg_end in zip(starts, starts[1:]):
+        last = seg_end - 1
+        first_chunk = chunks[seg_start]
+        heading = None
+        if first_chunk[2] == "heading" and seg_start < last:
+            heading = (first_chunk[0], first_chunk[1], seg_start)
+            members = list(range(seg_start + 1, seg_end))
+            primary = next(
+                (m for m in members if chunks[m][2] not in ("heading", "comment")),
+                members[0],
+            )
+            result.append(ReviewSpan(
+                start_line=first_chunk[0],
+                end_line=chunks[last][1],
+                kind="paragraph",
+                source_index=primary,
+                heading_start_line=heading[0],
+                heading_end_line=heading[1],
+                heading_source_index=heading[2],
+                member_indexes=tuple(members),
+            ))
+        elif seg_start == last:
+            s, e, k = first_chunk
+            role = (
+                detect_role("\n".join(lines[s - 1:e]))
+                if k == "paragraph" and 1 <= s <= e <= len(lines)
+                else None
+            )
+            result.append(ReviewSpan(s, e, k, seg_start, role=role, member_indexes=(seg_start,)))
+        else:
+            members = list(range(seg_start, seg_end))
+            primary = next(
+                (m for m in members if chunks[m][2] not in ("heading", "comment")),
+                seg_start,
+            )
+            result.append(ReviewSpan(
+                start_line=first_chunk[0],
+                end_line=chunks[last][1],
+                kind="paragraph",
+                source_index=primary,
+                member_indexes=tuple(members),
+            ))
+    return result
 
 
 def group_chunks(
@@ -178,14 +257,19 @@ def group_chunks(
 ) -> List[ReviewSpan]:
     """Compose display/edit spans from lossless parser spans.
 
-    A heading is grouped only with the immediately following *prose* block.
-    Depending on `mode`, further prose blocks (skipping pure comment blocks
-    between them) are appended until the mode's word target is reached, or to
-    the end of the section for "section". Never merge across figures, tables,
-    equations, other headings or role blocks. Sectioning source coordinates
-    remain available as heading_* metadata for outlines.
+    - ``zoomed``: one block per card, attaching standalone headings to the
+      immediately following prose paragraph (even across pure comment chunks).
+    - ``normal``: attaches standalone headings and merges consecutive plain
+      prose paragraphs (skipping comment chunks) up to ~300 words, stopping at
+      figures, tables, headings, or role blocks.
+    - ``eagle``: merges each top-level section (everything between \\chapter or
+      \\section headings, or the whole file if none), including figures, tables,
+      subsections, comments, and role blocks.
     """
     mode = normalize_mode(mode)
+    if mode == "eagle":
+        return _group_eagle(chunks, lines)
+
     target_words = GROUPING_MODES[mode][1]
     n = len(chunks)
     in_bounds = lambda c: 1 <= c[0] <= c[1] <= len(lines)  # noqa: E731
@@ -201,20 +285,26 @@ def group_chunks(
         start, end, kind = chunks[i]
         first = None      # index of the first prose chunk of a grouped card
         heading = None    # (start, end, chunk index) when a heading leads the card
-        if mode != "fine":
-            if kind == "heading" and i + 1 < n and is_plain(i + 1):
-                next_start = chunks[i + 1][0]
+        lead_comments: List[int] = []
+        if kind == "heading":
+            j = i + 1
+            while j < n and chunks[j][2] == "comment":
+                lead_comments.append(j)
+                j += 1
+            if j < n and is_plain(j):
+                next_start = chunks[j][0]
                 heading_tex = "\n".join(lines[start - 1:end]) if in_bounds(chunks[i]) else ""
                 if (end < next_start and _heading_is_standalone(heading_tex)
                         and _safe_gap(lines, end, next_start)):
-                    first, heading = i + 1, (start, end, i)
-            elif mode != "heading_paragraph" and is_plain(i):
-                first = i
+                    first, heading = j, (start, end, i)
+        elif mode == "normal" and is_plain(i):
+            first = i
+
         if first is not None:
-            members = [first]
+            members = lead_comments + [first]
             last = first
             words = _chunk_words(chunks[first], lines)
-            while mode != "heading_paragraph" and (target_words is None or words < target_words):
+            while mode == "normal" and (target_words is None or words < target_words):
                 j = last + 1
                 skipped = []
                 while j < n and chunks[j][2] == "comment":
@@ -248,8 +338,8 @@ def group_chunks(
 def group_heading_with_first_paragraph(
     chunks: Sequence[RawSpan], lines: Sequence[str]
 ) -> List[ReviewSpan]:
-    """The default grouping: a heading with its first prose paragraph."""
-    return group_chunks(chunks, lines, DEFAULT_MODE)
+    """Zoomed grouping: a standalone heading with its first prose paragraph."""
+    return group_chunks(chunks, lines, "zoomed")
 
 
 def replace_line_span_preserving_endings(

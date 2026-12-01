@@ -1380,8 +1380,12 @@
 
   <select id="chapterSelect" onchange="onChapterChange()"></select>
   <select id="fileSelect" onchange="onFileChange()"></select>
-  <select id="groupDefaultSelect" onchange="changeGrouping('default')" title="Project-wide card size"></select>
-  <select id="groupFileSelect" onchange="changeGrouping('file')" title="Card size for this file only"></select>
+  <div class="pill-group" id="viewModeGroup" title="Choose how many blocks appear in one card">
+    <button id="viewModeEagle" onclick="setViewMode('eagle')" title="Eagle view: whole section (including figures &amp; tables)">🦅 Eagle</button>
+    <button id="viewModeNormal" class="active" onclick="setViewMode('normal')" title="Normal view: ~300 words of prose per card">📖 Normal</button>
+    <button id="viewModeZoomed" onclick="setViewMode('zoomed')" title="Zoomed view: one block per card (headings attached)">🔍 Zoomed</button>
+  </div>
+  <button id="viewScopeBtn" onclick="toggleViewScope()" title="Click to switch between applying view size to all files or only this file" style="font-size:12px;padding:5px 9px;">🌐 All files</button>
   <button onclick="openQuestionSummary()" title="Summarize all questions of this card, section or file">Σ Questions</button>
 
   <div class="pill-group">
@@ -2422,39 +2426,85 @@
     applyFilter(keepBlockIdx);
   }
 
+  let viewModeScope = "project";
+  let lastGroupingState = null;
+  let lastQuestionSummary = null;
+
   async function loadGroupingControls() {
     try {
       const res = await fetch(`/api/grouping?file=${encodeURIComponent(currentFile || "")}`);
       if (!res.ok) throw new Error("HTTP " + res.status);
       renderGroupingControls(await res.json());
     } catch (e) {
-      for (const id of ["groupDefaultSelect", "groupFileSelect"]) {
-        document.getElementById(id).innerHTML = `<option value="">card size unavailable (restart server)</option>`;
-      }
       console.error("grouping controls:", e);
+    }
+  }
+
+  function updateViewScopeButton() {
+    const btn = document.getElementById("viewScopeBtn");
+    if (!btn) return;
+    const isOverride = Boolean(lastGroupingState && lastGroupingState.file_override);
+    if (viewModeScope === "file") {
+      btn.textContent = isOverride ? "📄 This file *" : "📄 This file";
+      btn.title = isOverride
+        ? "This file overrides the project view. Click to switch back to All files (resets override)."
+        : "Next Eagle/Normal/Zoomed click applies only to this file. Click to switch to All files.";
+    } else {
+      btn.textContent = "🌐 All files";
+      btn.title = "Eagle/Normal/Zoomed applies to the whole project. Click to override only this file.";
     }
   }
 
   function renderGroupingControls(g) {
     if (!g) return;
-    const def = document.getElementById("groupDefaultSelect");
-    const fil = document.getElementById("groupFileSelect");
-    def.innerHTML = g.modes.map(m => `<option value="${m.id}">Project: ${escapeHtml(m.label)}</option>`).join("");
-    def.value = g.default;
-    const label = (g.modes.find(m => m.id === g.default) || {}).label || g.default;
-    fil.innerHTML = `<option value="">This file: project default (${escapeHtml(label)})</option>` +
-      g.modes.map(m => `<option value="${m.id}">This file: ${escapeHtml(m.label)}</option>`).join("");
-    fil.value = g.file_override ? g.mode : "";
+    lastGroupingState = g;
+    const mode = g.mode || "normal";
+    const map = { eagle: "viewModeEagle", normal: "viewModeNormal", zoomed: "viewModeZoomed" };
+    Object.entries(map).forEach(([id, elId]) => {
+      const el = document.getElementById(elId);
+      if (el) el.classList.toggle("active", id === mode);
+    });
+    viewModeScope = g.file_override ? "file" : "project";
+    updateViewScopeButton();
   }
 
-  async function changeGrouping(which) {
-    const body = which === "default"
-      ? { mode: document.getElementById("groupDefaultSelect").value }
-      : { file: currentFile, mode: document.getElementById("groupFileSelect").value, reset: !document.getElementById("groupFileSelect").value };
-    const res = await fetch("/api/grouping", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) { showToast("Could not change grouping"); return; }
+  async function toggleViewScope() {
+    if (viewModeScope === "file") {
+      viewModeScope = "project";
+      if (lastGroupingState && lastGroupingState.file_override && currentFile) {
+        const res = await fetch("/api/grouping", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ file: currentFile, reset: true }),
+        });
+        if (res.ok) {
+          await reloadCurrentFile(0);
+          showToast("Reset this file to project view");
+          return;
+        }
+      }
+      updateViewScopeButton();
+      showToast("View changes now apply to all files");
+    } else {
+      viewModeScope = "file";
+      updateViewScopeButton();
+      showToast("Next view change applies only to this file");
+    }
+  }
+
+  async function setViewMode(mode) {
+    const body = viewModeScope === "file" && currentFile
+      ? { file: currentFile, mode }
+      : { mode };
+    const res = await fetch("/api/grouping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) { showToast("Could not change view"); return; }
     await reloadCurrentFile(0);
-    showToast("Cards regrouped");
+    const label = mode.charAt(0).toUpperCase() + mode.slice(1);
+    showToast(`${label} view (${viewModeScope === "file" ? "this file" : "all files"})`);
   }
 
   async function openQuestionSummary(scope = "card") {
@@ -2462,7 +2512,7 @@
     if (!panel) {
       panel = document.createElement("div");
       panel.id = "qSummaryPanel";
-      panel.style.cssText = "position:fixed;right:20px;top:70px;width:460px;max-height:70vh;overflow:auto;z-index:9999;background:var(--bg-card,#fff);color:inherit;border:1px solid #888;border-radius:8px;padding:12px;box-shadow:0 4px 18px rgba(0,0,0,.35);";
+      panel.style.cssText = "position:fixed;right:20px;top:70px;width:460px;max-height:70vh;overflow:auto;z-index:9999;background:var(--card,#fff);color:var(--text,inherit);border:2px solid var(--border,#888);border-radius:12px;padding:14px;box-shadow:0 6px 24px rgba(0,0,0,.28);";
       document.body.appendChild(panel);
     }
     panel.innerHTML = `<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><b style="flex:1">Question summary</b>` +
@@ -2473,11 +2523,43 @@
       const res = await fetch("/api/summarize_questions", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ file: currentFile, scope, block_index: idx ?? null }) });
       const d = await res.json();
+      lastQuestionSummary = d.count ? { scope, summary: d.summary, count: d.count, open: d.open } : null;
       document.getElementById("qSummaryBody").innerHTML = d.count
-        ? `<div style="opacity:.7;margin-bottom:6px">${d.count} questions, ${d.open} open · ${d.source === "llm" ? "AI summary" : "plain list"}</div><div style="white-space:pre-wrap">${escapeHtml(d.summary)}</div>`
+        ? `<div style="opacity:.7;margin-bottom:6px">${d.count} questions, ${d.open} open · ${d.source === "llm" ? "AI summary" : "plain list"}</div>` +
+          `<div style="white-space:pre-wrap;line-height:1.45">${escapeHtml(d.summary)}</div>` +
+          `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">` +
+          `<button class="primary" style="font-size:12px;padding:5px 10px;" onclick="addSummaryToActiveCard()">＋ Add summary to this card</button>` +
+          `</div>`
         : "No questions yet.";
     } catch (e) {
       document.getElementById("qSummaryBody").textContent = "Could not summarize questions.";
+    }
+  }
+
+  async function addSummaryToActiveCard() {
+    const b = getActiveBlock();
+    if (!b || !lastQuestionSummary || !lastQuestionSummary.summary) return;
+    const scopeMap = { card: "local", section: "section", file: "section" };
+    const res = await fetch("/api/manage_question", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        block_id: b.id,
+        action: "add_custom",
+        question: lastQuestionSummary.summary,
+        scope: scopeMap[lastQuestionSummary.scope] || "local",
+        category: `Σ Summarized Questions (${lastQuestionSummary.scope})`,
+        draft: getEffectiveCurrentTex(b),
+      }),
+    });
+    const out = await res.json();
+    if (out.ok) {
+      await reloadCurrentFile(b.index);
+      setInspector("partner");
+      setPartnerSubTab("interview");
+      showToast("✓ Added summarized question to this card");
+    } else {
+      showToast("Could not add summary to card");
     }
   }
 
@@ -3408,8 +3490,8 @@
     if (cardEl) {
       cardEl.classList.toggle("verified-card", b.status === "verified");
     }
-    const blockKindLabel = (b.member_count > 1 ? `${b.member_count} PARAGRAPHS · ` : "") +
-      (b.heading_start_line ? "HEADING + FIRST PARAGRAPH" : (b.role || b.kind).toUpperCase());
+    const blockKindLabel = (b.member_count > 1 ? `${b.member_count} BLOCKS · ` : "") +
+      (b.heading_start_line ? (b.member_count > 1 ? "SECTION" : "HEADING + PARAGRAPH") : (b.role || b.kind).toUpperCase());
     meta.textContent = `${b.file} · Lines ${b.start_line}–${b.end_line} · ${blockKindLabel} · [${b.status.toUpperCase()}]`;
     posInd.textContent = `Step ${activePos + 1} of ${filteredIndices.length}`;
     document.getElementById("citeCount").textContent = b.citations.length;

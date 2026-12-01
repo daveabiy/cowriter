@@ -76,17 +76,6 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# If port is in use and was not explicitly set, try to find an available one
-if [[ "$EXPLICIT_PORT" -eq 0 ]]; then
-    if ! port_available "$PORT"; then
-        new_port=$(find_available_port "$PORT") || exit 1
-        PORT="$new_port"
-        # Update SERVER_ARGS to use the new port
-        SERVER_ARGS=(--port "$PORT" "${SERVER_ARGS[@]}")
-        export COWRITER_PORT="$PORT"
-    fi
-fi
-
 PID_FILE="$DATA_HOME/server-$PORT.pid"
 LOG="$DATA_HOME/server-$PORT.log"
 
@@ -106,13 +95,27 @@ stop_server() {
 
 if [[ "$STOP_ONLY" -eq 1 ]]; then stop_server; exit 0; fi
 
+# Stop any previous Cowriter server on the requested port before checking availability
+stop_server
+
+# If port is still in use (by another process) and was not explicitly set, find a free one
+if [[ "$EXPLICIT_PORT" -eq 0 ]]; then
+    if ! port_available "$PORT"; then
+        new_port=$(find_available_port "$PORT") || exit 1
+        PORT="$new_port"
+        PID_FILE="$DATA_HOME/server-$PORT.pid"
+        LOG="$DATA_HOME/server-$PORT.log"
+        # Update SERVER_ARGS to use the new port
+        SERVER_ARGS=(--port "$PORT" "${SERVER_ARGS[@]}")
+        export COWRITER_PORT="$PORT"
+    fi
+fi
+
 PYTHON_BIN="${COWRITER_PYTHON:-$(command -v python3 || true)}"
 if [[ -z "$PYTHON_BIN" || ! -x "$PYTHON_BIN" ]]; then
     echo "ERROR: python3 not found. Set COWRITER_PYTHON." >&2
     exit 1
 fi
-
-stop_server
 
 if [[ "$FG_MODE" -eq 1 ]]; then
     exec "$PYTHON_BIN" -u "$DIR/cowriter/server.py" "${SERVER_ARGS[@]}"
