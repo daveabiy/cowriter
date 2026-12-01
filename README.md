@@ -343,6 +343,7 @@ git -C ~/cowriter-projects/<project-id> push origin main
   - Before writing to disk, Cowriter compares the expected source hash against the live file.
   - An automatic timestamped backup is generated in `state/backups/` prior to every modification.
 * **LLM Data Privacy:** Text is sent *only* to the LLM backend configured in your local `.env`. If using local vLLM or Ollama, zero data leaves your workstation or cluster.
+* **OpenRouter (optional third backend):** In the Partner tab choose *OpenRouter* and click *Log in with OpenRouter* (OAuth PKCE), or paste an API key. This gives access to ChatGPT, Claude, Gemini and others, and text then leaves your machine for OpenRouter. The key is stored in `state/openrouter_key.json` (mode 0600) and is never returned to the browser; `OPENROUTER_API_KEY` overrides it. If OpenRouter rejects the localhost callback URL, paste a key instead. CLI: `--provider openrouter --model anthropic/claude-sonnet-4`.
 
 ---
 

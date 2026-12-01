@@ -4721,6 +4721,35 @@
     if (inspectorTab === "partner") renderInspector();
   }
 
+  function llmProvName(p) {
+    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : "Local vLLM";
+  }
+
+  async function openrouterLogin() {
+    try {
+      const res = await fetch("/api/openrouter/login_start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const data = await res.json();
+      if (data.auth_url) window.location.href = data.auth_url;
+      else showToast("Could not start OpenRouter login");
+    } catch (e) {
+      showToast("Could not start OpenRouter login");
+    }
+  }
+
+  async function openrouterSaveKey() {
+    const el = document.getElementById("openrouterKeyInput");
+    const key = el ? el.value.trim() : "";
+    if (!key) return;
+    el.value = "";
+    const res = await fetch("/api/llm_settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "openrouter", openrouter_api_key: key }) });
+    if (res.ok) { llmStatus = await res.json(); showToast("OpenRouter key saved"); renderInspector(); }
+  }
+
+  async function openrouterLogout() {
+    const res = await fetch("/api/llm_settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ openrouter_logout: true }) });
+    if (res.ok) { llmStatus = await res.json(); showToast("Logged out of OpenRouter"); renderInspector(); }
+  }
+
   async function quickSwitchLlmBackend(provider, modelOverride = null) {
     const payload = { provider };
     if (modelOverride) payload.model = modelOverride;
@@ -4732,7 +4761,7 @@
       });
       if (res.ok) {
         llmStatus = await res.json();
-        const provName = llmStatus.config.provider === "vscode_bridge" ? "VS Code GitHub Copilot" : "Local vLLM";
+        const provName = llmProvName(llmStatus.config.provider);
         showToast(llmStatus.online ? `✓ Active: ${provName} (${llmStatus.config.model})` : `Switched to ${provName} (currently offline)`);
         renderInspector();
       }
@@ -4753,7 +4782,7 @@
     });
     if (res.ok) {
       llmStatus = await res.json();
-      const provName = llmStatus.config.provider === "vscode_bridge" ? "VS Code GitHub Copilot" : "Local vLLM";
+      const provName = llmProvName(llmStatus.config.provider);
       showToast(llmStatus.online ? `✓ Connected to ${provName}: ${llmStatus.config.model}` : `Saved settings (${provName} offline)`);
       renderInspector();
     }
@@ -5792,6 +5821,7 @@
       const vllmModels = (llmStatus && llmStatus.vllm_models) || [];
       const copilotModels = (llmStatus && llmStatus.copilot_models) || [];
       const isCopilot = cfg.provider === "vscode_bridge";
+      const isOpenRouter = cfg.provider === "openrouter";
       const logContent = logData.markdown || logData.content || "";
       const logFile = logData.file || logData.log_file || "";
 
@@ -5806,14 +5836,27 @@
             <div>
               <label style="font-weight:700;color:var(--muted);">Active LLM Backend:</label>
               <select id="llmProviderSelect" style="width:100%;margin-top:3px;" onchange="quickSwitchLlmBackend(this.value)">
-                <option value="local_vllm" ${!isCopilot ? 'selected' : ''}>Local vLLM Server (Port 8001 — Qwen3-235B / 32B)</option>
+                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter ? 'selected' : ''}>Local vLLM Server (Port 8001 — Qwen3-235B / 32B)</option>
                 <option value="vscode_bridge" ${isCopilot ? 'selected' : ''}>GitHub Copilot via VS Code Bridge (Port 8002 — Zero GPUs)</option>
+                <option value="openrouter" ${isOpenRouter ? 'selected' : ''}>OpenRouter (ChatGPT, Claude, Gemini… via login)</option>
               </select>
+            </div>
+            <div style="border:1px solid var(--border);border-radius:8px;padding:8px;display:${isOpenRouter ? 'block' : 'none'};">
+              <div style="font-weight:700;margin-bottom:6px;">OpenRouter: ${cfg.openrouter_logged_in ? 'logged in' : 'not logged in'}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="primary" onclick="openrouterLogin()">Log in with OpenRouter</button>
+                ${cfg.openrouter_logged_in ? '<button onclick="openrouterLogout()">Log out</button>' : ''}
+              </div>
+              <div style="display:flex;gap:6px;margin-top:6px;">
+                <input id="openrouterKeyInput" type="password" autocomplete="off" placeholder="or paste an OpenRouter API key" style="flex:1;" />
+                <button onclick="openrouterSaveKey()">Save key</button>
+              </div>
+              <small>The key is stored on the server in a private (0600) file and is never sent back to the browser.</small>
             </div>
             ${availModels.length > 0 ? `
               <div>
                 <label style="font-weight:700;color:var(--muted);">Quick-Select Detected Model:</label>
-                <select style="width:100%;margin-top:3px;" onchange="document.getElementById('llmModelInput').value=this.value; quickSwitchLlmBackend('${isCopilot ? 'vscode_bridge' : 'local_vllm'}', this.value);">
+                <select style="width:100%;margin-top:3px;" onchange="document.getElementById('llmModelInput').value=this.value; quickSwitchLlmBackend('${cfg.provider || 'local_vllm'}', this.value);">
                   ${availModels.map(m => `<option value="${escapeHtml(m)}" ${m === cfg.model ? 'selected' : ''}>${escapeHtml(m)}</option>`).join("")}
                 </select>
               </div>
@@ -5856,7 +5899,9 @@
 
     const activeProv = (llmStatus && llmStatus.config && llmStatus.config.provider) || "local_vllm";
     const activeModelsList = (llmStatus && llmStatus.available_models) || [modelName];
-    const badgeLabel = activeProv === "vscode_bridge"
+    const badgeLabel = activeProv === "openrouter"
+      ? (isOnline ? "● OpenRouter Online" : (llmStatus && llmStatus.config && llmStatus.config.openrouter_logged_in ? "○ OpenRouter Offline" : "○ OpenRouter: log in"))
+      : activeProv === "vscode_bridge"
       ? (isOnline ? "● Copilot Online" : "○ Copilot Bridge Offline")
       : (isOnline ? "● Local vLLM Online" : "○ vLLM Offline");
 
@@ -5868,8 +5913,9 @@
             ${badgeLabel}
           </span>
           <select style="font-size:11px;padding:2px 6px;width:auto;" title="Switch LLM Backend" onchange="quickSwitchLlmBackend(this.value)">
-            <option value="local_vllm" ${activeProv !== 'vscode_bridge' ? 'selected' : ''}>vLLM</option>
+            <option value="local_vllm" ${activeProv !== 'vscode_bridge' && activeProv !== 'openrouter' ? 'selected' : ''}>vLLM</option>
             <option value="vscode_bridge" ${activeProv === 'vscode_bridge' ? 'selected' : ''}>Copilot</option>
+            <option value="openrouter" ${activeProv === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
           </select>
           <select style="font-size:11px;padding:2px 6px;width:auto;max-width:155px;" title="Select active LLM model" onchange="quickSwitchLlmBackend('${activeProv}', this.value)">
             ${activeModelsList.map(m => `<option value="${escapeHtml(m)}" ${m === modelName ? 'selected' : ''}>${escapeHtml(m.split('/').pop())}</option>`).join("")}

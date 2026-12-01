@@ -11,6 +11,7 @@ import base64
 import difflib
 import functools
 import hashlib
+import html
 import http.server
 import io
 import json
@@ -2099,11 +2100,107 @@ def _discover_copilot_bridge_url() -> str:
     return "http://127.0.0.1:8002/v1"
 
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+OPENROUTER_DEFAULT_MODEL = "openrouter/auto"
+LLM_PROVIDERS = ("local_vllm", "vscode_bridge", "openrouter")
+_OPENROUTER_PENDING: Dict[str, Dict[str, Any]] = {}
+_OPENROUTER_LOCK = threading.Lock()
+
+
+def _openrouter_key_path() -> Path:
+    return STATE_DIR / "openrouter_key.json"
+
+
+def _openrouter_key() -> str:
+    """Return the stored OpenRouter key (env var wins). Never expose this to clients."""
+    env_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if env_key:
+        return env_key
+    try:
+        return str(json.loads(_openrouter_key_path().read_text(encoding="utf-8")).get("key") or "")
+    except Exception:
+        return ""
+
+
+def _save_openrouter_key(key: str) -> None:
+    """Write the key atomically with owner-only (0600) permissions."""
+    path = _openrouter_key_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump({"key": key}, handle)
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def _clear_openrouter_key() -> None:
+    try:
+        _openrouter_key_path().unlink()
+    except FileNotFoundError:
+        pass
+
+
+def openrouter_pkce_pair() -> Tuple[str, str]:
+    """Return (code_verifier, S256 code_challenge) per RFC 7636."""
+    verifier = base64.urlsafe_b64encode(os.urandom(48)).decode("ascii").rstrip("=")
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return verifier, base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def openrouter_login_start(origin: str) -> Dict[str, Any]:
+    verifier, challenge = openrouter_pkce_pair()
+    nonce = base64.urlsafe_b64encode(os.urandom(18)).decode("ascii").rstrip("=")
+    now = time.time()
+    with _OPENROUTER_LOCK:
+        for k in [k for k, v in _OPENROUTER_PENDING.items() if now - v["t"] > 600]:
+            _OPENROUTER_PENDING.pop(k, None)
+        _OPENROUTER_PENDING[nonce] = {"verifier": verifier, "t": now}
+    callback = f"{origin.rstrip('/')}/api/openrouter/callback?s={nonce}"
+    query = urllib.parse.urlencode({
+        "callback_url": callback,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    })
+    return {"auth_url": f"https://openrouter.ai/auth?{query}", "callback_url": callback}
+
+
+def openrouter_login_finish(nonce: str, code: str) -> None:
+    """Exchange the OAuth code for an API key and store it. Raises RuntimeError on failure."""
+    with _OPENROUTER_LOCK:
+        pending = _OPENROUTER_PENDING.pop(nonce, None)
+    if not pending or time.time() - pending["t"] > 600:
+        raise RuntimeError("Login session expired or unknown; start the login again.")
+    if not code:
+        raise RuntimeError("OpenRouter returned no authorization code.")
+    req = urllib.request.Request(
+        f"{OPENROUTER_BASE_URL}/auth/keys",
+        data=json.dumps({
+            "code": code,
+            "code_verifier": pending["verifier"],
+            "code_challenge_method": "S256",
+        }).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "Cowriter/1.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as he:
+        raise RuntimeError(f"OpenRouter key exchange failed (HTTP {he.code}).") from he
+    except Exception as e:
+        raise RuntimeError(f"OpenRouter key exchange failed: {e}") from e
+    key = str(data.get("key") or "")
+    if not key:
+        raise RuntimeError("OpenRouter did not return a key.")
+    _save_openrouter_key(key)
+
+
 def get_effective_llm_config() -> Dict[str, Any]:
     fresh_env = _load_dotenv_files()
     state = load_state()
     custom = state.get("llm_settings", {})
-    provider = custom.get("provider") or os.environ.get("LLM_PROVIDER", "local_vllm")  # local_vllm | vscode_bridge
+    provider = custom.get("provider") or os.environ.get("LLM_PROVIDER", "local_vllm")  # local_vllm | vscode_bridge | openrouter
     env_src = str(LOCAL_ENV_PATH) if LOCAL_ENV_PATH.exists() else "default"
 
     vllm_base_url = (custom.get("vllm_base_url") or custom.get("base_url") or fresh_env["LLM_BASE_URL"]).rstrip("/")
@@ -2111,14 +2208,22 @@ def get_effective_llm_config() -> Dict[str, Any]:
     copilot_base_url = (custom.get("copilot_base_url") or _discover_copilot_bridge_url()).rstrip("/")
     copilot_model = custom.get("copilot_model") or "gemini-4-argon"
 
+    openrouter_model = custom.get("openrouter_model") or OPENROUTER_DEFAULT_MODEL
+
     if provider == "vscode_bridge":
         base_url = copilot_base_url
         model = copilot_model
+    elif provider == "openrouter":
+        base_url = OPENROUTER_BASE_URL
+        model = openrouter_model
     else:
         base_url = vllm_base_url
         model = vllm_model
 
     return {
+        "openrouter_base_url": OPENROUTER_BASE_URL,
+        "openrouter_model": openrouter_model,
+        "openrouter_logged_in": bool(_openrouter_key()),
         "base_url": base_url,
         "api_key": custom.get("api_key") or fresh_env["LLM_API_KEY"],
         "model": model,
@@ -2158,7 +2263,17 @@ def probe_local_llm_models() -> Dict[str, Any]:
     vllm_ok, vllm_models, _, vllm_err = _probe_openai_endpoint(cfg["vllm_base_url"], cfg["api_key"])
     cop_ok, cop_models, cop_raw, cop_err = _probe_openai_endpoint(cfg["copilot_base_url"], _bridge_token(), timeout=20.0)
 
-    if cfg["provider"] == "vscode_bridge":
+    or_ok, or_models = False, []
+    if cfg["provider"] == "openrouter":
+        or_key = _openrouter_key()
+        if or_key:
+            or_ok, or_models, _, or_err = _probe_openai_endpoint(OPENROUTER_BASE_URL, or_key, timeout=10.0)
+        else:
+            or_err = "Not logged in to OpenRouter."
+        online = or_ok
+        models = or_models
+        err = or_err
+    elif cfg["provider"] == "vscode_bridge":
         online = cop_ok
         models = cop_models
         err = cop_err
@@ -2167,10 +2282,12 @@ def probe_local_llm_models() -> Dict[str, Any]:
         models = vllm_models
         err = vllm_err
 
-    if models and cfg["model"] not in models:
+    if models and cfg["model"] not in models and cfg["provider"] != "openrouter":
         cfg["model"] = models[0]
 
     return {
+        "openrouter_online": or_ok,
+        "openrouter_models": or_models,
         "online": online,
         "models": models or [cfg["model"]],
         "available_models": models or [cfg["model"]],
@@ -2194,7 +2311,7 @@ def call_local_llm(
     status = probe_local_llm_models()
     cfg = status["config"]
     models = status.get("models") or []
-    active_model = cfg["model"] if (cfg["model"] in models or not models) else models[0]
+    active_model = cfg["model"] if (cfg["model"] in models or not models or cfg.get("provider") == "openrouter") else models[0]
     if task in ("grammar", "latex_fix", "voice_polish", "triage") and cfg.get("provider") == "vscode_bridge":
         preferred = cfg.get("routine_model", "auto")
         candidates = ("gpt-4o-mini", "claude-haiku-5.5", "claude-haiku-4.5", "gemini-3.8-flash") if preferred == "auto" else (preferred,)
@@ -2208,18 +2325,23 @@ def call_local_llm(
         "temperature": temperature if temperature is not None else cfg["temperature"],
         "max_tokens": max_tokens if max_tokens is not None else cfg["max_tokens"],
     }
-    if cfg.get("provider") != "vscode_bridge":
+    provider = cfg.get("provider")
+    if provider == "local_vllm":
         payload["chat_template_kwargs"] = {"enable_thinking": False}
+    if provider == "vscode_bridge":
+        bearer = _bridge_token()
+    elif provider == "openrouter":
+        bearer = _openrouter_key()
+        if not bearer:
+            raise RuntimeError("Not logged in to OpenRouter. Use the login button in LLM settings.")
+    else:
+        bearer = cfg["api_key"]
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {bearer}"}
+    if provider == "openrouter":
+        headers["HTTP-Referer"] = "https://github.com/daveabiy/cowriter"
+        headers["X-Title"] = "Cowriter"
     body_bytes = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        chat_url,
-        data=body_bytes,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {_bridge_token() if cfg.get('provider') == 'vscode_bridge' else cfg['api_key']}",
-        },
-        method="POST",
-    )
+    req = urllib.request.Request(chat_url, data=body_bytes, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=90) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -3880,6 +4002,24 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(probe_local_llm_models())
             return
 
+        if route == "/api/openrouter/callback":
+            try:
+                openrouter_login_finish((qs.get("s") or [""])[0], (qs.get("code") or [""])[0])
+                with state_transaction() as state:
+                    state.setdefault("llm_settings", {})["provider"] = "openrouter"
+                msg, target = "Logged in to OpenRouter. Returning to Cowriter...", "/"
+            except Exception as e:
+                msg, target = f"Login failed: {html.escape(str(e))}", "/"
+            page = (f"<!doctype html><meta charset='utf-8'><title>OpenRouter</title>"
+                    f"<p>{msg}</p><script>setTimeout(function(){{location.replace('{target}')}},1500)</script>").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(page)
+            return
+
         if route == "/api/qa_log":
             ch_id = (qs.get("chapter") or ["chapter"])[0]
             state = load_state()
@@ -4162,22 +4302,38 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "restored": rel_target})
                 return
 
+            if route == "/api/openrouter/login_start":
+                origin = self.headers.get("Origin") or f"http://{self.headers.get('Host', '127.0.0.1:8765')}"
+                self._send_json(openrouter_login_start(origin))
+                return
+
             if route == "/api/llm_settings":
+                if body.get("openrouter_logout"):
+                    _clear_openrouter_key()
+                pasted = str(body.get("openrouter_api_key") or "").strip()
+                if pasted:
+                    _save_openrouter_key(pasted)
                 with state_transaction() as state:
                     s_cfg = state.setdefault("llm_settings", {})
                     new_provider = body.get("provider") or s_cfg.get("provider") or "local_vllm"
+                    if new_provider not in LLM_PROVIDERS:
+                        new_provider = "local_vllm"
                     s_cfg["provider"] = new_provider
+                    if body.get("openrouter_model"):
+                        s_cfg["openrouter_model"] = str(body["openrouter_model"])
                     for k in ("api_key", "max_tokens", "temperature", "vllm_base_url", "vllm_model", "copilot_base_url", "copilot_model", "routine_model"):
                         if k in body and body[k] is not None:
                             s_cfg[k] = body[k]
-                    if "base_url" in body and body["base_url"]:
+                    if "base_url" in body and body["base_url"] and new_provider != "openrouter":
                         if new_provider == "vscode_bridge":
                             s_cfg["copilot_base_url"] = body["base_url"]
                         else:
                             s_cfg["vllm_base_url"] = body["base_url"]
                             s_cfg["base_url"] = body["base_url"]
                     if "model" in body and body["model"]:
-                        if new_provider == "vscode_bridge":
+                        if new_provider == "openrouter":
+                            s_cfg["openrouter_model"] = body["model"]
+                        elif new_provider == "vscode_bridge":
                             s_cfg["copilot_model"] = body["model"]
                         else:
                             s_cfg["vllm_model"] = body["model"]
@@ -4436,7 +4592,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Thesis Refiner Studio Server")
     parser.add_argument(
         "--provider",
-        choices=["local_vllm", "vscode_bridge", "copilot"],
+        choices=["local_vllm", "vscode_bridge", "copilot", "openrouter"],
         help="Select LLM backend: local_vllm (port 8001) or vscode_bridge/copilot (VS Code GitHub Copilot)",
     )
     parser.add_argument("--model", help="Set active LLM model ID (e.g. gpt-4o, claude-3.5-sonnet, Qwen/Qwen3-32B)")
@@ -4448,15 +4604,19 @@ def main() -> None:
         with state_transaction() as state:
             s_cfg = state.setdefault("llm_settings", {})
             if args.provider:
-                s_cfg["provider"] = "vscode_bridge" if args.provider in ("vscode_bridge", "copilot") else "local_vllm"
+                s_cfg["provider"] = ("openrouter" if args.provider == "openrouter"
+                                     else "vscode_bridge" if args.provider in ("vscode_bridge", "copilot")
+                                     else "local_vllm")
             eff_prov = s_cfg.get("provider", "local_vllm")
             if args.model:
-                if eff_prov == "vscode_bridge":
+                if eff_prov == "openrouter":
+                    s_cfg["openrouter_model"] = args.model
+                elif eff_prov == "vscode_bridge":
                     s_cfg["copilot_model"] = args.model
                 else:
                     s_cfg["vllm_model"] = args.model
                     s_cfg["model"] = args.model
-            if args.base_url:
+            if args.base_url and eff_prov != "openrouter":
                 if eff_prov == "vscode_bridge":
                     s_cfg["copilot_base_url"] = args.base_url
                 else:
