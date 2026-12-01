@@ -1478,8 +1478,11 @@ def run_pdflatex_isolated(
         wrapper = (
             "\\documentclass[11pt,a4paper]{scrreprt}\n"
             f"{preamble_line}"
+            "\\usepackage{float}\n"
+            "\\providecommand{\\autoref}[1]{\\ref{#1}}\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
+            "\\providecommand{\\nolinenumbers}{}\n"
             "\\usepackage[paperwidth=16cm,paperheight=22cm,margin=10mm]{geometry}\n"
             "\\nolinenumbers\n"
             "\\pagestyle{empty}\n"
@@ -1538,8 +1541,10 @@ def run_pdflatex_isolated(
             "\\makeatother\n"
             "\\providecommand{\\hypertarget}[2]{#2}\n"
             "\\providecommand{\\hyperlink}[2]{#2}\n"
+            "\\providecommand{\\autoref}[1]{\\ref{#1}}\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
+            "\\providecommand{\\nolinenumbers}{}\n"
         )
         if is_standalone:
             inst_text = (BUILD_DIR / "_refiner_section_only.tex").read_text(encoding="utf-8", errors="replace")
@@ -1551,7 +1556,7 @@ def run_pdflatex_isolated(
             tex_target = BUILD_DIR / f"{jobname}.tex"
             tex_target.write_text(full_src, encoding="utf-8")
         else:
-            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else ""
+            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
             bib_stem = get_primary_bib_path().stem
             bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
             wrapper = (
@@ -1598,8 +1603,10 @@ def run_pdflatex_isolated(
             "\\makeatother\n"
             "\\providecommand{\\hypertarget}[2]{#2}\n"
             "\\providecommand{\\hyperlink}[2]{#2}\n"
+            "\\providecommand{\\autoref}[1]{\\ref{#1}}\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
+            "\\providecommand{\\nolinenumbers}{}\n"
         )
 
         if is_standalone:
@@ -1613,7 +1620,7 @@ def run_pdflatex_isolated(
             tex_target = BUILD_DIR / f"{jobname}.tex"
             tex_target.write_text(full_src, encoding="utf-8")
         else:
-            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else ""
+            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
             bib_stem = get_primary_bib_path().stem
             bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
             wrapper = (
@@ -4374,9 +4381,11 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(res)
                 return
 
-            if route == "/api/server/restart":
-                run_sh = Path(__file__).resolve().parent / "run.sh"
-                restart_cmd = [str(run_sh), "--restart"] + list(sys.argv[1:])
+            if route in ("/api/server/restart", "/api/restart"):
+                candidate_sh = Path(__file__).resolve().parent / "run.sh"
+                if not candidate_sh.exists():
+                    candidate_sh = Path(__file__).resolve().parent.parent / "run.sh"
+                restart_cmd = [str(candidate_sh), "--restart"] + list(sys.argv[1:]) if candidate_sh.exists() else [sys.executable, str(Path(__file__).resolve())] + list(sys.argv[1:])
                 def _trigger_restart() -> None:
                     time.sleep(0.15)
                     subprocess.Popen(
