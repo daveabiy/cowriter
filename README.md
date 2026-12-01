@@ -380,7 +380,7 @@ Cowriter is distributed under the **Apache License 2.0** with an accompanying `N
 
 ```bibtex
 @software{cowriter2026,
-  author    = {Dawit Hailu},
+  author    = {Dawit Hailu},{LLM}
   title     = {Cowriter: Socratic Co-Writing and Lossless Semantic Studio for LaTeX},
   year      = {2026},
   publisher = {GitHub},
