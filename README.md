@@ -3,7 +3,7 @@
 # 🖋️ Cowriter Studio
 ### *Socratic Co-Writing & Semantic Analysis Studio for LaTeX Theses and Research Papers*
 
-[![Python Version](https://img.shields.io/badge/python-3.9+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Python Version](https://img.shields.io/badge/python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![LaTeX Engine](https://img.shields.io/badge/LaTeX-TeX%20Live%202022+-008080?style=for-the-badge&logo=latex&logoColor=white)](https://www.tug.org/texlive/)
 [![Test Suite](https://img.shields.io/badge/test%20suite-69%2F69%20passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
 [![Architecture](https://img.shields.io/badge/core-zero--dependency%20stdlib-blueviolet?style=for-the-badge)](#-system-architecture)
@@ -101,7 +101,7 @@ git clone https://github.com/daveabiy/cowriter.git
 cd cowriter
 
 # 2. Create and activate environment with python 3.12 or later
-mamba env create -f environment.yml 
+mamba env create -f environment.yml  
 mamba activate refiner
 
 # 3. Launch on bundled demo project
