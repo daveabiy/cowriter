@@ -67,6 +67,43 @@ class PaperSuggestTests(unittest.TestCase):
         self.assertNotIn("hidden", prose)
         self.assertNotIn("mc", prose)
 
+    def test_openalex_csv_schema_loading(self):
+        # OpenAlex CSV export format: openalex_id, doi, title, abstract...
+        csv_file = self.dir / "openalex_export.csv"
+        with csv_file.open("w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["openalex_id", "doi", "year", "title", "abstract"])
+            w.writeheader()
+            w.writerow({
+                "openalex_id": "W12345678",
+                "doi": "10.1038/sample",
+                "year": "2023",
+                "title": "Phase retrieval and absorption tomography",
+                "abstract": "We study phase retrieval and absorption contrast tomography.",
+            })
+        papers = ps.load_corpus(csv_file)
+        self.assertEqual(len(papers), 1)
+        self.assertEqual(papers[0]["openalex_id"], "W12345678")
+        self.assertEqual(papers[0]["id"], "https://openalex.org/W12345678")
+
+    def test_bibliography_as_corpus_fallback(self):
+        bib = {
+            "paganin2002": {
+                "title": "Simultaneous phase and amplitude extraction from a single defocused image of a homogeneous object",
+                "year": "2002",
+                "author": "David Paganin and S. C. Mayo",
+                "journal": "J. Microsc.",
+                "abstract": "We present a simple phase-retrieval algorithm for homogeneous samples.",
+            }
+        }
+        # When no CSV files exist, suggest_papers indexes references.bib directly
+        out = ps.suggest_papers(self.dir / "empty_dir", "Defocus imaging of homogeneous object", bib, include_bib=True)
+        self.assertTrue(out["ok"])
+        self.assertGreaterEqual(len(out["suggestions"]), 1)
+        top = out["suggestions"][0]
+        self.assertEqual(top["bib_key"], "paganin2002")
+        self.assertTrue(top["from_bib"])
+        self.assertTrue(top["cited"])
+
 
 class ServerGlueTests(unittest.TestCase):
     def test_openalex_id_validation_and_marks(self):

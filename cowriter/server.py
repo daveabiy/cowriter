@@ -38,6 +38,27 @@ import paper_suggest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+try:
+    from cowriter.parser import (
+        build_document_graph,
+        extract_caption,
+        extract_citations,
+        extract_labels,
+        extract_refs,
+        parse_bibtex_file as parser_parse_bibtex_file,
+        segment_lines,
+    )
+except ImportError:
+    from parser import (
+        build_document_graph,
+        extract_caption,
+        extract_citations,
+        extract_labels,
+        extract_refs,
+        parse_bibtex_file as parser_parse_bibtex_file,
+        segment_lines,
+    )
+
 logger = logging.getLogger("cowriter")
 
 # Ensure modern TeX Live (DESY Maxwell or system) is on PATH
@@ -483,82 +504,8 @@ def create_backup(rel_path: str) -> str:
 # BibTeX parser & external citation verification (Crossref / Semantic Scholar)
 # ---------------------------------------------------------------------------
 def parse_bibtex_file(bib_path: Path) -> Dict[str, Dict[str, str]]:
-    if not bib_path.exists():
-        return {}
-    text = bib_path.read_text(encoding="utf-8", errors="replace")
-    entries: Dict[str, Dict[str, str]] = {}
-
-    # Match @type{key, ... }
-    pattern = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,", re.IGNORECASE)
-    pos = 0
-    while True:
-        m = pattern.search(text, pos)
-        if not m:
-            break
-        entry_type = m.group(1).lower()
-        key = m.group(2).strip()
-        start_brace = text.find("{", m.start())
-        depth = 0
-        end_brace = len(text)
-        for i in range(start_brace, len(text)):
-            if text[i] == "{":
-                depth += 1
-            elif text[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    end_brace = i
-                    break
-        raw_entry = text[m.start(): end_brace + 1]
-        body = text[m.end(): end_brace]
-        pos = end_brace + 1
-
-        fields: Dict[str, str] = {
-            "key": key,
-            "type": entry_type,
-            "raw": raw_entry.strip(),
-        }
-        # Parse field = {value} or "value" or number
-        field_pat = re.compile(r"(\w+)\s*=\s*", re.MULTILINE)
-        fpos = 0
-        while True:
-            fm = field_pat.search(body, fpos)
-            if not fm:
-                break
-            fname = fm.group(1).lower()
-            vstart = fm.end()
-            while vstart < len(body) and body[vstart].isspace():
-                vstart += 1
-            if vstart >= len(body):
-                break
-            if body[vstart] == "{":
-                bdepth = 0
-                vend = vstart
-                for j in range(vstart, len(body)):
-                    if body[j] == "{":
-                        bdepth += 1
-                    elif body[j] == "}":
-                        bdepth -= 1
-                        if bdepth == 0:
-                            vend = j
-                            break
-                val = body[vstart + 1: vend]
-                fpos = vend + 1
-            elif body[vstart] == '"':
-                vend = body.find('"', vstart + 1)
-                if vend == -1:
-                    vend = len(body)
-                val = body[vstart + 1: vend]
-                fpos = vend + 1
-            else:
-                vend = vstart
-                while vend < len(body) and body[vend] not in ",\n}":
-                    vend += 1
-                val = body[vstart:vend].strip()
-                fpos = vend + 1
-            fields[fname] = re.sub(r"\s+", " ", val).strip()
-
-        entries[key] = fields
-    return entries
+    """Robust parser supporting nested braces, macros (@string), and quoted strings."""
+    return parser_parse_bibtex_file(bib_path)
 
 
 def strip_html_tags(s: str) -> str:
@@ -766,6 +713,48 @@ def fetch_openalex_bibtex(openalex_id: str) -> Dict[str, Any]:
     return _openalex_work_to_result(work)
 
 
+def get_paper_corpus_path() -> Path:
+    """Find the best paper corpus path (directory or CSV file)."""
+    # 1. Environment variables
+    for env_k in ("PAPER_CORPUS_FILE", "PAPER_CORPUS_DIR"):
+        val = os.environ.get(env_k)
+        if val:
+            p = Path(val).expanduser().resolve()
+            if p.exists():
+                return p
+
+    # 2. Project data dir: DATA_DIR / "paper_corpus"
+    p = DATA_DIR / "paper_corpus"
+    if p.is_dir() and any(p.glob("*.csv")):
+        return p
+
+    # 3. Known project locations (e.g. jobs/ directory in thesis or parent)
+    candidates = [
+        THESIS_ROOT / "jobs",
+        THESIS_ROOT.parent / "jobs",
+        THESIS_ROOT / "paper_corpus",
+        THESIS_ROOT / "corpus",
+        THESIS_ROOT / "papers",
+        Path("/data/hereon/wp/user/hailudaw/git_folders/paper_selfphish/thesis/jobs"),
+    ]
+    for cand in candidates:
+        if cand.is_dir() and any(cand.glob("*.csv")):
+            return cand
+        if cand.is_file() and cand.suffix.lower() == ".csv":
+            return cand
+
+    # Specific file candidates
+    for p_file in [
+        THESIS_ROOT / "jobs" / "ch2_openalex_papers.csv",
+        THESIS_ROOT.parent / "jobs" / "ch2_openalex_papers.csv",
+        Path("/data/hereon/wp/user/hailudaw/git_folders/paper_selfphish/thesis/jobs/ch2_openalex_papers.csv"),
+    ]:
+        if p_file.is_file():
+            return p_file
+
+    return DATA_DIR / "paper_corpus"
+
+
 PAPER_CORPUS_DIR = Path(os.environ.get("PAPER_CORPUS_DIR") or (DATA_DIR / "paper_corpus"))
 
 
@@ -814,10 +803,12 @@ def suggest_papers_for_block(
     block = blocks[max(0, min(len(blocks) - 1, block_index))]
     text = draft_override or block["content"]
     bib = get_project_bib()
+    corpus_path = get_paper_corpus_path()
     result = paper_suggest.suggest_papers(
-        PAPER_CORPUS_DIR, text, bib,
+        corpus_path, text, bib,
         limit=max(1, min(int(limit), 20)), min_year=min_year, exclude_cited=exclude_cited,
         marks=load_paper_marks(rel_file),
+        include_bib=True,
     )
     result["block_index"] = block["index"]
     return result
@@ -953,78 +944,7 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
     text = full_path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
 
-    raw_chunks: List[Tuple[int, int, str]] = []  # (start_line_1based, end_line_1based, kind_hint)
-    n = len(lines)
-    i = 0
-
-    env_pattern = re.compile(
-        r"^\s*\\begin\{(figure\*?|table\*?|algorithm\*?)\}"
-    )
-    heading_pattern = re.compile(
-        r"^\s*\\(chapter|section|subsection|subsubsection|paragraph)\*?\{"
-    )
-
-    while i < n:
-        line = lines[i]
-        stripped = line.strip()
-
-        # Skip blank lines between blocks
-        if not stripped:
-            i += 1
-            continue
-
-        # 1. Multi-line comment banner or commented-out block
-        if stripped.startswith("%"):
-            start = i
-            while i < n and lines[i].strip().startswith("%"):
-                i += 1
-            raw_chunks.append((start + 1, i, "comment"))
-            continue
-
-        # 2. Figure / Table / Algorithm environment (keep whole environment together)
-        env_m = env_pattern.match(line)
-        if env_m:
-            env_name = env_m.group(1)
-            end_pat = re.compile(rf"\\end\{{{re.escape(env_name)}\}}")
-            start = i
-            i += 1
-            while i < n and not end_pat.search(lines[i - 1]):
-                i += 1
-            kind = "figure" if env_name.startswith("figure") else (
-                "table" if env_name.startswith("table") else "algorithm"
-            )
-            raw_chunks.append((start + 1, i, kind))
-            continue
-
-        # 3. Section / Chapter heading (+ optional immediate \label)
-        if heading_pattern.match(line):
-            start = i
-            i += 1
-            if i < n and lines[i].strip().startswith("\\label{"):
-                i += 1
-            raw_chunks.append((start + 1, i, "heading"))
-            continue
-
-        # 4. Regular paragraph (including inline math, display equation, or itemize/enumerate attached to it)
-        start = i
-        math_or_list_depth = 0
-        open_env = re.compile(r"\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|itemize|enumerate|description)\}")
-        close_env = re.compile(r"\\end\{(equation\*?|align\*?|gather\*?|multline\*?|itemize|enumerate|description)\}")
-
-        while i < n:
-            cur = lines[i]
-            cur_s = cur.strip()
-            if not cur_s and math_or_list_depth <= 0:
-                break
-            if i > start and math_or_list_depth <= 0:
-                if env_pattern.match(cur) or heading_pattern.match(cur):
-                    break
-                if cur_s.startswith("%") and i + 1 < n and lines[i + 1].strip().startswith("%"):
-                    break
-            math_or_list_depth += len(open_env.findall(cur)) - len(close_env.findall(cur))
-            i += 1
-
-        raw_chunks.append((start + 1, i, "paragraph"))
+    raw_chunks = segment_lines(lines)
 
     blocks: List[Dict[str, Any]] = []
     current_section = "Root"
@@ -1045,8 +965,8 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
         refs = extract_refs(chunk_text)
         labels = extract_labels(chunk_text)
         figures = resolve_figure_files(chunk_text) if kind == "figure" else []
-        caption_m = CAPTION_REGEX.search(chunk_text) if kind in ("figure", "table") else None
-        caption_text = caption_m.group(1).strip() if caption_m else ""
+        short_c, full_c = extract_caption(chunk_text) if kind in ("figure", "table") else ("", "")
+        caption_text = full_c or short_c
 
         # Detect inline LaTeX comments (% ...) or \todo / % TODO inside this block
         inline_comments: List[str] = []
@@ -3721,6 +3641,77 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             })
             return
 
+        if route == "/api/project/diagnostics":
+            main_tex = THESIS_ROOT / "main.tex"
+            if not main_tex.exists():
+                tex_files = list(THESIS_ROOT.glob("*.tex"))
+                main_tex = tex_files[0] if tex_files else None
+
+            if not main_tex:
+                self._send_json({"ok": False, "error": "No root .tex file found in project"}, status=404)
+                return
+
+            graph = build_document_graph(main_tex, THESIS_ROOT, load_state())
+            diag_list = []
+            for d in graph.diagnostics:
+                try:
+                    rel_f = str(d.file.relative_to(THESIS_ROOT))
+                except Exception:
+                    rel_f = str(d.file.name)
+                diag_list.append({
+                    "severity": d.severity,
+                    "code": d.code,
+                    "message": d.message,
+                    "file": rel_f,
+                    "line": d.line,
+                    "block_id": d.block_id,
+                })
+
+            self._send_json({
+                "ok": True,
+                "root_file": str(main_tex.relative_to(THESIS_ROOT)),
+                "summary": {
+                    "total_blocks": len(graph.blocks),
+                    "total_labels": len(graph.labels),
+                    "total_references": len(graph.references),
+                    "total_citations": len(graph.citations),
+                    "total_bib_entries": len(graph.bib_entries),
+                    "diagnostics_count": len(graph.diagnostics),
+                    "error_count": sum(1 for d in graph.diagnostics if d.severity == "error"),
+                    "warning_count": sum(1 for d in graph.diagnostics if d.severity == "warning"),
+                },
+                "diagnostics": diag_list,
+            })
+            return
+
+        if route == "/api/project/graph":
+            main_tex = THESIS_ROOT / "main.tex"
+            if not main_tex.exists():
+                tex_files = list(THESIS_ROOT.glob("*.tex"))
+                main_tex = tex_files[0] if tex_files else None
+
+            if not main_tex:
+                self._send_json({"ok": False, "error": "No root .tex file found in project"}, status=404)
+                return
+
+            graph = build_document_graph(main_tex, THESIS_ROOT, load_state())
+            include_dict = {
+                str(k.relative_to(THESIS_ROOT)): [str(target.relative_to(THESIS_ROOT)) for target in v]
+                for k, v in graph.include_tree.items()
+            }
+            labels_dict = {
+                k: {"file": str(v.file.relative_to(THESIS_ROOT)), "line": v.line, "kind": v.kind}
+                for k, v in graph.labels.items()
+            }
+            self._send_json({
+                "ok": True,
+                "root_file": str(main_tex.relative_to(THESIS_ROOT)),
+                "include_tree": include_dict,
+                "labels": labels_dict,
+                "bib_files": [str(b.relative_to(THESIS_ROOT)) for b in graph.bib_files],
+            })
+            return
+
         if route == "/api/file":
             rel_file = (qs.get("path") or [""])[0]
             state = load_state()
@@ -4283,8 +4274,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
 
             if route == "/api/suggest_papers":
                 min_year = body.get("min_year")
+                draft_text = body.get("draft") or body.get("draft_override") or ""
                 self._send_json(suggest_papers_for_block(
-                    body["file"], int(body.get("block_index", 0)), body.get("draft", ""),
+                    body["file"], int(body.get("block_index", 0)), draft_text,
                     limit=int(body.get("limit", 8)),
                     min_year=int(min_year) if min_year else None,
                     exclude_cited=bool(body.get("exclude_cited", False)),

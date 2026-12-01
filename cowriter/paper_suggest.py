@@ -114,25 +114,99 @@ def _year(paper: Dict[str, Any]) -> int:
         return 0
 
 
-def load_corpus(directory: Path) -> List[Dict[str, Any]]:
+def load_corpus(directory_or_file: Optional[Path]) -> List[Dict[str, Any]]:
+    if not directory_or_file:
+        return []
     papers: List[Dict[str, Any]] = []
     seen = set()
-    for path in sorted(directory.glob("*.csv")):
-        with path.open(encoding="utf-8-sig", errors="replace", newline="") as handle:
-            for row in csv.DictReader(handle):
-                pid = (row.get("id") or "").strip()
-                title = (row.get("title") or "").strip()
-                if not title or pid in seen:
-                    continue
-                seen.add(pid)
-                papers.append({
-                    "id": pid,
-                    "year": (row.get("year") or "").strip(),
-                    "title": title,
-                    "abstract": (row.get("abstract") or "").strip(),
-                    "review_status": (row.get("review_status") or "").strip(),
-                    "norm_title": normalize_title(title),
-                })
+
+    if directory_or_file.is_file() and directory_or_file.suffix.lower() == ".csv":
+        csv_files = [directory_or_file]
+    elif directory_or_file.is_dir():
+        csv_files = sorted(directory_or_file.glob("*.csv"))
+    else:
+        return []
+
+    for path in csv_files:
+        try:
+            with path.open(encoding="utf-8-sig", errors="replace", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    pid = (
+                        row.get("id")
+                        or row.get("openalex_id")
+                        or row.get("doi")
+                        or ""
+                    ).strip()
+                    title = (row.get("title") or "").strip()
+                    if not title:
+                        continue
+                    norm = normalize_title(title)
+                    dedup_key = pid if pid else norm
+                    if dedup_key in seen:
+                        continue
+                    seen.add(dedup_key)
+
+                    doi = (row.get("doi") or "").strip()
+                    openalex_id = (row.get("openalex_id") or ("" if not pid.startswith("W") else pid)).strip()
+                    if pid.startswith("http://") or pid.startswith("https://"):
+                        web_id = pid
+                    elif openalex_id:
+                        web_id = f"https://openalex.org/{openalex_id}"
+                    elif doi:
+                        web_id = f"https://doi.org/{doi}"
+                    else:
+                        web_id = pid or norm
+
+                    papers.append({
+                        "id": web_id,
+                        "openalex_id": openalex_id,
+                        "doi": doi,
+                        "year": (row.get("year") or "").strip(),
+                        "title": title,
+                        "abstract": (row.get("abstract") or "").strip(),
+                        "authors": (row.get("authors") or row.get("author") or row.get("first_author") or "").strip(),
+                        "venue": (row.get("venue") or row.get("journal") or "").strip(),
+                        "review_status": (row.get("review_status") or "").strip(),
+                        "norm_title": norm,
+                        "from_bib": False,
+                    })
+        except Exception:
+            continue
+    return papers
+
+
+def bib_to_corpus(bib: Dict[str, Dict[str, str]]) -> List[Dict[str, Any]]:
+    """Convert parsed bibliography entries into searchable corpus papers."""
+    papers: List[Dict[str, Any]] = []
+    for key, entry in bib.items():
+        title = entry.get("title", "").strip("{} \t\r\n")
+        if not title or title.lower().startswith("placeholder"):
+            continue
+        raw_abstract = entry.get("abstract", "").strip()
+        aux = [
+            entry.get("keywords", ""),
+            entry.get("journal", "") or entry.get("booktitle", ""),
+            entry.get("author", ""),
+        ]
+        abstract_text = raw_abstract if raw_abstract else " ".join(p for p in aux if p).strip()
+        doi = entry.get("doi", "").strip()
+        url = entry.get("url", "").strip()
+        paper_id = url or (f"https://doi.org/{doi}" if doi else key)
+
+        papers.append({
+            "id": paper_id,
+            "openalex_id": "",
+            "doi": doi,
+            "year": entry.get("year", "").strip(),
+            "title": title,
+            "abstract": abstract_text,
+            "authors": entry.get("author", "").strip(),
+            "venue": entry.get("journal", "") or entry.get("booktitle", ""),
+            "review_status": "in_bibliography",
+            "norm_title": normalize_title(title),
+            "bib_key": key,
+            "from_bib": True,
+        })
     return papers
 
 
@@ -140,19 +214,41 @@ _CACHE_LOCK = threading.Lock()
 _CACHE: Dict[str, Any] = {"sig": None, "index": None}
 
 
-def get_index(directory: Path) -> PaperIndex:
-    files = sorted(directory.glob("*.csv"))
-    sig = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+def get_index(directory: Optional[Path], extra_papers: Optional[List[Dict[str, Any]]] = None) -> PaperIndex:
+    csv_files = []
+    if directory:
+        if directory.is_file() and directory.suffix.lower() == ".csv":
+            csv_files = [directory]
+        elif directory.is_dir():
+            csv_files = sorted(directory.glob("*.csv"))
+
+    sig = (
+        tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in csv_files),
+        len(extra_papers) if extra_papers else 0,
+    )
     with _CACHE_LOCK:
         if _CACHE["sig"] != sig or _CACHE["index"] is None:
-            _CACHE["index"] = PaperIndex(load_corpus(directory))
+            corpus = load_corpus(directory) if csv_files else []
+            if extra_papers:
+                seen_norm = {p["norm_title"] for p in corpus if p.get("norm_title")}
+                for bp in extra_papers:
+                    if bp["norm_title"] not in seen_norm:
+                        corpus.append(bp)
+                        seen_norm.add(bp["norm_title"])
+                    else:
+                        for cp in corpus:
+                            if cp.get("norm_title") == bp["norm_title"]:
+                                cp["bib_key"] = bp.get("bib_key", "")
+            _CACHE["index"] = PaperIndex(corpus)
             _CACHE["sig"] = sig
         return _CACHE["index"]
 
 
 def match_cited(paper: Dict[str, Any], bib: Dict[str, Dict[str, str]]) -> Optional[str]:
     """Return the bib key when the paper is already in references.bib (title match)."""
-    target = paper["norm_title"]
+    if paper.get("bib_key"):
+        return paper["bib_key"]
+    target = paper.get("norm_title")
     if not target:
         return None
     for key, entry in bib.items():
@@ -165,18 +261,32 @@ def match_cited(paper: Dict[str, Any], bib: Dict[str, Dict[str, str]]) -> Option
 
 
 def suggest_papers(
-    directory: Path,
+    directory: Optional[Path],
     block_text: str,
     bib: Dict[str, Dict[str, str]],
     limit: int = 8,
     min_year: Optional[int] = None,
     exclude_cited: bool = False,
     marks: Optional[Dict[str, str]] = None,
+    include_bib: bool = True,
 ) -> Dict[str, Any]:
     marks = marks or {}
-    if not directory.is_dir() or not any(directory.glob("*.csv")):
+    has_csv = False
+    if directory:
+        if directory.is_file() and directory.suffix.lower() == ".csv":
+            has_csv = True
+        elif directory.is_dir() and any(directory.glob("*.csv")):
+            has_csv = True
+
+    bib_papers = bib_to_corpus(bib) if (include_bib and bib) else []
+
+    if not has_csv and not bib_papers:
         return {"ok": False, "error": f"Paper corpus not found: {directory}", "suggestions": []}
-    index = get_index(directory)
+
+    index = get_index(directory if has_csv else None, extra_papers=bib_papers)
+    if not index.papers:
+        return {"ok": False, "error": f"Paper corpus is empty: {directory}", "suggestions": []}
+
     cited_keys = set(re.findall(r"\\cite[a-z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}", block_text))
     cited_here = {k.strip() for group in cited_keys for k in group.split(",")}
     # Cited papers in this block describe the topic well: fold their titles into the query.
@@ -207,6 +317,11 @@ def suggest_papers(
             "bib_key": key or "",
             "cited_in_this_block": bool(key and key in cited_here),
             "mark": mark,
+            "from_bib": bool(paper.get("from_bib", False)),
+            "openalex_id": paper.get("openalex_id", ""),
+            "doi": paper.get("doi", ""),
+            "authors": paper.get("authors", ""),
+            "venue": paper.get("venue", ""),
         })
         if len(suggestions) >= limit:
             break

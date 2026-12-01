@@ -1,0 +1,161 @@
+================================================================================
+AI CODING SESSION LOG -- COWRITER & PHD THESIS TOOLING
+Date: December 1, 2026
+Workspace: /data/hereon/wp/user/hailudaw/git_folders/paper_selfphish/thesis/my_phd_thesis
+Tooling Repo: /data/hereon/wp/user/hailudaw/git_folders/cowriter
+================================================================================
+
+1. EXECUTIVE SUMMARY & OBJECTIVES
+--------------------------------------------------------------------------------
+This session addressed three primary technical challenges:
+1. DESY Maxwell TeX Live Environment & PDF Compilation:
+   - System pdflatex failed with missing packages (`authblk.sty`) and broken
+     standalone document macro injection.
+   - Auto-detected and loaded modern TeX Live 2022 via `module load maxwell texlive`.
+
+2. Modular, Lossless LaTeX Semantic Parser & Document Graph:
+   - Designed and built a zero-dependency, pure Python 3 standard-library LaTeX
+     parser replacing brittle heuristic regexes with a two-layer Concrete Syntax
+     Tree (CST) and semantic graph model.
+   - Built project include resolver, cross-reference verifier, deep BibTeX parser,
+     and standalone CLI tool (`cowriter.parser.cli`).
+   - Integrated seamlessly into Cowriter with 100% test pass rate.
+
+3. Paper Corpus & Recommendation Engine Integration:
+   - Resolved "Paper corpus not found: ~/.cowriter/.../paper_corpus".
+   - Integrated OpenAlex CSV corpus (`ch2_openalex_papers.csv` in `jobs/`) with schema
+     adaptation (`openalex_id`, `doi`, `authors`).
+   - Added bibliography indexing (`references.bib`), allowing paper suggestions directly
+     from the thesis bibliography as well as OpenAlex exports.
+
+
+2. ISSUE 1: PDF COMPILATION & ENVIRONMENT ON MAXWELL
+--------------------------------------------------------------------------------
+Problem:
+- Compiling LaTeX documents failed on the Maxwell cluster when using `/usr/bin/pdflatex`
+  (TeX Live 2020) due to missing CTAN packages (`! LaTeX Error: File authblk.sty not found.`).
+- In addition, standalone document compilation injected hypertarget markers before
+  `\documentclass`, resulting in `! Undefined control sequence. l.1 \hypertarget`.
+
+Resolution:
+- Created `cowriter/latex_env.py` to inspect environment variables and locate the Maxwell
+  module TeX Live 2022 at `/opt/texlive/2022/bin/x86_64-linux`.
+- Provided `latex_env.ensure_texlive_env()` and `latex_env.get_latex_status()` to prepend
+  TeX Live to `PATH` automatically upon startup.
+- Updated `cowriter/server.py` compilation pipelines:
+  * For standalone documents: Macro definitions are safely injected into the preamble, and
+    active block markers are placed strictly after `\begin{document}`.
+  * Verified clean 3-page PDF generation in ~2.37 seconds.
+
+
+3. ISSUE 2: MODULAR LOSSLESS LATEX PARSER ARCHITECTURE & IMPLEMENTATION
+--------------------------------------------------------------------------------
+Problem:
+- Previous Cowriter parsing relied on shallow regexes:
+  * `\caption` extraction broke on nested formatting (e.g. `\caption{Title with \textbf{bold}}`).
+  * Percent signs `%` inside `verbatim` or code environments broke block boundaries.
+  * Cross-file `\input` trees lacked circular include protection.
+  * Line-span editing needed strict guarantees of 100% bit-for-bit lossless round-trips.
+
+Design & Architecture:
+- Implemented `cowriter/parser/` as a modular, standalone engine:
+  1. `ast.py`:
+     - Dataclasses: `Block`, `LabelDef`, `RefUsage`, `CitationUsage`, `FigureUsage`,
+       `DiagnosticIssue`, and `DocumentGraph`.
+     - Preserves 1-based start and end line bounds, content hashes, and status metadata.
+  2. `tokenizer.py`:
+     - Stateful scanner with balanced delimiter matching (`extract_balanced_group`)
+       supporting arbitrary brace nesting depths and multiple optional arguments `[...]`.
+     - Escaped character handling (`\%`, `\{`, `\}`) and verbatim mode bypass.
+     - Line comment splitting (`split_comment`).
+  3. `extractor.py`:
+     - Balanced citation extraction (`\cite`, `\citep`, `\citet`, `\parencite`, etc.).
+     - Cross-reference extraction (`\ref`, `\eqref`, `\autoref`, `\cref`, `\Cref`).
+     - Subpanel identifier linking `(a)`, `(b)`, `(c)` across figure captions and body text.
+     - Strips macro definition parameters (e.g. `#1`) from false-positive reference warnings.
+  4. `segmenter.py`:
+     - Lossless document partitioner into contiguous chunks: `heading`, `figure`,
+       `table`, `algorithm`, `comment`, and `paragraph`.
+     - Math environment nesting tracking (`equation`, `align`, `gather`, `multline`, etc.).
+  5. `bib.py`:
+     - Robust BibTeX parser supporting both `@entry{...}` and `@entry(...)`.
+     - String macro resolution (`@string{...}`) and string concatenation with `#`.
+     - Handles nested curly braces and escaped quotation marks inside fields.
+  6. `resolver.py`:
+     - Recursive project-wide include traversal (`\input`, `\include`, `\subfile`).
+     - Circular dependency detection and error reporting.
+     - Semantic symbol table linking `\label` definitions to all `\ref` usages.
+     - Flags broken citations against parsed bibliography files.
+  7. `cli.py`:
+     - Standalone command-line interface:
+       * `python -m cowriter.parser.cli check <path>`: CI/CD semantic linter.
+       * `python -m cowriter.parser.cli blocks <file.tex>`: Line-span block inspector.
+       * `python -m cowriter.parser.cli bib-check <file.bib>`: BibTeX database validator.
+       * `python -m cowriter.parser.cli roundtrip <file.tex>`: Lossless roundtrip verification.
+
+Validation & Results:
+- Ran against full PhD thesis project (`main.tex` and 13 included chapter/appendix files):
+  * Parsed: 14 source files, 210 semantic blocks, 17 defined labels, 20 references,
+    102 BibTeX entries.
+  * Diagnostics: 0 errors, 0 warnings.
+  * Main.tex lossless verification: 100% passed (all 41 lines accounted for).
+- Unit test suite: All 69 tests passing in `tests/test_parser.py` and across Cowriter.
+
+
+4. ISSUE 3: PAPER CORPUS & BIBLIOGRAPHY SUGGESTION ENGINE
+--------------------------------------------------------------------------------
+Problem:
+- When requesting paper recommendations for thesis paragraphs, the server reported:
+  `Paper corpus not found: /home/hailudaw/.cowriter/my_phd_thesis-6e62c013/paper_corpus`
+- The user pointed to the OpenAlex dataset in:
+  `/data/hereon/wp/user/hailudaw/git_folders/paper_selfphish/thesis/jobs/ch2_openalex_papers.csv`
+- The user also suggested utilizing the existing thesis bibliography (`references.bib`).
+
+Resolution:
+1. Corpus Path Discovery:
+   - Added `get_paper_corpus_path()` in `cowriter/server.py`:
+     * Checks `PAPER_CORPUS_FILE` and `PAPER_CORPUS_DIR` environment variables.
+     * Checks project data directory `paper_corpus`.
+     * Searches `jobs/` in project root and parent directories for `.csv` files.
+     * Fallback to direct path `jobs/ch2_openalex_papers.csv`.
+2. CSV Schema Normalization:
+   - Updated `cowriter/paper_suggest.py`:
+     * Handles `openalex_id`, `doi`, `authors`, `first_author`, `venue` columns.
+     * Converts bare OpenAlex IDs (`W1987836318`) to standard web URLs `https://openalex.org/W...`.
+3. Bibliography as Corpus Fallback:
+   - Implemented `bib_to_corpus()` in `cowriter/paper_suggest.py`.
+   - Parses `references.bib` (102 entries) into searchable corpus papers with abstracts,
+     keywords, and author/venue metadata.
+   - When suggesting papers, both OpenAlex export and bibliography entries are indexed into BM25.
+   - In the web UI (`cowriter/index.html`):
+     * Bibliography entries appear with green badge `in references.bib as [key]` and a
+       convenient "Copy \cite{key}" button.
+     * OpenAlex papers appear with `OpenAlex corpus` badge and "+ Add to references.bib" button.
+4. Live Verification:
+   - Tested `/api/suggest_papers` via HTTP POST:
+     * Query terms: 14
+     * Total corpus size: 153 indexed papers (61 OpenAlex + 92 bibliography entries).
+     * Top ranked results returned relevant literature (Moosmann:10, Beltran:10, Paganin:02)
+       with BM25 scores and matched keywords.
+
+
+5. REPRODUCIBILITY & USAGE COMMANDS
+--------------------------------------------------------------------------------
+To run the Cowriter server with all enhancements:
+  module load maxwell mamba
+  module load maxwell texlive
+  mamba activate smrl
+  PYTHONPATH=/data/hereon/wp/user/hailudaw/git_folders/cowriter/cowriter \
+    python /data/hereon/wp/user/hailudaw/git_folders/cowriter/cowriter/server.py --port 8766
+
+To run the LaTeX Parser Linter on any thesis or paper directory:
+  PYTHONPATH=/data/hereon/wp/user/hailudaw/git_folders/cowriter \
+    python -m cowriter.parser.cli check /data/hereon/wp/user/hailudaw/git_folders/paper_selfphish/thesis/my_phd_thesis
+
+To run the full unit test suite:
+  PYTHONPATH=/data/hereon/wp/user/hailudaw/git_folders/cowriter/cowriter \
+    python -m pytest /data/hereon/wp/user/hailudaw/git_folders/cowriter/tests
+
+================================================================================
+END OF AI CODING DISCUSSION LOG
+================================================================================

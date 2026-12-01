@@ -12,7 +12,7 @@
 questions.json
 *.log
 *.pid
-
+*.ai_coding.txt
 # Models and media
 voices/
 *.onnx
