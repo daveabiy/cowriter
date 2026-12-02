@@ -5090,6 +5090,21 @@
     }
   }
 
+  async function setQualityMode(mode) {
+    try {
+      const provider = (llmStatus && llmStatus.config && llmStatus.config.provider) || "local_vllm";
+      const res = await fetch("/api/llm_settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, quality_mode: mode })
+      });
+      if (res.ok) llmStatus = await res.json();
+      showToast(`Quality mode: ${mode}`);
+    } catch (e) {
+      showToast("Failed to set quality mode");
+    }
+  }
+
   async function saveLlmSettingsFromUi() {
     const base_url = document.getElementById("llmBaseUrlInput")?.value.trim();
     const model = document.getElementById("llmModelInput")?.value.trim();
@@ -5108,7 +5123,7 @@
     }
   }
 
-  async function runPartnerQuestions(lensFocus = "all", appendMode = true) {
+  async function runPartnerQuestions(lensFocus = "all", appendMode = true, allowOffline = false) {
     const b = getActiveBlock();
     if (!b) return;
     partnerLoading = true;
@@ -5122,7 +5137,8 @@
           block_index: b.index,
           draft: getEffectiveCurrentTex(b),
           lens_focus: lensFocus,
-          append_mode: appendMode
+          append_mode: appendMode,
+          allow_offline: allowOffline
         })
       });
       const out = await res.json();
@@ -5133,12 +5149,17 @@
         const added = typeof out.added_count === "number" ? out.added_count : count;
         renderActiveCard();
         if (out.used_llm === false) {
-          showToast("Model gave no usable questions; showing generic offline ones" + (out.llm_error ? ": " + out.llm_error : ""));
+          const why = out.llm_error ? ": " + out.llm_error : "";
+          if (out.offline_available && window.confirm("The model gave no usable questions" + why + "\n\nAdd generic OFFLINE questions instead? They are not AI-generated and will be labelled as such.")) {
+            partnerLoading = false;
+            return runPartnerQuestions(lensFocus, appendMode, true);
+          }
+          showToast(out.offline_available ? "No questions added" + why : "Added generic offline questions (not AI-generated)" + why);
           return;
         }
-        showToast(out.source === "local_vllm"
-          ? `📌 Saved +${added} question options (${count} total options in bank) via Qwen3!`
-          : `📌 Saved +${added} question options (${count} total options in bank)`);
+        const mdl = out.diagnostics && out.diagnostics.actual_model ? out.diagnostics.actual_model : "";
+        const subst = out.diagnostics && out.diagnostics.substituted ? ` (requested model unavailable; used ${mdl})` : "";
+        showToast(`📌 Saved +${added} question options (${count} total) via ${mdl || "the model"}${subst}`);
       }
     } catch (e) {
       showToast("Error generating questions: " + e.message);
@@ -6147,6 +6168,27 @@
       const isCopilot = cfg.provider === "vscode_bridge";
       const isOpenRouter = cfg.provider === "openrouter";
       if (!cgStatus) refreshChatgpt();
+      let diag = { calls: [], quality_mode: "fast" };
+      try {
+        const dr = await fetch("/api/llm_diagnostics");
+        if (dr.ok) diag = await dr.json();
+      } catch (e) {}
+      const diagRows = (diag.calls || []).map(c => {
+        const warn = [];
+        if (c.substituted) warn.push("model substituted");
+        if (c.retried) warn.push("retried after truncation");
+        if (c.finish_reason === "length") warn.push("truncated");
+        if (c.json_ok === false) warn.push("bad JSON");
+        if (c.fallback) warn.push("offline fallback");
+        const tok = `${c.input_tokens ?? "?"} in / ${c.output_tokens ?? "?"} out` + (c.reasoning_tokens ? ` (${c.reasoning_tokens} reasoning)` : "");
+        return `<div style="border-top:1px solid var(--border);padding:4px 0;">`
+          + `<b>${escapeHtml(c.task || "")}</b> · ${escapeHtml(c.provider || "")} · ${escapeHtml(String(c.requested_model || ""))}`
+          + (c.actual_model && c.actual_model !== c.requested_model ? ` → <b>${escapeHtml(String(c.actual_model))}</b>` : "")
+          + `<br>finish: ${escapeHtml(String(c.finish_reason ?? "-"))} · ${tok} · budget ${c.max_tokens_used ?? "?"} · ${c.latency_ms ?? "?"} ms · ${escapeHtml(c.quality_mode || "")}`
+          + (warn.length ? `<br><span style="color:#b45309;">⚠ ${escapeHtml(warn.join(", "))}</span>` : "")
+          + (c.error ? `<br><span style="color:#b91c1c;">${escapeHtml(c.error)}</span>` : "")
+          + `</div>`;
+      }).join("") || "<div>No model calls yet.</div>";
       const logContent = logData.markdown || logData.content || "";
       const logFile = logData.file || logData.log_file || "";
 
@@ -6201,6 +6243,17 @@
               <input id="llmRoutineModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.routine_model || 'auto')}" placeholder="auto, selected, or detected model ID" />
               <small>auto prefers an available lightweight model; selected keeps the interview model. Billing depends on your Copilot plan, not this setting.</small>
             </div>
+            <div>
+              <label for="llmQualityMode" style="font-weight:700;color:var(--muted);">Quality mode:</label>
+              <select id="llmQualityMode" style="width:100%;margin-top:3px;" onchange="setQualityMode(this.value)">
+                ${[["fast", "Fast (normal budget)"], ["scientific", "Scientific (2x output budget, medium reasoning)"], ["deep", "Deep (4x output budget, high reasoning)"]].map(([v, t]) => `<option value="${v}" ${diag.quality_mode === v ? "selected" : ""}>${t}</option>`).join("")}
+              </select>
+              <small>Reasoning models can spend the whole budget thinking; higher modes leave room for the answer.</small>
+            </div>
+            <details>
+              <summary style="cursor:pointer;font-weight:700;color:var(--accent);">Inference diagnostics (last ${(diag.calls || []).length} calls, metadata only)</summary>
+              <div style="font-size:11px;margin-top:4px;">${diagRows}</div>
+            </details>
             <div style="display:flex;gap:6px;justify-content:flex-end;align-items:center;">
               <button class="primary" onclick="saveLlmSettingsFromUi()">Save &amp; Probe</button>
             </div>
