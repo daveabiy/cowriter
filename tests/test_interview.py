@@ -448,10 +448,20 @@ class InterviewTests(unittest.TestCase):
 
     def test_heuristic_generation_returns_new_ids(self):
         with patch.object(app, "call_local_llm", side_effect=RuntimeError("offline")):
-            result = app.generate_block_questions(self.file, 0, lens_focus="reader")
+            result = app.generate_block_questions(self.file, 0, lens_focus="reader", allow_offline=True)
         self.assertFalse(result["used_llm"])
         self.assertTrue(result["new_question_ids"])
         self.assertEqual(len(result["new_question_ids"]), result["added_count"])
+        self.assertEqual({q["provenance"]["source"] for q in result["questions"] if q["id"] in result["new_question_ids"]},
+                         {"heuristic"})
+
+    def test_llm_failure_saves_nothing_unless_offline_requested(self):
+        with patch.object(app, "call_local_llm", side_effect=RuntimeError("offline")):
+            result = app.generate_block_questions(self.file, 0, lens_focus="reader")
+        self.assertFalse(result["used_llm"])
+        self.assertEqual(result["added_count"], 0)
+        self.assertTrue(result["offline_available"])
+        self.assertEqual(result["llm_error"], "offline")
 
     def test_check_writers_do_not_overwrite_answers(self):
         for check in (app.run_grammar_and_notation_check, app.analyze_figure_block):

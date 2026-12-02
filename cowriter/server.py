@@ -36,6 +36,7 @@ from contextlib import contextmanager
 import action_layer
 import journal_blocks
 import chatgpt_auth
+import llm_diag
 import latex_env
 import paper_suggest
 from pathlib import Path
@@ -2571,7 +2572,11 @@ def probe_local_llm_models() -> Dict[str, Any]:
     }
 
 
-def _call_chatgpt(messages: List[Dict[str, Any]]) -> str:
+QUALITY_MODES = {"fast": 1.0, "scientific": 2.0, "deep": 4.0}  # output-budget multipliers
+MAX_OUTPUT_TOKENS_CAP = 16384
+
+
+def _call_chatgpt(messages: List[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None) -> str:
     """ChatGPT-plan inference via the documented Responses API. Always streams; no silent fallback.
 
     temperature / max_output_tokens are unsupported on this route and are omitted.
@@ -2586,6 +2591,10 @@ def _call_chatgpt(messages: List[Dict[str, Any]]) -> str:
             if not listed:
                 raise chatgpt_auth.ChatGPTError("no_models", "No ChatGPT models are available for this account.")
             model = listed[0]["slug"]
+            if meta is not None:
+                meta["substituted"] = True
+        if meta is not None:
+            meta["actual_model"] = model
         instructions, items = chatgpt_auth.messages_to_responses(messages)
         LLM_CANCEL.clear()
         try:
@@ -2608,28 +2617,73 @@ def call_local_llm(
     temperature: Optional[float] = None,
     max_tokens: Optional[int] = None,
     task: str = "interview",
+    prompt_version: str = "",
 ) -> str:
-    """Zero-dependency OpenAI-compatible chat completion client (supports Local vLLM & VS Code Copilot Bridge)."""
-    if get_effective_llm_config().get("provider") == "chatgpt":
-        return _call_chatgpt(messages)
+    """OpenAI-compatible chat client for every provider. Writes one sanitized diagnostics record per call."""
+    t0 = time.time()
+    eff = get_effective_llm_config()
+    quality = (load_state().get("llm_settings", {}).get("quality_mode") or "fast")
+    if quality not in QUALITY_MODES:
+        quality = "fast"
+    meta: Dict[str, Any] = {
+        "task": task, "provider": eff.get("provider"), "requested_model": eff.get("model"),
+        "prompt_version": prompt_version, "quality_mode": quality,
+        "context_hash": llm_diag.context_hash(json.dumps(messages, ensure_ascii=False)),
+        "input_chars": sum(len(str(m.get("content", ""))) for m in messages),
+    }
+    text = ""
+    try:
+        text = _call_llm_core(messages, temperature, max_tokens, task, meta, quality)
+        return text
+    except Exception as e:
+        meta["error"] = str(e)
+        raise
+    finally:
+        meta["output_chars"] = len(text)
+        meta["latency_ms"] = int((time.time() - t0) * 1000)
+        llm_diag.record(**meta)
+
+
+def _call_llm_core(
+    messages: List[Dict[str, Any]], temperature: Optional[float], max_tokens: Optional[int],
+    task: str, meta: Dict[str, Any], quality: str,
+) -> str:
+    if meta["provider"] == "chatgpt":
+        return _call_chatgpt(messages, meta)
     status = probe_local_llm_models()
     cfg = status["config"]
     models = status.get("models") or []
-    active_model = cfg["model"] if (cfg["model"] in models or not models or cfg.get("provider") == "openrouter") else models[0]
+    provider = cfg.get("provider")
+    requested = meta["requested_model"]  # before the probe may have replaced cfg["model"]
+    active_model = requested
+    if provider != "openrouter" and models and requested not in models:
+        explicit = bool(load_state().get("llm_settings", {}).get("copilot_model" if provider == "vscode_bridge" else "vllm_model"))
+        if provider == "vscode_bridge" and explicit:
+            raise RuntimeError(
+                f"Model '{requested}' is not available from the Copilot bridge. Available: {', '.join(models[:12])}")
+        active_model = models[0]  # local server / unconfigured default: allowed but reported
+        meta["substituted"] = True
     if task in ("grammar", "latex_fix", "voice_polish", "triage") and cfg.get("provider") == "vscode_bridge":
         preferred = cfg.get("routine_model", "auto")
         candidates = ("gpt-4o-mini", "claude-haiku-5.5", "claude-haiku-4.5", "gemini-3.8-flash") if preferred == "auto" else (preferred,)
         # Availability is verified; quota multipliers are NOT inferred from model names.
         active_model = next((model for model in candidates if model in models), active_model)
+    meta["actual_model"] = active_model
     base_url = cfg["base_url"]
     chat_url = f"{base_url}/chat/completions" if base_url.endswith("/v1") else f"{base_url}/v1/chat/completions"
+    budget = int(max_tokens if max_tokens is not None else cfg["max_tokens"])
+    budget = min(MAX_OUTPUT_TOKENS_CAP, int(budget * QUALITY_MODES[quality]))
     payload: Dict[str, Any] = {
         "model": active_model,
         "messages": messages,
         "temperature": temperature if temperature is not None else cfg["temperature"],
-        "max_tokens": max_tokens if max_tokens is not None else cfg["max_tokens"],
+        "max_tokens": budget,
     }
-    provider = cfg.get("provider")
+    if provider == "openrouter":
+        if quality != "fast":
+            payload["reasoning"] = {"effort": "high" if quality == "deep" else "medium"}
+        if os.environ.get("OPENROUTER_REQUIRE_PARAMETERS") == "1":
+            payload["provider"] = {"require_parameters": True}
     if provider == "local_vllm":
         payload["chat_template_kwargs"] = {"enable_thinking": False}
     if provider == "vscode_bridge":
@@ -2644,26 +2698,45 @@ def call_local_llm(
     if provider == "openrouter":
         headers["HTTP-Referer"] = "https://github.com/daveabiy/cowriter"
         headers["X-Title"] = "Cowriter"
-    body_bytes = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(chat_url, data=body_bytes, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-    except urllib.error.HTTPError as he:
-        err_body = he.read().decode("utf-8", errors="replace")
+    meta.update(temperature=payload["temperature"], max_tokens=budget, max_tokens_used=budget, retried=False)
+    content = ""
+    for attempt in (0, 1):
+        req = urllib.request.Request(chat_url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
         try:
-            err_json = json.loads(err_body)
-            err_msg = err_json.get("error", {}).get("message") or err_body
-        except Exception:
-            err_msg = err_body or str(he)
-        raise RuntimeError(err_msg) from he
-    choices = data.get("choices") or []
-    if not choices:
-        return ""
-    msg = choices[0].get("message") or {}
-    content = msg.get("content") or ""
-    # Strip any residual <think>...</think> blocks if model emitted them
-    content = re.sub(r"<think>[\s\S]*?</think>", "", content).strip()
+            with urllib.request.urlopen(req, timeout=180 if attempt else 120) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as he:
+            err_body = he.read().decode("utf-8", errors="replace")
+            try:
+                err_json = json.loads(err_body)
+                err_msg = err_json.get("error", {}).get("message") or err_body
+            except Exception:
+                err_msg = err_body or str(he)
+            raise RuntimeError(err_msg) from he
+        choices = data.get("choices") or []
+        if not choices:
+            meta["finish_reason"] = "no_choices"
+            return ""
+        msg = choices[0].get("message") or {}
+        content = re.sub(r"<think>[\s\S]*?</think>", "", msg.get("content") or "").strip()
+        usage = data.get("usage") or {}
+        details = usage.get("completion_tokens_details") or {}
+        meta.update(
+            finish_reason=choices[0].get("finish_reason"),
+            input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"),
+            reasoning_tokens=details.get("reasoning_tokens"),
+            reasoning_present=bool(msg.get("reasoning") or msg.get("reasoning_content")),
+        )
+        if meta["finish_reason"] == "length" and attempt == 0 and payload["max_tokens"] < MAX_OUTPUT_TOKENS_CAP:
+            # Reply cut off (often reasoning tokens consumed the budget): retry once with double the budget.
+            payload["max_tokens"] = min(MAX_OUTPUT_TOKENS_CAP, payload["max_tokens"] * 2)
+            meta.update(retried=True, max_tokens_used=payload["max_tokens"])
+            continue
+        break
+    if not content and meta.get("finish_reason") == "length":
+        raise RuntimeError(
+            "The model used its whole output budget without producing visible text "
+            "(reasoning model?). Raise the quality mode or the token budget.")
     return content
 
 
@@ -3175,12 +3248,16 @@ QUESTION_OUTPUT_NOTE = (
 )
 
 
+QUESTION_PROMPT_VERSION = "questions-2026-12"
+
+
 def generate_block_questions(
     rel_file: str,
     block_index: int,
     draft_override: str = "",
     lens_focus: str = "all",
     append_mode: bool = True,
+    allow_offline: bool = False,
 ) -> Dict[str, Any]:
     holistic = (lens_focus or "all").strip().lower() in ("holistic", "section_arc", "thesis_holistic")
     pkt = build_thesis_block_context(rel_file, block_index, draft_override, context_tier="holistic" if holistic else "local")
@@ -3251,6 +3328,8 @@ def generate_block_questions(
             ],
             temperature=0.5,
             max_tokens=3500,
+            task="questions",
+            prompt_version=QUESTION_PROMPT_VERSION,
         )
         parsed = _extract_json_from_llm(raw)
         if isinstance(parsed, dict) and "questions" in parsed:
@@ -3258,6 +3337,10 @@ def generate_block_questions(
             parsed = parsed["questions"]
         if isinstance(parsed, list) and len(parsed) > 0:
             used_llm = True
+            call_meta = llm_diag.last()
+            provenance = {"source": "llm", "provider": call_meta.get("provider"),
+                          "model": call_meta.get("actual_model"), "prompt_version": QUESTION_PROMPT_VERSION,
+                          "substituted": bool(call_meta.get("substituted"))}
             ts_base = int(time.time() * 1000)
             now_str = time.strftime("%Y-%m-%d %H:%M:%S")
             for i, item in enumerate(parsed[:12]):
@@ -3282,11 +3365,24 @@ def generate_block_questions(
                         "pinned": False,
                         "saved_option": True,
                         "created_at": now_str,
+                        "provenance": dict(provenance),
                     })
+        if not questions:
+            cm = llm_diag.last()
+            llm_error = ("The reply was cut off (finish_reason=length) before valid questions were produced."
+                         if cm.get("finish_reason") == "length"
+                         else "The model replied, but no valid question list could be parsed from it.")
+            llm_diag.annotate_last(json_ok=False)
+        else:
+            llm_diag.annotate_last(json_ok=True)
     except Exception as e:
         llm_error = str(e)
 
+    offline_available = False
     if not questions:
+        offline_available = True
+    if not questions and allow_offline:
+        llm_diag.annotate_last(fallback=True)
         sec_len = len(pkt.get("all_section_blocks") or [1])
         questions = heuristic_fallback_questions(pkt["active_tex"], b, lens_key=lens_key, section_blocks_count=sec_len, chapter_id=pkt["chapter_id"])
         ts_base = int(time.time() * 1000)
@@ -3299,6 +3395,7 @@ def generate_block_questions(
             q["pinned"] = False
             q["saved_option"] = True
             q["created_at"] = now_str
+            q["provenance"] = {"source": "heuristic", "model": None, "prompt_version": None}
 
     # ALWAYS save questions as persistent options in `b_state["questions"]` unless the user removes them as unnecessary!
     with state_transaction() as state:
@@ -3335,9 +3432,11 @@ def generate_block_questions(
 
     return {
         "ok": True,
-        "source": "local_vllm" if used_llm else "heuristic",
+        "source": "local_vllm" if used_llm else ("heuristic" if allow_offline else "none"),
         "used_llm": used_llm,
         "llm_error": llm_error,
+        "offline_available": offline_available and not allow_offline,
+        "diagnostics": llm_diag.last(),
         "analysis": analysis,
         "lens_focus": lens_key,
         "added_count": len(new_unique),
@@ -4351,6 +4450,11 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(probe_local_llm_models())
             return
 
+        if route == "/api/llm_diagnostics":
+            self._send_json({"calls": llm_diag.recent(30),
+                             "quality_mode": load_state().get("llm_settings", {}).get("quality_mode") or "fast"})
+            return
+
         if route == "/api/chatgpt/status":
             st = chatgpt_auth.MANAGER.status()
             lid = (qs.get("login_id") or [""])[0]
@@ -4724,6 +4828,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                         s_cfg["openrouter_model"] = str(body["openrouter_model"])
                     if body.get("chatgpt_model"):
                         s_cfg["chatgpt_model"] = str(body["chatgpt_model"])
+                    if body.get("quality_mode") in QUALITY_MODES:
+                        s_cfg["quality_mode"] = body["quality_mode"]
                     for k in ("api_key", "max_tokens", "temperature", "vllm_base_url", "vllm_model", "copilot_base_url", "copilot_model", "routine_model"):
                         if k in body and body[k] is not None:
                             s_cfg[k] = body[k]
@@ -4767,6 +4873,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     draft_override=body.get("draft", ""),
                     lens_focus=body.get("lens_focus", "all"),
                     append_mode=bool(body.get("append_mode", False)),
+                    allow_offline=bool(body.get("allow_offline", False)),
                 )
                 self._send_json(res)
                 return

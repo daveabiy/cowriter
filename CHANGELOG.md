@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Inference diagnostics: every model call records metadata only (task, requested vs. actual model,
+  finish reason, token and reasoning-token counts, latency, retry, errors; no prompts or keys) in an
+  in-memory ring buffer shown in Log & Model and at `/api/llm_diagnostics`. Replies cut off by the token
+  limit are retried once with a doubled budget. Quality modes Fast/Scientific/Deep scale the output
+  budget and set OpenRouter reasoning effort. Model substitution is reported; an explicitly chosen but
+  unavailable Copilot model is an error. Failed question generation no longer silently falls back to
+  generic questions: the real error is shown and offline questions are an explicit, labelled choice.
+  Questions carry provenance (model, prompt version).
+
 - New backend **Continue with ChatGPT**: documented OAuth + PKCE + OIDC sign-in, ID-token verification
   (optional `cryptography`), rotating-token refresh, revoke on sign-out, dynamic model list, streaming
   Responses API with typed errors and no billing fallback. Credentials live outside the project
