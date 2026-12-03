@@ -2572,6 +2572,16 @@ def probe_local_llm_models() -> Dict[str, Any]:
     }
 
 
+def _public_llm_status(status: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip secrets from LLM status before returning it to the browser."""
+    out = dict(status)
+    cfg = dict(status.get("config") or {})
+    raw_key = str(cfg.pop("api_key", "") or "").strip()
+    cfg["vllm_api_key_set"] = bool(raw_key and raw_key != "local")
+    out["config"] = cfg
+    return out
+
+
 QUALITY_MODES = {"fast": 1.0, "scientific": 2.0, "deep": 4.0}  # output-budget multipliers
 MAX_OUTPUT_TOKENS_CAP = 16384
 
@@ -4447,7 +4457,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if route == "/api/llm_status":
-            self._send_json(probe_local_llm_models())
+            self._send_json(_public_llm_status(probe_local_llm_models()))
             return
 
         if route == "/api/llm_diagnostics":
@@ -4830,9 +4840,13 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                         s_cfg["chatgpt_model"] = str(body["chatgpt_model"])
                     if body.get("quality_mode") in QUALITY_MODES:
                         s_cfg["quality_mode"] = body["quality_mode"]
-                    for k in ("api_key", "max_tokens", "temperature", "vllm_base_url", "vllm_model", "copilot_base_url", "copilot_model", "routine_model"):
+                    for k in ("max_tokens", "temperature", "vllm_base_url", "vllm_model", "copilot_base_url", "copilot_model", "routine_model"):
                         if k in body and body[k] is not None:
                             s_cfg[k] = body[k]
+                    if "api_key" in body and body["api_key"] is not None:
+                        new_key = str(body["api_key"]).strip()
+                        if new_key:
+                            s_cfg["api_key"] = new_key
                     if "base_url" in body and body["base_url"] and new_provider not in ("openrouter", "chatgpt"):
                         if new_provider == "vscode_bridge":
                             s_cfg["copilot_base_url"] = body["base_url"]
@@ -4849,7 +4863,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                         else:
                             s_cfg["vllm_model"] = body["model"]
                             s_cfg["model"] = body["model"]
-                self._send_json(probe_local_llm_models())
+                self._send_json(_public_llm_status(probe_local_llm_models()))
                 return
 
             if route == "/api/grouping":

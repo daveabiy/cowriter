@@ -5110,10 +5110,17 @@
     const model = document.getElementById("llmModelInput")?.value.trim();
     const provider = document.getElementById("llmProviderSelect")?.value || "local_vllm";
     const routine_model = document.getElementById("llmRoutineModelInput")?.value.trim() || "auto";
+    const apiKeyEl = document.getElementById("llmApiKeyInput");
+    const api_key = apiKeyEl ? apiKeyEl.value.trim() : "";
+    const payload = { base_url, model, provider, routine_model };
+    if (api_key) {
+      payload.api_key = api_key;
+      apiKeyEl.value = "";
+    }
     const res = await fetch("/api/llm_settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ base_url, model, provider, routine_model })
+      body: JSON.stringify(payload)
     });
     if (res.ok) {
       llmStatus = await res.json();
@@ -6234,6 +6241,13 @@
               <label style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local vLLM'}):</label>
               <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8002/v1' : 'http://localhost:8001/v1'))}" />
             </div>
+            ${(!isCopilot && cfg.provider !== "openrouter" && cfg.provider !== "chatgpt") ? `
+            <div>
+              <label style="font-weight:700;color:var(--muted);">vLLM API Key (optional; required for shared servers${cfg.vllm_api_key_set ? ' — key saved' : ''}):</label>
+              <input id="llmApiKeyInput" type="password" autocomplete="off" style="width:100%;margin-top:3px;" placeholder="${cfg.vllm_api_key_set ? 'Key already set (leave blank to keep)' : 'Leave blank for local/unauthenticated vLLM'}" />
+              <small>Stored in your private Cowriter state and never sent back to the browser.</small>
+            </div>
+            ` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Model ID ${availModels.length ? `(Detected: ${availModels.join(", ")})` : ""}:</label>
               <input id="llmModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o' : 'Qwen/Qwen3-32B'))}" />
