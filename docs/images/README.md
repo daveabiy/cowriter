@@ -1,10 +1,9 @@
 # Cowriter Studio UI Screenshots & Assets
 
-Place PNG screenshots here with the following filenames referenced in the main [README.md](../../README.md):
+PNG screenshots referenced in the main [README.md](../../README.md) (captured from a clean synthetic sample paper using Playwright):
 
-1. **`stepping_stones_view.png`**
-   - Shows the central Duolingo-style stepping stone path, previous block context card, and active editing card with line counters.
-2. **`socratic_partner_drawer.png`**
-   - Shows the AI Socratic Partner tab open on the right pane, demonstrating persona selection (Advisor, Harsh Critic, Friendly Peer, etc.) and line-anchored probing questions.
-3. **`katex_pdf_split.png`**
-   - Shows the real-time KaTeX mathematical rendering alongside the live compiled PDF preview.
+1. **`hero_workspace.png`** — Generate questions using the Interview format. Generate questions using prompts like 'Editor' or 'Harsh Critic'. You can also use the live discussion panel. All questions, answers, and discussions will be saved as a json file.
+2. **`stepping_stones_view.png`** — Full screen + Focus Mode, with different color backgrounds
+3. **`socratic_partner_drawer.png`** — AI Partner Interview tab showing multi-persona, sentence-anchored Socratic questions and saved author answers.
+4. **`model_setup.png`** — AI Partner → Log & Model panel showing the pluggable backend selector (Local vLLM, OpenRouter, Continue with ChatGPT, VS Code Copilot Bridge).
+5. **`citations_panel.png`** — Citations tab showing live BibTeX verification and BM25-ranked literature suggestions with 1-click `\citep{...}` copy.

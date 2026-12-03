@@ -5,7 +5,7 @@
 
 [![Python Version](https://img.shields.io/badge/python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![LaTeX Engine](https://img.shields.io/badge/LaTeX-TeX%20Live%202022+-008080?style=for-the-badge&logo=latex&logoColor=white)](https://www.tug.org/texlive/)
-[![Test Suite](https://img.shields.io/badge/test%20suite-75%2F75%20passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![Test Suite](https://img.shields.io/badge/test%20suite-115%20passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
 [![Architecture](https://img.shields.io/badge/core-zero--dependency%20stdlib-blueviolet?style=for-the-badge)](#-system-architecture)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20DESY%20Maxwell-orange?style=for-the-badge)](#track-c-desy-maxwell--hpc-cluster-setup)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
@@ -16,16 +16,21 @@
 
 Cowriter is a question-driven co-authoring studio and semantic LaTeX parser. It decomposes dense thesis chapters and manuscripts into **lossless, paragraph-sized stepping stones**, challenging your writing with Socratic critique, cross-referencing literature via OpenAlex and BibTeX, and verifying mathematical rigor—**without hallucinating or overwriting your prose**.
 
+<br/>
+
+<img src="docs/images/hero_workspace.png" alt="Cowriter Studio 3-pane workspace showing document outline, LaTeX stepping-stone editor, and live KaTeX math preview" width="100%"/>
+
+<br/>
+
 ---
 
-[Key Highlights](#-key-highlights) •
 [Quickstart](#-reproducible-quickstart) •
-[Choose an AI Backend](#-choose-an-ai-backend) •
+[What to Click](#-how-to-use-cowriter-what-to-click-for-each-task) •
+[Visual Walkthrough](#-visual-workspace-walkthrough) •
+[AI Backends](#-choose-an-ai-backend) •
 [Configuration](#-configuration-reference) •
 [Troubleshooting](#-troubleshooting) •
-[UI Walkthrough](#-visual-workspace-walkthrough) •
 [CLI Linter](#-standalone-latex-parser--cli-toolkit) •
-[Paper Recommender](#-dual-source-literature-engine) •
 [Overleaf Sync](#-overleaf-git-synchronization) •
 [Testing](#-test-suite--quality-assurance)
 
@@ -162,7 +167,25 @@ COWRITER_PROJECT=/data/hereon/wp/user/$USER/git_folders/paper_selfphish/thesis/m
 
 ---
 
-## 🤖 Choose an AI Backend
+## � How to Use Cowriter (What to Click for Each Task)
+
+When you first open `http://127.0.0.1:8765`, Cowriter starts in **Calm Mode** (a distraction-free view focused on one paragraph at a time). Use this cheat sheet to find every workflow:
+
+| What you want to do | Where to click | What happens |
+| :--- | :--- | :--- |
+| **Switch between Calm Mode and Full Studio** | Top-right **`Tools`** button | Opens or hides the left file outline, stepping-stone path, and full inspector toolbar. |
+| **Pick a chapter or jump to a block** | Left sidebar **Outline** or top stepping-stone bubbles (`✓` / `●` / `○`) | Jumps directly to that section or paragraph without losing unsaved edits elsewhere. |
+| **Change how much text is in one card** | Top bar **🦅 Eagle** / **📖 Normal** / **🔍 Zoomed** | Switches between whole-section cards (*Eagle*), ~2-paragraph cards (*Normal*), or single-block cards (*Zoomed*). |
+| **Connect an AI backend** | Right pane **🧠 AI Partner** → **📓 Log & Model** | Pick *OpenRouter*, *Continue with ChatGPT*, *GitHub Copilot*, or *Local vLLM*, paste your key or sign in, and pick a model. |
+| **Get Socratic questions & record answers** | Right pane **🧠 AI Partner** → **💬 Interview** | Generates persona-based questions anchored to exact sentences. Type your answer in the box and click **💾 Save & Log Answer** (or blur to auto-save). |
+| **Check equations & preview formatted text** | Right pane **✨ Live Render** | Renders LaTeX math with KaTeX in real time as you edit the active block. |
+| **Compile & view the real PDF** | Right pane **Run PDF** → **Recompile PDF** | Runs `pdflatex` + `bibtex` and shows compilation status, errors, and PDF preview. |
+| **Verify citations or find papers to cite** | Right pane **Citations** | Verifies every `\cite{...}` against your `.bib` file and suggests relevant papers with 1-click **Copy `\citep{key}`**. |
+| **Save edits safely & track progress** | Bottom of center card: **Save Draft** / **Come Back Later** / **✓ Complete** | Writes *only* the active block's exact line range, creates a timestamped backup under **Backups**, and updates block status. |
+
+---
+
+## �🤖 Choose an AI Backend
 
 Cowriter talks to any OpenAI-compatible chat endpoint. Pick **one** of the following; you can switch at any time in the web UI (**Partner** tab, **Log & Model** sub-tab, section *Model Connection*, or the small provider dropdown at the top of the Partner tab).
 
@@ -279,67 +302,45 @@ Command line options for `run.sh`: `--fg`, `--stop`, `--port N`, `--copilot`, `-
 
 ## 🖥️ Visual Workspace Walkthrough
 
-```
-┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│  🖋️ Cowriter Studio   [Chapter 2: Absorption-Aware Phase Retrieval]          Progress: 14/22 Verified  │
-├───────────────┬───────────────────────────────────────────────────────────────────────┬────────────────┤
-│ 📑 OUTLINE    │  🎯 FOCUS STEPPING STONES (Chunk ~2 mins)                            │ 🔍 INSPECTOR   │
-│               │  [✓ Sec 2.1] ─── [● Sec 2.2 Active] ─── [○ Sec 2.3] ─── [○ Sec 2.4]  │                │
-│ • Abstract    ├───────────────────────────────────────────────────────────────────────┤ [✨ Live Render]│
-│ • Ch 1 Intro  │ ┌─ 💬 PREVIOUS CONTEXT ─────────────────────────────────────────────┐ │ [🧠 AI Partner] │
-│ • Ch 2 Theory │ │ "Phase retrieval from single-distance holograms remains ill-posed"│ │ [📚 Citations] │
-│   ├─ 2.1 Paga │ └───────────────────────────────────────────────────────────────────┘ │ [▶ Run PDF]    │
-│   ├─ 2.2 TIE  │ ┌─ ✏️ ACTIVE STEP (Lines 45-58) ───────────────────────────────────┐ │ [📝 Notes]     │
-│   └─ 2.3 Alg  │ │ \begin{equation}                                                  │ ├────────────────┤
-│ • Ch 3 Experi │ │   \nabla_\perp \cdot [I_0 \nabla_\perp \phi] = -\frac{2\pi}{\lambda} │ 🧠 Socratic:  │
-│ • References  │ │ \end{equation}                                                    │ "How does your   │
-│               │ └───────────────────────────────────────────────────────────────────┘ │ boundary cond. │
-│ ⚙️ Diagnostics│   [← Previous]     [ Save Draft ]   [ Come Back Later ]   [✓ Complete]│ handle noise?" │
-└───────────────┴───────────────────────────────────────────────────────────────────────┴────────────────┘
-```
+### 1. Calm Focus Mode vs. Full 3-Pane Studio
+Cowriter opens in **Calm Mode** so you can read and refine one stepping stone at a time without visual clutter. Click **`Tools`** in the top-right bar whenever you want the full 3-pane Studio (outline, stepping-stone progress path, and full inspector tabs).
 
-### 1. Duolingo-Style "Stepping Stone" Path
-* **Momentum without overwhelm:** Rather than confronting an intimidating 80-page document, documents are broken into 2-minute actionable blocks.
-* **Non-destructive status tracking:** Every paragraph transitions through explicit review states (`unreviewed` $\rightarrow$ `needs_work` $\rightarrow$ `verified`).
-* **Visual Continuity:** Themes include *Crisp White*, *Midnight Indigo*, *Pure Black*, and *Warm Parchment*.
+* **Momentum without overwhelm:** Dense chapters are broken into 2-minute actionable blocks.
+* **Non-destructive status tracking:** Every block moves through `unreviewed` $\rightarrow$ `needs_work` $\rightarrow$ `verified`.
+* **Adaptive card size:** Switch between **🦅 Eagle** (whole section), **📖 Normal** (default, ~2 paragraphs), and **🔍 Zoomed** (single block) at any time.
 
-```
-   [ Screenshot: Central Stepping Stones Path & Active Paragraph Card ]
-   Path: docs/images/stepping_stones_view.png
-   Caption: The Duolingo-style milestone path breaking dense LaTeX into achievable steps.
-```
+![Cowriter Calm Mode showing a focused stepping-stone card with live KaTeX preview](docs/images/stepping_stones_view.png)
+*Calm Mode (default view): one focused stepping-stone card, progress controls, and live KaTeX math rendering.*
 
-### 2. Multi-Persona Socratic Reviewers
-Cowriter provides real-time scholarly challenge through distinct persona viewpoints:
-* **🎓 The Thesis Advisor:** Identifies logical gaps, weak problem statements, and missing caveats.
-* **⚔️ The Harsh Reviewer:** Probes experimental limitations, assumptions, and counterexamples.
-* **🤝 The Friendly Peer:** Identifies dense phrasing that impedes readability.
-* **🧑‍🔬 The Curious Student:** Flags undefined symbols, jargon, or unstated intuition.
-* **📰 The Journal Editor:** Scans for consistency in terminology, citation formatting, and style.
+---
 
-```
-   [ Screenshot: Multi-Persona Socratic Reviewer Drawer ]
-   Path: docs/images/socratic_partner_drawer.png
-   Caption: Socratic AI generating targeted questions tied to exact equations and lines.
-```
+### 2. Multi-Persona Socratic Partner
+Open **🧠 AI Partner → 💬 Interview** to challenge the active paragraph from distinct scholarly viewpoints:
+* **🎓 Advisor:** Spots logical gaps, missing validity boundaries, and weak problem statements.
+* **😈 Harsh Critic:** Probes assumptions, edge cases, and experimental counterexamples.
+* **🤝 Friendly Peer / 🧑‍🔬 Curious Student:** Flags dense phrasing, undefined symbols, and missing intuition.
+* **✒️ Scientific Editor:** Checks notation consistency, citation formatting, and precision.
 
-### 3. Dual KaTeX Math & Live PDF Synchronization
-* Real-time KaTeX rendering previews equations instantly as you type.
-* Synchronized `pdflatex` compilation produces a 1-to-1 PDF preview with line-specific compilation error diagnostics and automated repair suggestions.
+Each question is anchored to a specific sentence (`Highlight S1`), can be pinned (`⭐ Pinned`) or dismissed (`✕ Unnecessary`), and stores your own handwritten answers alongside the block without ever overwriting your `.tex` prose.
 
-```
-   [ Screenshot: Real-time KaTeX & PDF Live Synchronizer ]
-   Path: docs/images/katex_pdf_split.png
-   Caption: Side-by-side KaTeX mathematical verification and synchronized PDF render.
-```
+![Cowriter AI Partner drawer showing anchored Socratic questions and saved author answers](docs/images/socratic_partner_drawer.png)
+*AI Partner drawer: sentence-anchored Socratic questions, persona badges, and saved author answers.*
 
-### 4. Adaptive Card Size (Eagle / Normal / Zoomed)
-Choose how much context appears in one review card using the toolbar toggle (**🦅 Eagle** | **📖 Normal** | **🔍 Zoomed**) plus the **All files / This file** scope button:
-* **Eagle:** merges each top-level section (including figures, tables, subsections, and comments) into one card for a high-level view.
-* **Normal (default):** merges up to 2 consecutive prose paragraphs (~150 words) and attaches headings to their first paragraph, while keeping figures, tables, and abstract/theorem/proof blocks separate.
-* **Zoomed:** one block per card, attaching standalone headings to their immediately following paragraph (even across comment lines) so 1-line titles never sit alone.
+---
 
-A merged card combines the questions, notes, and TODOs of all its blocks, takes the least complete status, and saving updates every member block. **Σ Questions** summarizes the questions of a card, section, or file and lets you add the combined summary directly onto the current card.
+### 3. Pluggable AI Backend Setup (**Partner → 📓 Log & Model**)
+Switch between **Local vLLM / Ollama**, **OpenRouter**, **Continue with ChatGPT**, and **VS Code Copilot Bridge** at any time without restarting the server.
+
+![Cowriter Log & Model panel showing AI backend selector and connection settings](docs/images/model_setup.png)
+*Partner → Log & Model: configure your provider, endpoint URL, model ID, or API key directly in the UI.*
+
+---
+
+### 4. Grounded Citations & Literature Suggestions (**Citations** Tab)
+Open the **Citations** tab to verify every `\cite{...}` in the active paragraph against your project's `.bib` files and get BM25-ranked suggestions from both your existing bibliography and local OpenAlex exports—with 1-click **Copy `\citep{key}`**.
+
+![Cowriter Citations panel showing BibTeX verification and ranked paper suggestions](docs/images/citations_panel.png)
+*Citations tab: live BibTeX verification and 1-click citation copy grounded in your actual `.bib` and OpenAlex corpus.*
 
 ---
 
