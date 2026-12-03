@@ -3,4 +3,5 @@
 cryptography     # ChatGPT sign-in (ID-token signature verification)
 faster-whisper   # voice dictation
 piper-tts        # read-aloud
+pdflatex          # LaTeX rendering
 # vllm           # local LLM serving (see serve_llm.sh)
