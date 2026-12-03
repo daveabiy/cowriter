@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `serve_llm.sh` takes a models folder (`--models-dir`, `MODELS_DIR`/`VLLM_MODELS_DIR`) with automatic
+  Hugging Face-cache or plain-folder detection, `--list`, a clear error listing available models, and
+  offline mode by default.
+
 - Inference diagnostics: every model call records metadata only (task, requested vs. actual model,
   finish reason, token and reasoning-token counts, latency, retry, errors; no prompts or keys) in an
   in-memory ring buffer shown in Log & Model and at `/api/llm_diagnostics`. Replies cut off by the token

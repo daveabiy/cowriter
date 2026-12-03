@@ -222,6 +222,25 @@ cp .env.example .env        # then edit LLM_BASE_URL, LLM_MODEL, LLM_API_KEY
 ```
 To serve a model yourself with vLLM, see `serve_llm.sh` (needs a Python environment with `vllm` and a GPU).
 
+Already-downloaded models are read from a models folder, so nothing is downloaded and several users can share one copy:
+
+```bash
+./serve_llm.sh --models-dir /path/to/models --list            # show available models
+MODEL=Qwen/Qwen3-32B TP=2 GPU=0,1 ./serve_llm.sh --models-dir /path/to/models
+```
+The folder can also be set with `MODELS_DIR` / `VLLM_MODELS_DIR` (or in `.env`). Both layouts are auto-detected: a
+Hugging Face cache (`models--Org--Name/`, optionally inside a `hub/` folder) or plain model folders each containing a
+`config.json`. Offline mode is on by default (`VLLM_OFFLINE=0` to allow downloads). To share a folder with a group, make
+it readable: `chmod -R g+rX /path/to/models`.
+
+**Sharing one vLLM server across cluster nodes.** By default `serve_llm.sh` binds only to `127.0.0.1`. To let colleagues on other nodes of the same cluster connect without SSH access to the GPU node, start it with `--share`:
+
+```bash
+MODEL=Qwen/Qwen3-32B TP=2 GPU=0,1 ./serve_llm.sh --share
+```
+
+`--share` binds `0.0.0.0`, requires an API key, and generates (or reuses) a `0600` key file in `~/.cowriter/vllm_api_key` (never inside the repository). The key is passed to vLLM via `VLLM_API_KEY` rather than command-line arguments so it stays hidden from `ps`. Colleagues on another cluster node point Cowriter at `http://<gpu-node>:8001/v1` and enter the key in **Partner > Log & Model** (or in their git-ignored `.env` as `LLM_BASE_URL` and `LLM_API_KEY`). Never commit internal hostnames or API keys to Git.
+
 ---
 
 ## ⚙️ Configuration Reference
