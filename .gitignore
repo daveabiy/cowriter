@@ -9,6 +9,7 @@
 .state/
 .cache/
 .cowriter/
+.venv/
 questions.json
 *.log
 *.pid
