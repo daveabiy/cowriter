@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # The server and parser use only the standard library; pytest is the sole test dependency.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends texlive-latex-base
+      # The server and parser use only the standard library; pytest is the sole Python test dependency.
       - run: python -m pip install pytest
       - run: python -m pytest -q

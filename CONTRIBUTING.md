@@ -6,9 +6,12 @@ Thanks for helping. Cowriter aims for simplicity: standard library only for the 
 
 ```bash
 git clone https://github.com/daveabiy/cowriter && cd cowriter
-python3 -m pip install pytest        # the only test dependency
+python3 -m pip install pytest        # the only Python test dependency
 python3 -m pytest -q                 # pytest.ini sets the import paths
 ```
+
+The LaTeX environment tests also require `pdflatex`; on Ubuntu, install it with
+`sudo apt-get install texlive-latex-base`.
 
 Try it on the bundled project: `COWRITER_PROJECT=$PWD/demo ./run.sh --fg`, then open http://127.0.0.1:8765.
 
