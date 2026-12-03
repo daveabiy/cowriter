@@ -184,7 +184,49 @@ When you first open `http://127.0.0.1:8765`, Cowriter starts in **Calm Mode** (a
 | **Save edits safely & track progress** | Bottom of center card: **Save Draft** / **Come Back Later** / **✓ Complete** | Writes *only* the active block's exact line range, creates a timestamped backup under **Backups**, and updates block status. |
 
 ---
+## 🖥️ Visual Workspace Walkthrough
 
+### 1. Calm Focus Mode vs. Full 3-Pane Studio
+Cowriter opens in **Calm Mode** so you can read and refine one stepping stone at a time without visual clutter. Click **`Tools`** in the top-right bar whenever you want the full 3-pane Studio (outline, stepping-stone progress path, and full inspector tabs).
+
+* **Momentum without overwhelm:** Dense chapters are broken into 2-minute actionable blocks.
+* **Non-destructive status tracking:** Every block moves through `unreviewed` $\rightarrow$ `needs_work` $\rightarrow$ `verified`.
+* **Adaptive card size:** Switch between **🦅 Eagle** (whole section), **📖 Normal** (default, ~2 paragraphs), and **🔍 Zoomed** (single block) at any time.
+
+![Cowriter Calm Mode showing a focused stepping-stone card with live KaTeX preview](docs/images/stepping_stones_view.png)
+*Calm Mode (default view): one focused stepping-stone card, progress controls, and live KaTeX math rendering.*
+
+---
+
+### 2. Multi-Persona Socratic Partner
+Open **🧠 AI Partner → 💬 Interview** to challenge the active paragraph from distinct scholarly viewpoints:
+* **🎓 Advisor:** Spots logical gaps, missing validity boundaries, and weak problem statements.
+* **😈 Harsh Critic:** Probes assumptions, edge cases, and experimental counterexamples.
+* **🤝 Friendly Peer / 🧑‍🔬 Curious Student:** Flags dense phrasing, undefined symbols, and missing intuition.
+* **✒️ Scientific Editor:** Checks notation consistency, citation formatting, and precision.
+
+Each question is anchored to a specific sentence (`Highlight S1`), can be pinned (`⭐ Pinned`) or dismissed (`✕ Unnecessary`), and stores your own handwritten answers alongside the block without ever overwriting your `.tex` prose.
+
+![Cowriter AI Partner drawer showing anchored Socratic questions and saved author answers](docs/images/socratic_partner_drawer.png)
+*AI Partner drawer: sentence-anchored Socratic questions, persona badges, and saved author answers.*
+
+---
+
+### 3. Pluggable AI Backend Setup (**Partner → 📓 Log & Model**)
+Switch between **Local vLLM / Ollama**, **OpenRouter**, **Continue with ChatGPT**, and **VS Code Copilot Bridge** at any time without restarting the server.
+
+![Cowriter Log & Model panel showing AI backend selector and connection settings](docs/images/model_setup.png)
+*Partner → Log & Model: configure your provider, endpoint URL, model ID, or API key directly in the UI.*
+
+---
+
+### 4. Grounded Citations & Literature Suggestions (**Citations** Tab)
+Open the **Citations** tab to verify every `\cite{...}` in the active paragraph against your project's `.bib` files and get BM25-ranked suggestions from both your existing bibliography and local OpenAlex exports—with 1-click **Copy `\citep{key}`**.
+
+![Cowriter Citations panel showing BibTeX verification and ranked paper suggestions](docs/images/citations_panel.png)
+*Citations tab: live BibTeX verification and 1-click citation copy grounded in your actual `.bib` and OpenAlex corpus.*
+
+---
 ## �🤖 Choose an AI Backend
 
 Cowriter talks to any OpenAI-compatible chat endpoint. Pick **one** of the following; you can switch at any time in the web UI (**Partner** tab, **Log & Model** sub-tab, section *Model Connection*, or the small provider dropdown at the top of the Partner tab).
@@ -300,49 +342,7 @@ Command line options for `run.sh`: `--fg`, `--stop`, `--port N`, `--copilot`, `-
 
 ---
 
-## 🖥️ Visual Workspace Walkthrough
 
-### 1. Calm Focus Mode vs. Full 3-Pane Studio
-Cowriter opens in **Calm Mode** so you can read and refine one stepping stone at a time without visual clutter. Click **`Tools`** in the top-right bar whenever you want the full 3-pane Studio (outline, stepping-stone progress path, and full inspector tabs).
-
-* **Momentum without overwhelm:** Dense chapters are broken into 2-minute actionable blocks.
-* **Non-destructive status tracking:** Every block moves through `unreviewed` $\rightarrow$ `needs_work` $\rightarrow$ `verified`.
-* **Adaptive card size:** Switch between **🦅 Eagle** (whole section), **📖 Normal** (default, ~2 paragraphs), and **🔍 Zoomed** (single block) at any time.
-
-![Cowriter Calm Mode showing a focused stepping-stone card with live KaTeX preview](docs/images/stepping_stones_view.png)
-*Calm Mode (default view): one focused stepping-stone card, progress controls, and live KaTeX math rendering.*
-
----
-
-### 2. Multi-Persona Socratic Partner
-Open **🧠 AI Partner → 💬 Interview** to challenge the active paragraph from distinct scholarly viewpoints:
-* **🎓 Advisor:** Spots logical gaps, missing validity boundaries, and weak problem statements.
-* **😈 Harsh Critic:** Probes assumptions, edge cases, and experimental counterexamples.
-* **🤝 Friendly Peer / 🧑‍🔬 Curious Student:** Flags dense phrasing, undefined symbols, and missing intuition.
-* **✒️ Scientific Editor:** Checks notation consistency, citation formatting, and precision.
-
-Each question is anchored to a specific sentence (`Highlight S1`), can be pinned (`⭐ Pinned`) or dismissed (`✕ Unnecessary`), and stores your own handwritten answers alongside the block without ever overwriting your `.tex` prose.
-
-![Cowriter AI Partner drawer showing anchored Socratic questions and saved author answers](docs/images/socratic_partner_drawer.png)
-*AI Partner drawer: sentence-anchored Socratic questions, persona badges, and saved author answers.*
-
----
-
-### 3. Pluggable AI Backend Setup (**Partner → 📓 Log & Model**)
-Switch between **Local vLLM / Ollama**, **OpenRouter**, **Continue with ChatGPT**, and **VS Code Copilot Bridge** at any time without restarting the server.
-
-![Cowriter Log & Model panel showing AI backend selector and connection settings](docs/images/model_setup.png)
-*Partner → Log & Model: configure your provider, endpoint URL, model ID, or API key directly in the UI.*
-
----
-
-### 4. Grounded Citations & Literature Suggestions (**Citations** Tab)
-Open the **Citations** tab to verify every `\cite{...}` in the active paragraph against your project's `.bib` files and get BM25-ranked suggestions from both your existing bibliography and local OpenAlex exports—with 1-click **Copy `\citep{key}`**.
-
-![Cowriter Citations panel showing BibTeX verification and ranked paper suggestions](docs/images/citations_panel.png)
-*Citations tab: live BibTeX verification and 1-click citation copy grounded in your actual `.bib` and OpenAlex corpus.*
-
----
 
 ## 🛠️ Standalone LaTeX Parser & CLI Toolkit
 
