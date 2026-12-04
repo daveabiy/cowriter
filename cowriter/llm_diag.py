@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sanitized inference diagnostics: one record per model call, metadata only.
 
 Never stores prompts, thesis text, keys or tokens. Records live in a bounded in-memory ring

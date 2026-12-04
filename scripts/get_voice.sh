@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Download the Piper "en_US-lessac-medium" voice for read-aloud into ~/.cowriter/voices.
 # Check the voice's license at https://github.com/rhasspy/piper before use.
 set -euo pipefail

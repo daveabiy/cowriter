@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 const vscode = require("vscode");
 const http = require("http");
 const fs = require("fs");

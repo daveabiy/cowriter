@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sign in with ChatGPT (ChatGPT plan usage for open-source, locally run apps).
 
 Written from OpenAI's public protocol documentation

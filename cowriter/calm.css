@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Quiet, keyboard-accessible continuity tools. Existing studio layout is retained. */
 #calmRail { margin: 0 0 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 13px; }
 #calmRail [hidden], .streak-pill[hidden] { display: none !important; }

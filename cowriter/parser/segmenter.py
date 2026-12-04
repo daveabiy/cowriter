@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Lossless Block Segmenter for LaTeX files.
 
 Partitions a LaTeX document into semantic, contiguous blocks:

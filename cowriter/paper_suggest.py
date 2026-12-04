@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Suggest relevant papers for a thesis paragraph from a local CSV corpus.
 
 Stdlib only. The corpus is a folder of per-year CSV files with at least the

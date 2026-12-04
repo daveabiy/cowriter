@@ -7,7 +7,7 @@
 [![TeX Live](https://img.shields.io/badge/LaTeX-TeX%20Live-008080?style=for-the-badge&logo=latex&logoColor=white)](https://www.tug.org/texlive/)
 [![Tests](https://img.shields.io/badge/tests-115%20passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
 [![Zero Dependencies](https://img.shields.io/badge/core-python%20stdlib%20only-blueviolet?style=for-the-badge)](docs/README.md#system-architecture)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
+[![License: AGPL-3.0 / Apache-2.0](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20Apache--2.0-blue?style=for-the-badge)](LICENSE)
 
 <br/>
 
@@ -141,7 +141,13 @@ Everything else lives in the **[Detailed Guide (`docs/README.md`)](docs/README.m
 
 ## 📜 License & Citation
 
-Released under the **Apache License 2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)). Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+Cowriter uses a hybrid open-source license designed to maximize academic reuse while keeping the integrated studio open:
+
+- **Cowriter Studio** (`cowriter/` except `cowriter/parser/`, `bridge/`, `scripts/`): **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — free for academic and commercial use; modifications and network-deployed derivatives must be shared under AGPL-3.0-or-later ([LICENSE](LICENSE), [LICENSES/AGPL-3.0-or-later.txt](LICENSES/AGPL-3.0-or-later.txt)).
+- **Standalone LaTeX Parser** (`cowriter/parser/`): **Apache License 2.0 (`Apache-2.0`)** — permissive reuse in academic pipelines and external tools ([cowriter/parser/LICENSE](cowriter/parser/LICENSE), [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [NOTICE](NOTICE)).
+- Prior releases (`v0.1.0` and earlier) remain available under `Apache-2.0`.
+
+Contributions are welcome under [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBUTOR_CLA.md](CONTRIBUTOR_CLA.md). See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ```bibtex
 @software{cowriter2026,

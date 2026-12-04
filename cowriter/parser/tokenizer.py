@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Stateful Lexer and Balanced-Brace Tokenizer for LaTeX.
 
 Provides robust scanning for LaTeX constructs, respecting:

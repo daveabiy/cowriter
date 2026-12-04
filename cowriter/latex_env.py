@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """LaTeX Environment and TeX Live Management for Cowriter.
 
 Ensures the correct TeX Live distribution (such as DESY Maxwell's `module load maxwell texlive`

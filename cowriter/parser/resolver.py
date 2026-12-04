@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Cross-file Include Resolver and Semantic Document Graph Builder for LaTeX."""
 
 import hashlib
@@ -34,12 +35,16 @@ BIB_COMMANDS = ("bibliography", "addbibresource")
 
 def resolve_include_path(raw_target: str, parent_file: Path, project_root: Path) -> Optional[Path]:
     """
-    Resolves an \\input or \\include target to an existing absolute Path.
+    Resolves an \\input or \\include target to an existing absolute Path
+    strictly confined within project_root.
     Handles omission of the .tex extension and paths relative to parent or root.
     """
     clean_target = raw_target.strip()
+    if not clean_target or "\x00" in clean_target or Path(clean_target).is_absolute():
+        return None
+    root_resolved = project_root.resolve()
     candidates = []
-    
+
     # Try as given and with .tex appended
     variants = [clean_target]
     if not clean_target.endswith(".tex"):
@@ -50,11 +55,11 @@ def resolve_include_path(raw_target: str, parent_file: Path, project_root: Path)
         p1 = (parent_file.parent / v).resolve()
         candidates.append(p1)
         # 2. Relative to project root
-        p2 = (project_root / v).resolve()
+        p2 = (root_resolved / v).resolve()
         candidates.append(p2)
 
     for c in candidates:
-        if c.is_file():
+        if c.is_file() and c.is_relative_to(root_resolved):
             return c
 
     return None

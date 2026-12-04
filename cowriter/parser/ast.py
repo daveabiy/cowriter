@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Abstract Syntax Tree and Data Models for Cowriter's Lossless LaTeX Parser."""
 
 from dataclasses import dataclass, field, asdict

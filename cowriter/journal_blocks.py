@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Conservative, source-preserving grouping for academic LaTeX review cards.
 
 This module does not tokenize, expand macros, or rewrite TeX.  The underlying

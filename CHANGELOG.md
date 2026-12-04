@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-04)
+
+- **Hybrid open-source licensing:** Effective from `0.2.0` onward, the integrated Cowriter Studio (`cowriter/` excluding `cowriter/parser/`, `bridge/`, `scripts/`) is licensed under **GNU AGPL-3.0-or-later**, while the standalone LaTeX parser (`cowriter/parser/`) remains under **Apache-2.0**. Prior releases (`0.1.0` and earlier) remain available under Apache-2.0 (non-retroactive). Added `LICENSES/`, `CONTRIBUTOR_CLA.md` (non-assignment CLA), `RELEASE_CHECKLIST.md`, SPDX headers, and automated licensing compliance tests (`tests/test_licensing.py`).
+- **Security hardening:** Enforced canonical project-root confinement, fail-closed `bwrap`-sandboxed LaTeX compilation with `-no-shell-escape`, safe `GIT_ASKPASS` Overleaf authentication, loopback-only Host/CSRF/body-size/CSP protections, outbound SSRF/redirect guards, frontend XSS escaping + KaTeX SRI pinning, pinned CI actions, and `SECURITY.md`.
+
 - `serve_llm.sh` takes a models folder (`--models-dir`, `MODELS_DIR`/`VLLM_MODELS_DIR`) with automatic
   Hugging Face-cache or plain-folder detection, `--list`, a clear error listing available models, and
   offline mode by default.

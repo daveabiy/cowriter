@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Sign in with ChatGPT on THIS machine (e.g. your laptop) for a Cowriter server running elsewhere.
 
 The OpenAI sign-in redirects to http://127.0.0.1:<port>/auth/callback, which only reaches the

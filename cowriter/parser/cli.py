@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Standalone Command Line Interface for Cowriter LaTeX Parser.
 
 Commands:

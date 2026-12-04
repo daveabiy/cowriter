@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Deep Macro, Citation, Reference, Caption, and Subpanel Extractor for LaTeX."""
 
 import re

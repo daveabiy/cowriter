@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Cowriter launcher. Starts (or restarts) the server in the background.
 #
 # Usage: COWRITER_PROJECT=/path/to/latex/project ./run.sh [--fg] [--stop] [--restart]

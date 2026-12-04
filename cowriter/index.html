@@ -6,9 +6,9 @@
   <title>Thesis Refiner — Paragraph, Figure & Citation Studio</title>
   <link rel="stylesheet" href="/calm.css" />
   <!-- KaTeX for instant 0ms equation rendering -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" integrity="sha384-+VBxd3r6XgURycqtZ117nYw44OOcIax56Z4dCRWbxyPt0Koah1uHoK0o4+/RRE05" crossorigin="anonymous"></script>
   <style>
     :root {
       --bg: #f6f8f5;
@@ -2406,7 +2406,7 @@
     currentChapter = chapters[idx];
     const fSel = document.getElementById("fileSelect");
     const files = (currentChapter && currentChapter.files) || [];
-    fSel.innerHTML = files.map(f => `<option value="${f}">${f.replace(currentChapter.id + "/", "")}</option>`).join("");
+    fSel.innerHTML = files.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f.replace(currentChapter.id + "/", ""))}</option>`).join("");
     const firstSec = files.find(f => f.includes("/sections/")) || files[0] || "";
     fSel.value = firstSec;
     await onFileChange();
@@ -4470,16 +4470,25 @@
     box.innerHTML = `<div style="font-size:12px;color:var(--muted);">Searching OpenAlex...</div>`;
     const res = await fetch(`/api/SearchOnline?q=${encodeURIComponent(q)}`);
     const data = await res.json();
-    box.innerHTML = (data.results || []).map(r => `
-      <div class="cite-card" style="margin-top:8px;">
-        <div style="font-weight:600;color:var(--accent);">${r.title || ""} (${r.year || ""})</div>
-        <div style="font-size:11.5px;color:var(--muted);">${r.authors || ""} · ${r.venue || ""}</div>
-        ${r.abstract ? `<div class="abstract-box">${r.abstract}</div>` : ""}
-        <div>
-          <button class="primary" onclick='addBibtexToReferences(${JSON.stringify(r.bibtex || "")}, ${JSON.stringify(r.key || "")})'>+ Add to references.bib & Copy \\citep{${r.key}}</button>
-        </div>
-      </div>
-    `).join("");
+    const results = data.results || [];
+    box.textContent = "";
+    results.forEach(r => {
+      const card = document.createElement("div");
+      card.className = "cite-card";
+      card.style.marginTop = "8px";
+      card.innerHTML = `
+        <div style="font-weight:600;color:var(--accent);">${escapeHtml(r.title || "")} (${escapeHtml(r.year || "")})</div>
+        <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(r.authors || "")} · ${escapeHtml(r.venue || "")}</div>
+        ${r.abstract ? `<div class="abstract-box">${escapeHtml(r.abstract)}</div>` : ""}
+        <div class="online-cite-actions"></div>
+      `;
+      const btn = document.createElement("button");
+      btn.className = "primary";
+      btn.textContent = `+ Add to references.bib & Copy \\citep{${r.key || ""}}`;
+      btn.addEventListener("click", () => addBibtexToReferences(r.bibtex || "", r.key || ""));
+      card.querySelector(".online-cite-actions").appendChild(btn);
+      box.appendChild(card);
+    });
   }
 
   async function suggestPapersForBlock() {
@@ -4520,12 +4529,12 @@
           </div>
           ${s.abstract ? `<div class="abstract-box">${escapeHtml(s.abstract)}</div>` : `<div style="font-size:11.5px;color:var(--muted);">No abstract in list.</div>`}
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;">
-            ${s.id && (s.id.startsWith("http://") || s.id.startsWith("https://")) ? `<a href="${escapeHtml(s.id)}" target="_blank" rel="noopener" style="font-size:12px;">Open paper page</a>` : ""}
-            ${s.cited ? `<button onclick="navigator.clipboard.writeText('\\\\cite{${s.bib_key}}'); showToast('Copied \\\\cite{${s.bib_key}}')">Copy \\cite{${s.bib_key}}</button>` : ""}
-            <button onclick='markSuggestedPaper(${JSON.stringify(s.id)}, "relevant")'>Relevant</button>
-            <button onclick='markSuggestedPaper(${JSON.stringify(s.id)}, "read")'>Read</button>
-            <button onclick='markSuggestedPaper(${JSON.stringify(s.id)}, "dismissed")'>Dismiss</button>
-            ${s.cited ? "" : `<button onclick='addSuggestedPaper(${JSON.stringify(s.openalex_id || s.id)})'>+ Add to references.bib</button>`}
+            ${s.id && (s.id.startsWith("http://") || s.id.startsWith("https://")) ? `<a href="${escapeHtml(s.id)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;">Open paper page</a>` : ""}
+            ${s.cited ? `<button data-copy-cite="${escapeHtml(s.bib_key)}" onclick="const k=this.dataset.copyCite; navigator.clipboard.writeText('\\\\cite{'+k+'}'); showToast('Copied \\\\cite{'+k+'}')">Copy \\cite{${escapeHtml(s.bib_key)}}</button>` : ""}
+            <button data-paper-id="${escapeHtml(s.id)}" onclick="markSuggestedPaper(this.dataset.paperId, 'relevant')">Relevant</button>
+            <button data-paper-id="${escapeHtml(s.id)}" onclick="markSuggestedPaper(this.dataset.paperId, 'read')">Read</button>
+            <button data-paper-id="${escapeHtml(s.id)}" onclick="markSuggestedPaper(this.dataset.paperId, 'dismissed')">Dismiss</button>
+            ${s.cited ? "" : `<button data-paper-add="${escapeHtml(s.openalex_id || s.id)}" onclick="addSuggestedPaper(this.dataset.paperAdd)">+ Add to references.bib</button>`}
           </div>
         </div>
       `).join("");
@@ -4754,43 +4763,44 @@
       const cardsHtml = keys.map(k => {
         const c = fileCitations[k] || { key: k, missing: true };
         const od = c.online_data;
+        const ek = escapeHtml(k);
         return `
-          <div id="cite_card_${k}" class="cite-card ${c.missing ? 'missing' : (c.verified ? 'verified' : '')}">
+          <div id="cite_card_${ek}" class="cite-card ${c.missing ? 'missing' : (c.verified ? 'verified' : '')}">
             <div style="display:flex;justify-content:space-between;align-items:center;">
-              <code style="font-weight:700;color:var(--accent);font-size:13.5px;">\\cite{${k}}</code>
+              <code style="font-weight:700;color:var(--accent);font-size:13.5px;">\\cite{${ek}}</code>
               <span class="badge ${c.missing ? 'needs_work' : (c.verified ? 'verified' : 'unreviewed')}">
                 ${c.missing ? 'MISSING IN BIB' : (c.verified ? 'Verified ✓' : 'Unverified')}
               </span>
             </div>
             ${c.missing ? `<div style="color:var(--red);font-size:12px;">Not found in references.bib! Search below to add it.</div>` : `
-              <div style="font-weight:600;">${c.title || ""}</div>
-              <div style="font-size:12px;color:var(--muted);">${c.author || ""} (${c.year || ""}) · ${c.journal || c.publisher || ""}</div>
-              ${c.doi ? `<div style="font-size:11.5px;"><a href="https://doi.org/${c.doi}" target="_blank" style="color:var(--accent);">DOI: ${c.doi}</a></div>` : ""}
-              ${c.abstract ? `<div class="abstract-box"><strong>BibTeX Abstract:</strong> ${c.abstract}</div>` : ""}
+              <div style="font-weight:600;">${escapeHtml(c.title || "")}</div>
+              <div style="font-size:12px;color:var(--muted);">${escapeHtml(c.author || "")} (${escapeHtml(c.year || "")}) · ${escapeHtml(c.journal || c.publisher || "")}</div>
+              ${c.doi ? `<div style="font-size:11.5px;"><a href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">DOI: ${escapeHtml(c.doi)}</a></div>` : ""}
+              ${c.abstract ? `<div class="abstract-box"><strong>BibTeX Abstract:</strong> ${escapeHtml(c.abstract)}</div>` : ""}
             `}
 
             <div>
-              <button class="primary" style="font-size:12px;padding:5px 10px;" onclick="verifyCitation('${k}')">Verify & Fetch Real Abstract</button>
+              <button class="primary" style="font-size:12px;padding:5px 10px;" data-cite-key="${ek}" onclick="verifyCitation(this.dataset.citeKey)">Verify &amp; Fetch Real Abstract</button>
             </div>
 
             ${od ? `
               <div class="abstract-box" style="border-color:${od.found ? 'var(--green)' : 'var(--red)'}">
-                <div><strong>${od.found ? `✓ Verified via ${od.source} (Match: ${Math.round((od.title_match_score||0)*100)}%)` : '✗ Could not verify online'}</strong></div>
-                ${od.title ? `<div><strong>Title:</strong> ${od.title} (${od.year})</div>` : ""}
-                ${od.authors ? `<div style="font-size:11px;color:var(--muted);">${od.authors}</div>` : ""}
-                ${od.abstract ? `<div style="margin-top:6px;"><strong>Fetched Abstract:</strong> ${od.abstract}</div>` : `<div style="margin-top:4px;color:var(--muted);">No abstract indexed by publisher.</div>`}
+                <div><strong>${od.found ? `✓ Verified via ${escapeHtml(od.source || "")} (Match: ${Math.round((od.title_match_score||0)*100)}%)` : '✗ Could not verify online'}</strong></div>
+                ${od.title ? `<div><strong>Title:</strong> ${escapeHtml(od.title)} (${escapeHtml(od.year || "")})</div>` : ""}
+                ${od.authors ? `<div style="font-size:11px;color:var(--muted);">${escapeHtml(od.authors)}</div>` : ""}
+                ${od.abstract ? `<div style="margin-top:6px;"><strong>Fetched Abstract:</strong> ${escapeHtml(od.abstract)}</div>` : `<div style="margin-top:4px;color:var(--muted);">No abstract indexed by publisher.</div>`}
               </div>
             ` : ""}
 
             <div>
               <label style="font-size:11.5px;color:var(--muted);font-weight:600;">Your Verified Summary:</label>
-              <textarea id="cite_sum_${k}" style="width:100%;min-height:56px;margin-top:4px;font-size:12px;" placeholder="Write a 1-2 sentence takeaway in your own words...">${(c.user_summary || "").replace(/</g, "&lt;")}</textarea>
+              <textarea id="cite_sum_${ek}" style="width:100%;min-height:56px;margin-top:4px;font-size:12px;" placeholder="Write a 1-2 sentence takeaway in your own words...">${escapeHtml(c.user_summary || "")}</textarea>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
                 <label style="font-size:12px;display:flex;align-items:center;gap:5px;">
-                  <input type="checkbox" id="cite_ver_${k}" ${c.verified ? "checked" : ""} />
+                  <input type="checkbox" id="cite_ver_${ek}" ${c.verified ? "checked" : ""} />
                   Citation is accurate
                 </label>
-                <button onclick="saveCitationSummary('${k}')" style="font-size:11.5px;padding:4px 8px;">Save Note</button>
+                <button data-cite-key="${ek}" onclick="saveCitationSummary(this.dataset.citeKey)" style="font-size:11.5px;padding:4px 8px;">Save Note</button>
               </div>
             </div>
           </div>
@@ -4918,7 +4928,7 @@
     const data = await res.json();
     const box = document.getElementById("commitDiffBox");
     if (box) {
-      box.innerHTML = `<pre style="background:var(--subtle);padding:10px;border-radius:6px;border:1px solid var(--border);font-size:11px;max-height:260px;overflow-y:auto;white-space:pre-wrap;">${(data.diff || "").replace(/</g, "&lt;")}</pre>`;
+      box.innerHTML = `<pre style="background:var(--subtle);padding:10px;border-radius:6px;border:1px solid var(--border);font-size:11px;max-height:260px;overflow-y:auto;white-space:pre-wrap;">${escapeHtml(data.diff || "")}</pre>`;
     }
   }
 
@@ -4954,11 +4964,12 @@
   }
 
   function escapeHtml(s) {
-    return (s || "")
+    return String(s ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   async function refreshLlmStatus() {
@@ -5430,7 +5441,7 @@
       currentChapter = chapters[chIdx];
       const fSel = document.getElementById("fileSelect");
       const files = (currentChapter && currentChapter.files) || [];
-      fSel.innerHTML = files.map(f => `<option value="${f}">${f.replace(currentChapter.id + "/", "")}</option>`).join("");
+      fSel.innerHTML = files.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f.replace(currentChapter.id + "/", ""))}</option>`).join("");
       fSel.value = relFile;
       currentFile = relFile;
       await reloadCurrentFile(blockIndex);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /* Progressive enhancement for the classic Refiner UI. No automatic AI requests. */
 window.RefinerUX = (() => {
   "use strict";

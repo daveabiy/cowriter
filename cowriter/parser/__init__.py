@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Cowriter Lossless LaTeX Parser and Semantic Analyzer."""
 
 from .ast import (

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Clone (or update) an Overleaf project via Overleaf Git and start Cowriter on it.
 #
 # Usage: scripts/open_overleaf.sh <overleaf-project-url-or-id> [target-dir] [run.sh-args...]
@@ -56,14 +57,27 @@ if [[ -z "${OVERLEAF_GIT_TOKEN:-}" ]]; then
     fi
 fi
 
-GIT_URL="https://git:${OVERLEAF_GIT_TOKEN}@git.overleaf.com/$ID"
+GIT_URL="https://git@git.overleaf.com/$ID"
+ASKPASS_SCRIPT="$(mktemp)"
+chmod 700 "$ASKPASS_SCRIPT"
+trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
+cat > "$ASKPASS_SCRIPT" <<'EOF'
+#!/usr/bin/env sh
+printf '%s\n' "$OVERLEAF_GIT_TOKEN"
+EOF
+
+export OVERLEAF_GIT_TOKEN
+export GIT_ASKPASS="$ASKPASS_SCRIPT"
+export GIT_TERMINAL_PROMPT=0
 
 if [[ -d "$DIR/.git" ]]; then
-    git -C "$DIR" pull --ff-only
+    git -c core.hooksPath=/dev/null -c protocol.file.allow=never -C "$DIR" pull --ff-only
 else
     mkdir -p "$(dirname "$DIR")"
-    git clone "$GIT_URL" "$DIR"
+    git -c core.hooksPath=/dev/null -c protocol.file.allow=never clone -- "$GIT_URL" "$DIR"
 fi
+unset OVERLEAF_GIT_TOKEN GIT_ASKPASS
+rm -f "$ASKPASS_SCRIPT"
 
 echo "Project ready in $DIR"
 COWRITER_PROJECT="$DIR" exec "$ROOT/run.sh" "${@:3}"

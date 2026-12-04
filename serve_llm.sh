@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Optional: start a local vLLM server (OpenAI-compatible) for Cowriter.
 # Requires a Python environment with vLLM installed (VLLM_PYTHON, default: python3 on PATH).
 #
@@ -33,8 +34,8 @@ MAX_MODEL_LEN="${MAX_MODEL_LEN:-${VLLM_MAX_MODEL_LEN:-32768}}"
 MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS:-16}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-${VLLM_GPU_MEM_UTIL:-0.85}}"
 PYTHON_BIN="${VLLM_PYTHON:-$(command -v python3 || true)}"
-# Shared models folder used when nothing else is given (only if it exists).
-DEFAULT_MODELS_DIR="${COWRITER_DEFAULT_MODELS_DIR:-/data/hereon/wp/group/phase/refiner/hub/hub}"
+# Optional default models folder configured via environment (never hardcoded to an institutional path).
+DEFAULT_MODELS_DIR="${COWRITER_DEFAULT_MODELS_DIR:-}"
 MODELS_DIR="${MODELS_DIR:-${VLLM_MODELS_DIR:-}}"
 MODE="bg"
 
