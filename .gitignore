@@ -14,7 +14,6 @@ SECURITY_STATUS.md
 questions.json
 *.log
 *.pid
-ai_coding.txt
 # Models and media
 voices/
 *.onnx
