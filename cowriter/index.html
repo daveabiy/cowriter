@@ -3991,6 +3991,143 @@
     setInspector("partner");
   }
 
+  let activeRepairJob = null;
+  let repairPollTimer = null;
+
+  async function startIterativeRepair(deep = false) {
+    if (repairPollTimer) { clearInterval(repairPollTimer); repairPollTimer = null; }
+    const b = getActiveBlock();
+    const targetFile = (lastPdfResult && lastPdfResult.file) || (b && b.file) || currentFile;
+    const mode = (lastPdfResult && lastPdfResult.mode) || "section";
+    activeRepairJob = { status: "running", stage: "inspecting_environment", stage_label: "Inspecting environment...", deep };
+    renderInspector();
+    try {
+      const res = await fetch("/api/repair_start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          file: targetFile,
+          snippet: mode === "snippet" ? getActiveDraftText() : "",
+          deep,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.job_id) {
+        activeRepairJob = { status: "failed", error: data.error || "Failed to start repair." };
+        renderInspector();
+        return;
+      }
+      activeRepairJob = { ...activeRepairJob, job_id: data.job_id };
+      repairPollTimer = setInterval(async () => {
+        if (!activeRepairJob || !activeRepairJob.job_id) return;
+        try {
+          const sr = await fetch(`/api/repair_status?job_id=${encodeURIComponent(activeRepairJob.job_id)}`);
+          const st = await sr.json();
+          activeRepairJob = { ...st, deep };
+          renderInspector();
+          if (st.status !== "running") {
+            clearInterval(repairPollTimer);
+            repairPollTimer = null;
+          }
+        } catch (e) {
+          clearInterval(repairPollTimer);
+          repairPollTimer = null;
+        }
+      }, 650);
+    } catch (e) {
+      activeRepairJob = { status: "failed", error: String(e) };
+      renderInspector();
+    }
+  }
+
+  async function cancelIterativeRepair() {
+    if (!activeRepairJob || !activeRepairJob.job_id) return;
+    await fetch("/api/repair_cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_id: activeRepairJob.job_id }),
+    });
+    showToast("Repair cancellation requested.");
+  }
+
+  async function applyApprovedRepair() {
+    if (!activeRepairJob || !activeRepairJob.job_id) return;
+    const res = await fetch("/api/repair_apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_id: activeRepairJob.job_id }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      showToast(data.error || "Could not apply patch (source may have changed).", true);
+      return;
+    }
+    activeRepairJob.applied_backups = data.backups || [];
+    showToast(`Applied validated patch to ${(data.applied || []).length} file(s). Recompiling...`);
+    await reloadCurrentFile(getActiveBlock()?.index || 0);
+    await compileLatex((lastPdfResult && lastPdfResult.mode) || "section");
+  }
+
+  async function rollbackAppliedRepair() {
+    const backups = (activeRepairJob && activeRepairJob.applied_backups) || [];
+    if (!backups.length) return;
+    for (const item of backups) {
+      await fetch("/api/restore_backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backup_name: item.backup }),
+      });
+    }
+    showToast(`Rolled back ${backups.length} file(s) from backup.`);
+    await reloadCurrentFile(getActiveBlock()?.index || 0);
+  }
+
+  function renderIterativeRepairPanelHtml() {
+    const r = activeRepairJob;
+    if (!r) return "";
+    if (r.status === "running") {
+      return `
+        <div style="background:var(--card);border:1.5px solid var(--accent);border-radius:9px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:700;color:var(--accent);">⏳ ${escapeHtml(r.stage_label || "Running isolated repair...")}</span>
+          <button style="font-size:11px;padding:2px 8px;" onclick="cancelIterativeRepair()">Cancel</button>
+        </div>
+      `;
+    }
+    const diffs = r.diffs || {};
+    const files = Object.keys(diffs);
+    const tu = r.token_usage || {};
+    const backups = r.applied_backups || [];
+    return `
+      <div style="background:var(--card);border:1.5px solid ${r.repaired ? 'var(--green)' : 'var(--border)'};border-radius:9px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:800;color:${r.repaired ? 'var(--green-dark)' : 'var(--red)'};">
+            ${r.repaired ? '✓ Validated Isolated Repair Ready' : `Repair status: ${escapeHtml(r.status || 'failed')}`}
+          </span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${r.repaired && files.length && !backups.length ? `<button class="success" style="font-size:11px;padding:3px 9px;" onclick="applyApprovedRepair()">✓ Apply Approved Patch</button>` : ""}
+            ${backups.length ? `<button style="font-size:11px;padding:3px 9px;" onclick="rollbackAppliedRepair()">↺ Rollback Patch</button>` : ""}
+          </div>
+        </div>
+        ${r.error ? `<div style="font-size:11.5px;color:var(--red);">${escapeHtml(r.error)}</div>` : ""}
+        <div style="font-size:11px;color:var(--muted);">
+          Engine: <b>${escapeHtml(r.engine || 'pdflatex')}</b> ·
+          Original errors: <b>${(r.original_errors || []).length}</b> ·
+          Resolved: <b>${(r.resolved_errors || []).length}</b> ·
+          Remaining: <b>${(r.remaining_errors || []).length}</b> ·
+          Warnings: <b>${(r.warnings || []).length}</b> ·
+          Compiles: <b>${r.compile_attempts || 0}</b> ·
+          LLM calls: <b>${tu.llm_calls || 0}</b>
+          ${(tu.input_tokens || tu.output_tokens) ? ` (${tu.input_tokens || 0} in / ${tu.output_tokens || 0} out tok)` : ""}
+        </div>
+        ${files.length ? `
+          <div style="font-size:11px;font-weight:700;">Affected files: ${files.map(escapeHtml).join(", ")}</div>
+          ${files.map(f => `<details open style="font-size:11px;"><summary style="cursor:pointer;font-weight:600;">Diff: ${escapeHtml(f)}</summary><pre style="background:var(--subtle);padding:6px;border-radius:6px;overflow-x:auto;max-height:180px;margin:4px 0;">${escapeHtml(diffs[f])}</pre></details>`).join("")}
+        ` : ""}
+      </div>
+    `;
+  }
+
   function renderPdfErrorPartnerBoxHtml() {
     if (!lastPdfResult || lastPdfResult.loading) {
       return `
@@ -4038,9 +4175,12 @@
           </span>
           <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
             ${isDifferentBlock ? `<button style="font-size:11px;padding:2px 8px;" onclick="jumpToThesisBlock('${escapeHtml(targetBlock.file)}', ${targetBlock.index}, true)">↗ Jump to Block #${targetBlock.index + 1} (L${targetBlock.start_line}–${targetBlock.end_line})</button>` : ""}
-            <button style="font-size:11px;padding:2px 8px;" ${diag?.loading ? 'disabled' : ''} onclick="requestPdfErrorDiagnosis('', null, '', true)">${diag ? '↻ Re-Analyze' : 'Ask AI for help'}</button>
+            <button class="primary" style="font-size:11px;padding:2px 8px;" ${activeRepairJob?.status === 'running' ? 'disabled' : ''} onclick="startIterativeRepair(false)">✨ Smart Repair</button>
+            <button style="font-size:11px;padding:2px 8px;" ${activeRepairJob?.status === 'running' ? 'disabled' : ''} onclick="startIterativeRepair(true)">🔬 Deep Project Repair</button>
+            <button style="font-size:11px;padding:2px 8px;" ${diag?.loading ? 'disabled' : ''} onclick="requestPdfErrorDiagnosis('', null, '', true)">${diag ? '↻ Re-Analyze' : 'Quick AI Hint'}</button>
           </div>
         </div>
+        ${renderIterativeRepairPanelHtml()}
         ${diag && diag.loading ? `
           <div style="font-size:12px;color:var(--accent);font-weight:600;">🧠 AI Partner is analyzing the pdflatex log and section source to suggest a surgical fix...</div>
         ` : `
