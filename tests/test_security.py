@@ -131,7 +131,33 @@ class SecurityTests(unittest.TestCase):
         status, _, _ = self._call_handler("GET", "/api/fig_preview/../../proj-evil/secret.tex")
         self.assertEqual(status, 403)
 
+    def test_only_build_pdf_allows_same_origin_framing(self):
+        (self.build_dir / "preview.pdf").write_bytes(b"%PDF-1.4\n")
+        status, headers, _ = self._call_handler("GET", "/api/build_pdf/preview.pdf")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "application/pdf")
+        self.assertEqual(headers["x-frame-options"], "SAMEORIGIN")
+
+        status, headers, _ = self._call_handler("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["x-frame-options"], "DENY")
+        self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
+
     # --- P0: LaTeX & Subprocess security ---
+
+    def test_pdflatex_empty_pdf_is_not_published(self):
+        def fake_run(cmd, **kwargs):
+            (self.build_dir / "snippet_preview.pdf").write_bytes(b"")
+            return app.subprocess.CompletedProcess(cmd, 0, "No pages of output.\n", "")
+
+        with patch.object(app.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.object(app.subprocess, "run", side_effect=fake_run):
+            result = app.run_pdflatex_isolated("snippet", "", snippet_tex="% A comment")
+
+        self.assertFalse(result["success"])
+        self.assertIsNone(result["pdf_url"])
+        self.assertIn("non-empty PDF", result["error_info"]["message"])
+        self.assertEqual(list(self.build_dir.glob("snippet_preview_*.pdf")), [])
 
     def test_pdflatex_no_shell_escape_no_bash_and_bwrap_sandbox(self):
         recorded = {}
