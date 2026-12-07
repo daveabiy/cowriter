@@ -250,6 +250,13 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(hdrs.get("x-frame-options"), "DENY")
         self.assertIn("default-src 'self'", hdrs.get("content-security-policy", ""))
 
+        # Built PDFs must allow same-origin iframe embedding (for the Run PDF viewer) while blocking cross-origin framing
+        (self.build_dir / "section_preview_test.pdf").write_bytes(b"%PDF-1.4\n")
+        s_pdf, pdf_hdrs, _ = self._call_handler("GET", "/api/build_pdf/section_preview_test.pdf")
+        self.assertEqual(s_pdf, 200)
+        self.assertEqual(pdf_hdrs.get("x-frame-options"), "SAMEORIGIN")
+        self.assertEqual(pdf_hdrs.get("content-security-policy"), "frame-ancestors 'self'")
+
     # --- P1: Outbound SSRF, Redirects, Prompt Boundary, Cross-Project Isolation ---
 
     def test_ssrf_and_cross_origin_redirect_credential_strip(self):

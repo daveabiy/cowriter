@@ -28,6 +28,8 @@ HOST="${VLLM_HOST:-127.0.0.1}"
 API_KEY="${VLLM_API_KEY:-}"
 SHARE=0
 MODEL="${MODEL:-${LLM_MODEL:-}}"
+TP_EXPLICIT=0; [[ -n "${TP:-${VLLM_TP:-}}" ]] && TP_EXPLICIT=1
+GPU_EXPLICIT=0; [[ -n "${GPU:-${VLLM_GPU:-}}" ]] && GPU_EXPLICIT=1
 TP="${TP:-${VLLM_TP:-1}}"
 GPU="${GPU:-${VLLM_GPU:-0}}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-${VLLM_MAX_MODEL_LEN:-32768}}"
@@ -46,6 +48,22 @@ while (( $# )); do
         --list) MODE="list" ;;
         --fg|--foreground) MODE="fg" ;;
         --share) SHARE=1; HOST="0.0.0.0" ;;
+        --port|-p)
+            [[ $# -ge 2 ]] || { echo "ERROR: --port needs a port number." >&2; exit 2; }
+            PORT="$2"; shift ;;
+        --port=*) PORT="${1#*=}" ;;
+        --tp)
+            [[ $# -ge 2 ]] || { echo "ERROR: --tp needs a number." >&2; exit 2; }
+            TP="$2"; TP_EXPLICIT=1; shift ;;
+        --tp=*) TP="${1#*=}"; TP_EXPLICIT=1 ;;
+        --gpu)
+            [[ $# -ge 2 ]] || { echo "ERROR: --gpu needs a comma-separated GPU list (e.g. 0,1,2,3)." >&2; exit 2; }
+            GPU="$2"; GPU_EXPLICIT=1; shift ;;
+        --gpu=*) GPU="${1#*=}"; GPU_EXPLICIT=1 ;;
+        --model|-m)
+            [[ $# -ge 2 ]] || { echo "ERROR: --model needs a model name or alias (e.g. Q3-235b)." >&2; exit 2; }
+            MODEL="$2"; shift ;;
+        --model=*) MODEL="${1#*=}" ;;
         --models-dir)
             [[ $# -ge 2 ]] || { echo "ERROR: --models-dir needs a path." >&2; exit 2; }
             MODELS_DIR="$2"; shift ;;
@@ -98,23 +116,174 @@ list_models() {
     fi
 }
 
+short_alias_for_model() {
+    local full="$1"
+    local base="${full##*/}"
+    local family="" size="" tok
+    local -a parts=()
+    IFS='-_' read -r -a parts <<< "$base"
+    for tok in "${parts[@]}"; do
+        if [[ -z "$family" ]]; then
+            if [[ "$tok" =~ ^[Qq]wen([0-9]+(\.[0-9]+)?)$ ]]; then
+                family="Q${BASH_REMATCH[1]}"
+            else
+                family="$tok"
+            fi
+        elif [[ -z "$size" && "$tok" =~ ^[0-9]+(\.[0-9]+)?[BbMm]$ ]]; then
+            size="${tok^^}"
+            break
+        fi
+    done
+    if [[ -n "$family" && -n "$size" ]]; then
+        echo "${family}-${size}"
+    else
+        echo "$base"
+    fi
+}
+
+list_models_pretty() {
+    local m alias
+    while IFS= read -r m; do
+        [[ -n "$m" ]] || continue
+        alias="$(short_alias_for_model "$m")"
+        printf '  %-14s ->  %s\n' "$alias" "$m"
+    done < <(list_models | sort)
+}
+
+resolve_model_alias() {
+    local query="$1"
+    local q_lower="${query,,}"
+    local m alias exact_match=""
+    local -a matches=()
+
+    # 1. Exact full-name or exact short-alias match (case-insensitive)
+    while IFS= read -r m; do
+        [[ -n "$m" ]] || continue
+        alias="$(short_alias_for_model "$m")"
+        if [[ "${m,,}" == "$q_lower" || "${alias,,}" == "$q_lower" ]]; then
+            exact_match="$m"
+            break
+        fi
+    done < <(list_models | sort)
+    if [[ -n "$exact_match" ]]; then
+        echo "$exact_match"
+        return 0
+    fi
+
+    # 2. Token match (expand leading q<num> -> qwen<num>, e.g. Q3-235b -> qwen3 + 235b)
+    local norm_q="$q_lower"
+    norm_q="${norm_q//\//-}"
+    norm_q="${norm_q//_/-}"
+    local -a raw_toks=() toks=()
+    IFS='-' read -r -a raw_toks <<< "$norm_q"
+    local t
+    for t in "${raw_toks[@]}"; do
+        [[ -n "$t" ]] || continue
+        if [[ "$t" =~ ^q([0-9]+(\.[0-9]+)?)$ ]]; then
+            toks+=("qwen${BASH_REMATCH[1]}")
+        else
+            toks+=("$t")
+        fi
+    done
+
+    if (( ${#toks[@]} > 0 )); then
+        while IFS= read -r m; do
+            [[ -n "$m" ]] || continue
+            local m_low="${m,,}" ok=1
+            for t in "${toks[@]}"; do
+                if [[ "$m_low" != *"$t"* ]]; then ok=0; break; fi
+            done
+            (( ok == 1 )) && matches+=("$m")
+        done < <(list_models | sort)
+    fi
+
+    if (( ${#matches[@]} == 1 )); then
+        echo "${matches[0]}"
+        return 0
+    elif (( ${#matches[@]} > 1 )); then
+        echo "AMBIGUOUS"
+        printf '%s\n' "${matches[@]}"
+        return 2
+    fi
+    return 1
+}
+
 if [[ "$MODE" == "list" ]]; then
     if [[ -z "$MODELS_ROOT" ]]; then
         echo "No models directory configured. Use --models-dir DIR or set MODELS_DIR." >&2; exit 1
     fi
     echo "Models in $MODELS_ROOT ($MODELS_LAYOUT layout):"
-    list_models | sort | sed 's/^/  /'
+    list_models_pretty
     exit 0
 fi
 
 if [[ "$MODE" == "stop" ]]; then
+    collect_descendants() {
+        local parent="$1" child
+        for child in $(ps -o pid= --ppid "$parent" 2>/dev/null || true); do
+            echo "$child"
+            collect_descendants "$child"
+        done
+    }
+
+    declare -A TARGET_PIDS=()
     if [[ -f "$PID_FILE" ]]; then
-        PID="$(cat "$PID_FILE" 2>/dev/null || true)"
+        PID="$(tr -d '\r\n ' < "$PID_FILE" 2>/dev/null || true)"
         if [[ "$PID" =~ ^[0-9]+$ ]] && kill -0 "$PID" 2>/dev/null; then
-            kill "$PID" && echo "Sent stop signal to vLLM (PID $PID)."
+            TARGET_PIDS["$PID"]=1
         fi
-        rm -f "$PID_FILE"
     fi
+
+    # Fallback: find any user-owned vLLM api_server / EngineCore / Worker_TP processes
+    # (handles missing/overwritten pid files or orphaned multiprocessing workers).
+    while read -r pid cmd; do
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        [[ "$pid" == "$$" ]] && continue
+        if [[ "$cmd" == *"vllm.entrypoints.openai.api_server"* || "$cmd" == *"VLLM::EngineCore"* || "$cmd" == *"VLLM::Worker_"* ]]; then
+            TARGET_PIDS["$pid"]=1
+        fi
+    done < <(ps -u "$(id -u)" -o pid=,args= 2>/dev/null || true)
+
+    # Expand to include all child processes of every matched PID
+    for pid in "${!TARGET_PIDS[@]}"; do
+        for child in $(collect_descendants "$pid"); do
+            [[ "$child" =~ ^[0-9]+$ ]] && TARGET_PIDS["$child"]=1
+        done
+    done
+
+    if (( ${#TARGET_PIDS[@]} == 0 )); then
+        rm -f "$PID_FILE"
+        echo "No running vLLM processes found."
+        exit 0
+    fi
+
+    PIDS=("${!TARGET_PIDS[@]}")
+    echo "Stopping vLLM process(es): ${PIDS[*]}"
+    kill -TERM "${PIDS[@]}" 2>/dev/null || true
+
+    # Wait up to 10s for graceful shutdown
+    for _ in $(seq 1 20); do
+        alive=()
+        for pid in "${PIDS[@]}"; do
+            if kill -0 "$pid" 2>/dev/null; then alive+=("$pid"); fi
+        done
+        (( ${#alive[@]} == 0 )) && break
+        sleep 0.5
+    done
+
+    # Escalate to SIGKILL for any stubborn workers still holding GPUs
+    still_alive=()
+    for pid in "${PIDS[@]}"; do
+        if kill -0 "$pid" 2>/dev/null; then still_alive+=("$pid"); fi
+    done
+    if (( ${#still_alive[@]} > 0 )); then
+        echo "Force-killing remaining vLLM process(es): ${still_alive[*]}"
+        kill -KILL "${still_alive[@]}" 2>/dev/null || true
+        sleep 1
+    fi
+
+    rm -f "$PID_FILE"
+    echo "vLLM stopped."
     exit 0
 fi
 
@@ -140,6 +309,13 @@ if probe_vllm; then
     echo "A vLLM server is already responding at http://localhost:${PORT}/v1 (stop: $0 --stop)"
     exit 0
 fi
+if [[ -f "$PID_FILE" ]]; then
+    EXISTING_PID="$(tr -d '\r\n ' < "$PID_FILE" 2>/dev/null || true)"
+    if [[ "$EXISTING_PID" =~ ^[0-9]+$ ]] && kill -0 "$EXISTING_PID" 2>/dev/null; then
+        echo "vLLM is already starting/running (PID $EXISTING_PID). Wait for model load or run: $0 --stop"
+        exit 0
+    fi
+fi
 
 # Non-loopback binding requires an API key. --share generates/reuses a 0600 key outside the repo.
 if [[ "$HOST" != "127.0.0.1" && "$HOST" != "localhost" && "$HOST" != "::1" ]]; then
@@ -159,13 +335,24 @@ if [[ "$HOST" != "127.0.0.1" && "$HOST" != "localhost" && "$HOST" != "::1" ]]; t
     fi
 fi
 
-# Resolve the model against the models folder; stay offline unless VLLM_OFFLINE=0.
+# Resolve the model (including short aliases like Q3-235b) against the models folder; stay offline unless VLLM_OFFLINE=0.
 SERVE_MODEL_PATH="$MODEL"
 if [[ -n "$MODELS_ROOT" ]]; then
+    if RESOLVED_OUT="$(resolve_model_alias "$MODEL")"; then
+        if [[ "$RESOLVED_OUT" != "$MODEL" ]]; then
+            echo "Resolved model alias '$MODEL' -> '$RESOLVED_OUT'"
+            MODEL="$RESOLVED_OUT"
+            SERVE_MODEL_PATH="$MODEL"
+        fi
+    elif [[ "$RESOLVED_OUT" == AMBIGUOUS* ]]; then
+        echo "ERROR: model alias '$MODEL' is ambiguous. Matching models:" >&2
+        tail -n +2 <<< "$RESOLVED_OUT" | sed 's/^/  /' >&2
+        exit 1
+    fi
     if [[ "$MODELS_LAYOUT" == "hf" ]]; then
         if [[ ! -d "$MODELS_ROOT/models--${MODEL//\//--}/snapshots" ]]; then
-            echo "ERROR: model '$MODEL' not found in $MODELS_ROOT. Available:" >&2
-            list_models | sort | sed 's/^/  /' >&2
+            echo "ERROR: model '$MODEL' not found in $MODELS_ROOT. Available (use --model <alias> or MODEL=<alias>):" >&2
+            list_models_pretty >&2
             exit 1
         fi
         export HF_HUB_CACHE="$MODELS_ROOT"
@@ -173,8 +360,8 @@ if [[ -n "$MODELS_ROOT" ]]; then
         if [[ -f "$MODELS_ROOT/$MODEL/config.json" ]]; then SERVE_MODEL_PATH="$MODELS_ROOT/$MODEL"
         elif [[ -f "$MODELS_ROOT/${MODEL##*/}/config.json" ]]; then SERVE_MODEL_PATH="$MODELS_ROOT/${MODEL##*/}"
         else
-            echo "ERROR: model '$MODEL' not found in $MODELS_ROOT. Available:" >&2
-            list_models | sort | sed 's/^/  /' >&2
+            echo "ERROR: model '$MODEL' not found in $MODELS_ROOT. Available (use --model <alias> or MODEL=<alias>):" >&2
+            list_models_pretty >&2
             exit 1
         fi
     fi
@@ -182,7 +369,34 @@ if [[ -n "$MODELS_ROOT" ]]; then
         export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
     fi
 fi
+# Auto-select multi-GPU tensor parallelism for large (>=100B) models if TP/GPU were not explicitly specified.
+if (( TP_EXPLICIT == 0 && GPU_EXPLICIT == 0 )) && [[ "$MODEL" =~ (^|[-_/])([0-9]+)[Bb]($|[-_/]) ]]; then
+    MODEL_BILLIONS="${BASH_REMATCH[2]}"
+    if (( MODEL_BILLIONS >= 100 )) && command -v nvidia-smi >/dev/null 2>&1; then
+        AVAIL_GPUS="$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l | tr -d ' ')"
+        if (( AVAIL_GPUS >= 4 )); then
+            TP=4; GPU="0,1,2,3"
+            echo "Auto-selected TP=$TP (GPUs: $GPU) for ${MODEL_BILLIONS}B model."
+        elif (( AVAIL_GPUS >= 2 )); then
+            TP=2; GPU="0,1"
+            echo "Auto-selected TP=$TP (GPUs: $GPU) for ${MODEL_BILLIONS}B model."
+        fi
+    fi
+elif (( TP_EXPLICIT == 1 && GPU_EXPLICIT == 0 && TP > 1 )); then
+    GPU="$(seq -s, 0 $((TP - 1)))"
+fi
+
 export CUDA_VISIBLE_DEVICES="$GPU"
+
+# Keep vLLM/Triton/FlashInfer/DeepGEMM/TorchInductor JIT caches off $HOME (avoids HPC home disk quota errors).
+CACHE_BASE="${VLLM_CACHE_DIR:-/tmp/cowriter-vllm-cache-${USER:-$(id -u)}}"
+mkdir -p "$CACHE_BASE"/{vllm,xdg,triton,inductor,flashinfer,deep_gemm}
+export VLLM_CACHE_ROOT="${VLLM_CACHE_ROOT:-$CACHE_BASE/vllm}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$CACHE_BASE/xdg}"
+export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$CACHE_BASE/triton}"
+export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-$CACHE_BASE/inductor}"
+export FLASHINFER_WORKSPACE_BASE="${FLASHINFER_WORKSPACE_BASE:-$CACHE_BASE/flashinfer}"
+export DG_JIT_CACHE_DIR="${DG_JIT_CACHE_DIR:-$CACHE_BASE/deep_gemm}"
 
 GPU_COUNT="$(awk -F, '{print NF}' <<< "$GPU")"
 if (( GPU_COUNT != TP )); then
