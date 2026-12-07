@@ -145,6 +145,20 @@ class SecurityTests(unittest.TestCase):
 
     # --- P0: LaTeX & Subprocess security ---
 
+    def test_pdflatex_empty_pdf_is_not_published(self):
+        def fake_run(cmd, **kwargs):
+            (self.build_dir / "snippet_preview.pdf").write_bytes(b"")
+            return app.subprocess.CompletedProcess(cmd, 0, "No pages of output.\n", "")
+
+        with patch.object(app.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.object(app.subprocess, "run", side_effect=fake_run):
+            result = app.run_pdflatex_isolated("snippet", "", snippet_tex="% A comment")
+
+        self.assertFalse(result["success"])
+        self.assertIsNone(result["pdf_url"])
+        self.assertIn("non-empty PDF", result["error_info"]["message"])
+        self.assertEqual(list(self.build_dir.glob("snippet_preview_*.pdf")), [])
+
     def test_pdflatex_no_shell_escape_no_bash_and_bwrap_sandbox(self):
         recorded = {}
 
