@@ -1978,7 +1978,7 @@ def run_pdflatex_isolated(
             "--dev", "/dev",
             "--tmpfs", "/tmp",
         ]
-        for sys_dir in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software"):
+        for sys_dir in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software", "/var/lib/texmf"):
             if os.path.exists(sys_dir):
                 bwrap_cmd.extend(["--ro-bind", sys_dir, sys_dir])
         bwrap_cmd.extend([
@@ -2059,21 +2059,30 @@ def run_pdflatex_isolated(
 
     elapsed = round(time.time() - t0, 2)
     pdf_file = BUILD_DIR / f"{jobname}.pdf"
-    success = proc.returncode == 0 and pdf_file.exists()
+    has_pdf = pdf_file.is_file() and pdf_file.stat().st_size > 0
+    success = proc.returncode == 0 and has_pdf
     nav_info = _parse_chapter_aux_navigation(BUILD_DIR / f"{jobname}.aux") if (success and mode != "snippet") else {}
 
     full_out = "\n".join(out_chunks)
     log_tail = "\n".join(full_out.splitlines()[-45:])
 
     error_info = _extract_latex_error_details(full_out, rel_file, start_line) if not success else None
+    if proc.returncode == 0 and not has_pdf:
+        error_info["message"] = "LaTeX finished without producing a non-empty PDF."
+        error_info["quick_hint"] = (
+            "Check the compiler log for 'No pages of output'. "
+            "For a block that only defines commands or contains comments, compile its section."
+        )
 
     # Keep returned PDFs version-specific: a later queued compile must not change
     # the document behind an earlier result's URL. Working wrappers remain locked.
     pdf_url = None
-    if pdf_file.exists():
-        with tempfile.NamedTemporaryFile(dir=BUILD_DIR, prefix=jobname + "_", suffix=".pdf", delete=False) as handle:
+    if has_pdf:
+        with pdf_file.open("rb") as source, tempfile.NamedTemporaryFile(
+            dir=BUILD_DIR, prefix=jobname + "_", suffix=".pdf", delete=False
+        ) as handle:
             immutable_pdf = Path(handle.name)
-        shutil.copyfile(pdf_file, immutable_pdf)
+            shutil.copyfileobj(source, handle)
         pdf_url = f"/api/build_pdf/{immutable_pdf.name}"
 
     return {
@@ -4448,9 +4457,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass  # Keep console clean
 
-    def _send_security_headers(self, *, is_html: bool = False) -> None:
+    def _send_security_headers(self, *, is_html: bool = False, allow_same_origin_frame: bool = False) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if allow_same_origin_frame else "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if is_html:
@@ -4480,7 +4489,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_file(self, path: Path, content_type: Optional[str] = None) -> None:
+    def _send_file(self, path: Path, content_type: Optional[str] = None, *,
+                   allow_same_origin_frame: bool = False) -> None:
         if not path.exists() or not path.is_file():
             self.send_error(404, "File not found")
             return
@@ -4489,7 +4499,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self._send_security_headers(is_html=ctype.startswith("text/html"))
+        self._send_security_headers(is_html=ctype.startswith("text/html"),
+                                    allow_same_origin_frame=allow_same_origin_frame)
         self.end_headers()
         self.wfile.write(data)
 
@@ -4780,7 +4791,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             if pdf_path.parent != BUILD_DIR.resolve() or pdf_path.suffix.lower() != ".pdf":
                 self.send_error(403, "Invalid PDF path")
                 return
-            self._send_file(pdf_path, "application/pdf")
+            self._send_file(pdf_path, "application/pdf", allow_same_origin_frame=True)
             return
 
         if route.startswith("/api/fig_preview/"):
