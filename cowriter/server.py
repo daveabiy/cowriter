@@ -42,6 +42,7 @@ import journal_blocks
 import chatgpt_auth
 import llm_diag
 import latex_env
+import latex_repair
 import paper_suggest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -2074,6 +2075,14 @@ def run_pdflatex_isolated(
             "For a block that only defines commands or contains comments, compile its section."
         )
 
+    structured_diags = latex_repair.parse_compiler_diagnostics(
+        full_out,
+        rel_file=rel_file,
+        project_root=THESIS_ROOT,
+        build_dir=BUILD_DIR,
+        jobname=jobname,
+        injected_start_line=start_line,
+    )
     # Keep returned PDFs version-specific: a later queued compile must not change
     # the document behind an earlier result's URL. Working wrappers remain locked.
     pdf_url = None
@@ -2098,6 +2107,7 @@ def run_pdflatex_isolated(
         "highlight_mode": highlight_mode if mode != "snippet" else "none",
         "log": log_tail,
         "error_info": error_info,
+        "diagnostics": structured_diags,
     }
 
 
@@ -4465,6 +4475,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         if is_html:
             self.send_header("Content-Security-Policy", self._CSP_HEADER)
             self.send_header("Cache-Control", "no-store")
+        elif allow_same_origin_frame:
+            self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
 
     def _valid_host(self) -> bool:
         """Reject non-loopback Host headers (DNS rebinding) unless explicitly enabled."""
@@ -4540,6 +4552,21 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
 
         if route == "/api/latex_status":
             self._send_json(latex_env.get_latex_status())
+            return
+
+        if route == "/api/compile_env":
+            force_refresh = (qs.get("refresh") or ["0"])[0] == "1"
+            self._send_json({"ok": True, **latex_repair.inspect_compile_environment(THESIS_ROOT, force_refresh=force_refresh)})
+            return
+
+        if route == "/api/repair_status":
+            job_id = (qs.get("job_id") or [""])[0]
+            job = latex_repair.REPAIR_JOBS.get(job_id)
+            if not job:
+                self._send_json({"ok": False, "error": "Repair job not found."}, status=404)
+                return
+            public_job = {k: v for k, v in job.items() if k != "patched_contents"}
+            self._send_json({"ok": True, **public_job})
             return
 
         if route == "/api/structure":
@@ -5169,6 +5196,79 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     highlight_mode=str(body.get("highlight_mode") or "section"),
                 )
                 self._send_json(res)
+                return
+
+            if route == "/api/repair_start":
+                mode = str(body.get("mode") or "section")
+                rel_file = str(body.get("file") or "")
+                snippet_tex = str(body.get("snippet") or "")
+                deep = bool(body.get("deep", False))
+                use_latexmk = bool(body.get("use_latexmk", False))
+                sync_mode = bool(body.get("sync", False))
+                job_id, cancel_ev = latex_repair.REPAIR_JOBS.create_job()
+
+                def _llm_bridge(messages: List[Dict[str, str]]) -> Tuple[str, Dict[str, Any]]:
+                    raw = call_local_llm(messages, temperature=0.1, max_tokens=1600, task="latex_fix")
+                    return raw, llm_diag.last()
+
+                def _run_job() -> None:
+                    try:
+                        res = latex_repair.run_iterative_repair(
+                            THESIS_ROOT,
+                            mode=mode,
+                            rel_file=rel_file,
+                            snippet_tex=snippet_tex,
+                            deep=deep,
+                            use_latexmk=use_latexmk,
+                            llm_call_fn=_llm_bridge,
+                            json_extract_fn=_extract_json_from_llm,
+                            cancel_event=cancel_ev,
+                            progress_cb=lambda code, label: latex_repair.REPAIR_JOBS.update(
+                                job_id, stage=code, stage_label=label
+                            ),
+                        )
+                        latex_repair.REPAIR_JOBS.update(job_id, stage=res.get("status", "done"), stage_label="Finished", **res)
+                    except Exception as exc:
+                        latex_repair.REPAIR_JOBS.update(job_id, ok=False, status="failed", stage="failed", error=str(exc))
+
+                if sync_mode:
+                    _run_job()
+                    job = latex_repair.REPAIR_JOBS.get(job_id) or {}
+                    public_job = {k: v for k, v in job.items() if k != "patched_contents"}
+                    self._send_json({"ok": True, **public_job})
+                else:
+                    threading.Thread(target=_run_job, daemon=True).start()
+                    self._send_json({"ok": True, "job_id": job_id, "status": "running"})
+                return
+
+            if route == "/api/repair_cancel":
+                job_id = str(body.get("job_id") or "")
+                cancelled = latex_repair.REPAIR_JOBS.cancel(job_id)
+                self._send_json({"ok": cancelled, "job_id": job_id, "cancelled": cancelled})
+                return
+
+            if route == "/api/repair_apply":
+                job_id = str(body.get("job_id") or "")
+                job = latex_repair.REPAIR_JOBS.get(job_id)
+                if not job:
+                    self._send_json({"ok": False, "error": "Repair job not found."}, status=404)
+                    return
+                if not job.get("repaired") and not body.get("allow_partial"):
+                    self._send_json({"ok": False, "error": "Repair did not pass clean validation."}, status=400)
+                    return
+                try:
+                    with STATE_LOCK:
+                        applied = latex_repair.apply_approved_patch(
+                            THESIS_ROOT,
+                            patched_contents=job.get("patched_contents") or {},
+                            base_hashes=job.get("base_hashes") or {},
+                            backup_fn=create_backup,
+                            atomic_write_fn=_write_text_atomic,
+                        )
+                    latex_repair.REPAIR_JOBS.update(job_id, applied_backups=applied.get("backups", []))
+                    self._send_json(applied)
+                except RuntimeError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=409)
                 return
 
             if route == "/api/restore_backup":

@@ -41,6 +41,18 @@ Open **`http://127.0.0.1:8765`** in your browser. This environment also installs
 
 `./run.sh` without `--fg` starts the server in the background; stop it with `./run.sh --stop`. If port `8765` is busy, it tries the next five ports and prints the one it chose.
 
+#### Requirements for the `refiner` Environment
+
+| Use case | Software / packages | Hardware |
+| :--- | :--- | :--- |
+| **Core Studio + Voice** *(included in `environment.yml`)* | Python 3.12, `faster-whisper`, `piper-tts` | Any laptop/desktop CPU; ~2 GB RAM |
+| **Continue with ChatGPT** *(optional)* | `pip install cryptography` | CPU only |
+| **Live PDF & Isolated Smart Repair** *(optional)* | TeX Live (`pdflatex`, `bibtex`, optional `xelatex`/`lualatex`/`kpsewhich`) + Linux `bubblewrap` (`bwrap`) | CPU only |
+| **Running test suite** *(dev)* | `pip install pytest` | CPU only |
+| **Self-hosted vLLM (`serve_llm.sh`)** *(optional)* | `pip install vllm` (plus optional `flashinfer-python` for FP8/MoE kernels) | NVIDIA GPU with recent CUDA driver (e.g., 1–2× 40–80 GB GPUs for ~32B models; 4× 80–96 GB GPUs for ~235B FP8 models) |
+
+> **Tip:** To keep `refiner` lightweight on machines that do not host local models, leave `vllm` uninstalled in `refiner` and point `VLLM_PYTHON` in `.env` to a separate GPU environment that has `vllm`.
+
 ### Option B: Pure Python Standard Library (`venv`)
 
 Run with zero third-party packages:
@@ -135,11 +147,32 @@ cp .env.example .env        # edit LLM_BASE_URL, LLM_MODEL, LLM_API_KEY
 
 To serve a model yourself with vLLM on a GPU machine, use `serve_llm.sh` (requires a Python environment with `vllm`).
 
+**Installing vLLM into `refiner` (single-environment setup on a GPU node):**
+
+```bash
+ssh <gpu-node>
+mamba activate refiner
+python3 -m pip install vllm
+# Optional: accelerated FP8 / MoE attention kernels on Hopper/Blackwell GPUs
+python3 -m pip install flashinfer-python
+```
+
+**Keeping `refiner` lightweight (separate vLLM environment):**
+
+If `vllm` is already installed in another Python environment, leave `refiner` untouched and set `VLLM_PYTHON` in your git-ignored `.env` (or on the command line):
+
+```bash
+VLLM_PYTHON=/path/to/vllm-env/bin/python
+```
+
 **Reusing downloaded models across users:**
 
 ```bash
 ./serve_llm.sh --models-dir /path/to/models --list
 MODEL=Qwen/Qwen3-32B TP=2 GPU=0,1 ./serve_llm.sh --models-dir /path/to/models
+# Example for a large FP8 MoE model across 4 GPUs on a custom port:
+VLLM_PORT=8002 MODEL=Qwen/Qwen3-235B-A22B-Instruct-2507-FP8 TP=4 GPU=0,1,2,3 \
+  ./serve_llm.sh --share --models-dir /path/to/models
 ```
 
 You can also set `MODELS_DIR` or `VLLM_MODELS_DIR` in `.env`. Both Hugging Face cache layouts (`models--Org--Name/`, optionally inside `hub/`) and plain model folders containing `config.json` are detected automatically. Offline mode is on by default (`VLLM_OFFLINE=0` allows downloads). To share a models folder with a group: `chmod -R g+rX /path/to/models`.
