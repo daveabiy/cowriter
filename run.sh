@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Cowriter launcher. Starts (or restarts) the server in the background.
 #
-# Usage: COWRITER_PROJECT=/path/to/latex/project ./run.sh [--fg] [--stop] [--restart]
+# Usage: COWRITER_PROJECT=/path/to/latex/project ./run.sh [--fg] [--share] [--stop] [--restart]
 #                [--copilot|--vllm] [--port N] [--model M] [--base-url URL]
 # Environment: see .env.example. Python: COWRITER_PYTHON (default: python3 on PATH).
 #
@@ -127,14 +127,25 @@ SERVER_PID=$!
 echo "$SERVER_PID" > "$PID_FILE"
 disown "$SERVER_PID" 2>/dev/null || true
 
-sleep 0.8
-if kill -0 "$SERVER_PID" 2>/dev/null; then
-    cat "$LOG"
-    echo "  (Running in background, PID $SERVER_PID)"
-    echo "  Stop: ./run.sh --stop"
-else
-    echo "ERROR: Server failed to start. Log output:" >&2
-    cat "$LOG" >&2
-    rm -f "$PID_FILE"
-    exit 1
-fi
+# Python may take longer to import dependencies on a shared filesystem.
+deadline=$((SECONDS + 30))
+while kill -0 "$SERVER_PID" 2>/dev/null; do
+    if grep -q '^  -> Active LLM Backend ' "$LOG"; then
+        cat "$LOG"
+        echo "  (Running in background, PID $SERVER_PID)"
+        echo "  Log: $LOG"
+        echo "  Stop: ./run.sh --stop --port $PORT"
+        exit 0
+    fi
+    if (( SECONDS >= deadline )); then
+        echo "ERROR: Cowriter did not finish starting within 30 seconds." >&2
+        kill -TERM "$SERVER_PID" 2>/dev/null || true
+        break
+    fi
+    sleep 0.2
+done
+
+echo "ERROR: Cowriter startup failed. Log: $LOG" >&2
+cat "$LOG" >&2
+rm -f "$PID_FILE"
+exit 1

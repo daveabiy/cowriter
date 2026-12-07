@@ -4477,7 +4477,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             host_only = raw_host.split("]", 1)[0] + "]"
         else:
             host_only = raw_host.split(":", 1)[0]
-        return host_only in _LOOPBACK_HOSTS
+        return host_only in _LOOPBACK_HOSTS or host_only in getattr(
+            self.server, "shared_hostnames", ()
+        )
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -5514,6 +5516,8 @@ def main() -> None:
     parser.add_argument("--model", help="Set active LLM model ID (e.g. gpt-4o, claude-3.5-sonnet, Qwen/Qwen3-32B)")
     parser.add_argument("--base-url", help="Override OpenAI-compatible base URL for the selected provider")
     parser.add_argument("--port", type=int, help="HTTP port for Thesis Refiner web UI (default: 8765)")
+    parser.add_argument("--share", action="store_true",
+                        help="Listen on all IPv4 interfaces and accept the machine hostname.")
     args, _ = parser.parse_known_args()
 
     if args.provider or args.model or args.base_url:
@@ -5542,7 +5546,10 @@ def main() -> None:
                     s_cfg["base_url"] = args.base_url
 
     host = os.environ.get("COWRITER_HOST", "127.0.0.1").strip() or "127.0.0.1"
-    if host.lower() not in _LOOPBACK_HOSTS and os.environ.get("COWRITER_ALLOW_PUBLIC") != "1":
+    shared_hostname = socket.gethostname() if args.share else None
+    if shared_hostname:
+        host = "0.0.0.0"
+    if not args.share and host.lower() not in _LOOPBACK_HOSTS and os.environ.get("COWRITER_ALLOW_PUBLIC") != "1":
         raise SystemExit(
             f"Refusing to bind Cowriter to non-loopback host '{host}'. "
             "Use SSH port forwarding or set COWRITER_ALLOW_PUBLIC=1 explicitly."
@@ -5550,10 +5557,16 @@ def main() -> None:
     port = args.port or int(os.environ.get("COWRITER_PORT", "8765"))
     _free_port_if_old_refiner_running(port)
     server = ThreadedHTTPServer((host, port), RefinerHandler)
+    if shared_hostname:
+        server.shared_hostnames = {shared_hostname.lower()}
+    browser_host = "127.0.0.1" if host == "0.0.0.0" else host
     eff_cfg = get_effective_llm_config()
     print(f"\n=======================================================", flush=True)
     print(f"  Cowriter is LIVE!", flush=True)
-    print(f"  -> Open in browser                         : http://{host}:{port}", flush=True)
+    print(f"  -> Open in browser                         : http://{browser_host}:{port}", flush=True)
+    if shared_hostname:
+        print(f"  -> Open in browser (network)               : http://{shared_hostname}:{port}", flush=True)
+        print("  Shared access has no login. Use only on a trusted network.", flush=True)
     print(f"  -> LaTeX project                           : {THESIS_ROOT}", flush=True)
     print(f"  -> Data directory                          : {DATA_DIR}", flush=True)
     print(f"  -> Active LLM Backend                      : {eff_cfg['provider']} ({eff_cfg['model']} @ {eff_cfg['base_url']})", flush=True)
