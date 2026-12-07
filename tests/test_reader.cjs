@@ -77,5 +77,24 @@ vm.runInContext(`
   assert.equal(vm.runInContext('readerQueue[readerIndex].blockIndex', context), 1);
   context.stopSectionReader();
 
+  // Snippet repair must send the active draft rather than calling an undefined helper.
+  let repairBody;
+  const repairContext = {
+    getActiveBlock: () => ({file: 'paper.tex', content: 'original'}),
+    getEffectiveCurrentTex: () => 'edited draft',
+    renderInspector() {}, currentFile: 'paper.tex',
+    setInterval: () => 1, clearInterval() {},
+    fetch: async (_url, options) => {
+      repairBody = JSON.parse(options.body);
+      return {ok: true, json: async () => ({job_id: 'job'})};
+    },
+  };
+  vm.createContext(repairContext);
+  const repairCode = script.slice(script.indexOf('  let activeRepairJob = null;'), script.indexOf('  async function cancelIterativeRepair()'));
+  vm.runInContext('let lastPdfResult = {mode: "snippet", file: "paper.tex"};\n' + repairCode, repairContext);
+  await repairContext.startIterativeRepair();
+  assert.equal(repairBody.snippet, 'edited draft');
+  assert.equal(repairBody.mode, 'snippet');
+
   console.log('PASS syntax, prose cleaning, active-block positioning, navigation, stale-audio cancellation');
 })().catch(error => { console.error(error); process.exitCode = 1; });

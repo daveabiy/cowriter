@@ -180,6 +180,131 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(recorded["env"].get("openin_any"), "p")
         self.assertEqual(recorded["env"].get("openout_any"), "p")
 
+    def test_eps_conversion_is_sandboxed_temporary_and_refreshed(self):
+        source = self.root / "logo.eps"
+        source.write_text("first EPS")
+        (self.root / "paper.tex").write_text(
+            "\\documentclass{article}\n\\begin{document}\nText.\n\\end{document}\n"
+        )
+        conversions = []
+        missing = "! Package pdftex.def Error: File `logo-eps-converted-to.p\ndf' not found\n"
+
+        def fake_run(cmd, **kwargs):
+            self.assertEqual(cmd[0], "/usr/bin/bwrap")
+            self.assertIn("--unshare-net", cmd)
+            if "-sDEVICE=pdfwrite" in cmd:
+                self.assertIn("-dSAFER", cmd)
+                self.assertEqual(cmd[-1], str(source))
+                output = Path(next(arg.split("=", 1)[1] for arg in cmd if arg.startswith("-sOutputFile=")))
+                output.write_bytes(b"converted")
+                conversions.append((output, source.read_text()))
+                return app.subprocess.CompletedProcess(cmd, 0, "", "")
+            self.assertIn("-no-shell-escape", cmd)
+            if "eps_" not in kwargs["env"]["TEXINPUTS"]:
+                return app.subprocess.CompletedProcess(cmd, 1, missing, "")
+            (self.build_dir / "section_preview.pdf").write_bytes(b"%PDF-1.4")
+            return app.subprocess.CompletedProcess(cmd, 0, "Compiled", "")
+
+        with patch.object(app.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.dict(os.environ, {"COWRITER_TRUSTED_COMPILE": "0"}), \
+             patch.object(app.subprocess, "run", side_effect=fake_run):
+            self.assertTrue(app.run_pdflatex_isolated("section", "paper.tex")["success"])
+            source.write_text("changed EPS")
+            self.assertTrue(app.run_pdflatex_isolated("section", "paper.tex")["success"])
+
+        self.assertEqual([content for _, content in conversions], ["first EPS", "changed EPS"])
+        self.assertTrue(all(not output.exists() for output, _ in conversions))
+        self.assertFalse((self.root / "logo.pdf").exists())
+
+    def test_eps_conversion_rejects_paths_outside_project(self):
+        missing = "! Package pdftex.def Error: File `../secret-eps-converted-to.pdf' not found\n"
+        (self.sibling.parent / "secret.eps").write_text("outside")
+        with patch.object(app.subprocess, "run", return_value=app.subprocess.CompletedProcess([], 1, missing, "")) as run:
+            result = app.run_pdflatex_isolated("section", "ch/sec.tex")
+        self.assertFalse(result["success"])
+        self.assertIn("EPS conversion blocked", result["log"])
+        self.assertEqual(run.call_count, 1)
+
+    def test_eps_conversion_reports_missing_ghostscript(self):
+        (self.root / "logo.eps").write_text("EPS")
+        missing = "! Package pdftex.def Error: File `logo-eps-converted-to.pdf' not found\n"
+        with patch.object(app.shutil, "which", side_effect=lambda name: None if name == "gs" else f"/usr/bin/{name}"), \
+             patch.object(app.latex_repair.ctypes.util, "find_library", return_value=None), \
+             patch.object(app.subprocess, "run", return_value=app.subprocess.CompletedProcess([], 1, missing, "")) as run:
+            result = app.run_pdflatex_isolated("section", "ch/sec.tex")
+        self.assertFalse(result["success"])
+        self.assertIn("requires Ghostscript", result["log"])
+        self.assertEqual(run.call_count, 1)
+
+    def test_eps_figure_preview_uses_sandbox_and_refreshes(self):
+        source = self.root / "logo.eps"
+        source.write_text("first")
+        rendered = []
+
+        def convert(src, output, *, device, wrap_cmd, **kwargs):
+            cmd = wrap_cmd(["gs", "-dSAFER"])
+            self.assertEqual(cmd[0], "/usr/bin/bwrap")
+            self.assertIn("--unshare-net", cmd)
+            self.assertEqual(device, "pngalpha")
+            rendered.append(src.read_text())
+            output.write_bytes(b"\x89PNG\r\n\x1a\nimage")
+            return None
+
+        with patch.object(app.shutil, "which", return_value="/usr/bin/bwrap"), \
+             patch.dict(os.environ, {"COWRITER_TRUSTED_COMPILE": "0"}), \
+             patch.object(app.latex_repair, "_convert_eps", side_effect=convert):
+            url, data = app._get_figure_png_and_base64("logo.eps")
+            self.assertTrue(url.startswith("/api/fig_preview/"))
+            self.assertTrue(data.startswith("data:image/png;base64,"))
+            app._get_figure_png_and_base64("logo.eps")
+            source.write_text("second")
+            os.utime(source, (source.stat().st_atime, source.stat().st_mtime + 2))
+            app._get_figure_png_and_base64("logo.eps")
+        self.assertEqual(rendered, ["first", "second"])
+
+    def test_eps_figure_conversion_failure_is_reported(self):
+        (self.root / "logo.eps").write_text("EPS")
+        with patch.object(app.shutil, "which", return_value="/usr/bin/bwrap"), \
+             patch.dict(os.environ, {"COWRITER_TRUSTED_COMPILE": "0"}), \
+             patch.object(app.latex_repair, "_convert_eps", return_value="Ghostscript failed"):
+            with self.assertRaisesRegex(RuntimeError, "Ghostscript failed"):
+                app._get_figure_png_and_base64("logo.eps")
+        self.assertEqual(list(self.fig_preview_dir.iterdir()), [])
+
+    def test_package_install_requires_approval_and_restricted_environment(self):
+        with patch.object(app.subprocess, "run") as run:
+            status, _, _ = self._call_handler("POST", "/api/install_python_package", {"package": "example"})
+            self.assertEqual(status, 400)
+            run.assert_not_called()
+            with patch.object(app, "_python_install_environment", return_value={"available": False}):
+                status, _, _ = self._call_handler("POST", "/api/install_python_package", {"package": "example", "confirmed": True})
+                self.assertEqual(status, 400)
+                run.assert_not_called()
+
+            with patch.object(app, "_python_install_environment", return_value={"available": True}):
+                status, _, _ = self._call_handler("POST", "/api/install_python_package", {"package": "--target=/tmp", "confirmed": True})
+                self.assertEqual(status, 400)
+                run.assert_not_called()
+                run.return_value = app.subprocess.CompletedProcess([], 0, "installed", "")
+                status, _, payload = self._call_handler("POST", "/api/install_python_package", {"package": "example==1.2", "confirmed": True})
+                self.assertEqual(status, 200, payload)
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[0], app.sys.executable)
+                self.assertIn("--isolated", cmd)
+                self.assertEqual(cmd[-1], "example==1.2")
+                self.assertNotIn("PIP_INDEX_URL", run.call_args.kwargs["env"])
+
+    def test_package_install_environment_rejects_spoofed_conda(self):
+        prefix = self.root / "environment"
+        prefix.mkdir()
+        with patch.object(app.sys, "prefix", str(prefix)), \
+             patch.object(app.sys, "base_prefix", str(prefix)), \
+             patch.dict(os.environ, {"CONDA_PREFIX": str(prefix)}):
+            self.assertFalse(app._python_install_environment()["available"])
+            (prefix / "conda-meta").mkdir()
+            (prefix / "conda-meta" / "history").write_text("")
+            self.assertTrue(app._python_install_environment()["available"])
+
     def test_pdflatex_fails_closed_without_bwrap_unless_trusted(self):
         with patch.object(app.shutil, "which", side_effect=lambda x: None if x == "bwrap" else f"/usr/bin/{x}"), \
              patch.dict(os.environ, {}, clear=False):

@@ -36,6 +36,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
+from collections import Counter
 
 import action_layer
 import journal_blocks
@@ -1740,18 +1741,23 @@ def run_pdflatex_isolated(
             r"\\begin{\1}[H]",
             snippet_tex,
         )
-        preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
+        project_preamble = latex_repair._standalone_preamble(THESIS_ROOT, rel_file)
+        preamble_line = (
+            project_preamble if project_preamble is not None else
+            "\\documentclass[11pt,a4paper]{scrreprt}\n" +
+            ("\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n")
+        )
         bib_stem = get_primary_bib_path().stem
-        bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
+        bib_line = f"\\bibliography{{{bib_stem}}}\n" if project_preamble is None and get_primary_bib_path().exists() else ""
+        geometry_line = "\\usepackage[paperwidth=16cm,paperheight=22cm,margin=10mm]{geometry}\n" if project_preamble is None else ""
         wrapper = (
-            "\\documentclass[11pt,a4paper]{scrreprt}\n"
             f"{preamble_line}"
-            "\\usepackage{float}\n"
+            "\n\\usepackage{float}\n"
             "\\providecommand{\\autoref}[1]{\\ref{#1}}\n"
             "\\providecommand{\\cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\Cref}[1]{\\autoref{#1}}\n"
             "\\providecommand{\\nolinenumbers}{}\n"
-            "\\usepackage[paperwidth=16cm,paperheight=22cm,margin=10mm]{geometry}\n"
+            f"{geometry_line}"
             "\\nolinenumbers\n"
             "\\pagestyle{empty}\n"
             "\\begin{document}\n"
@@ -1771,13 +1777,21 @@ def run_pdflatex_isolated(
         if sec_path.exists():
             raw_lines = sec_raw.splitlines()
             total = len(raw_lines)
-            s_idx = max(0, min(total, (start_line or 1) - 1))
-            e_idx = max(s_idx, min(total, end_line or total))
+            body_start = 0
+            body_end = total
+            if is_standalone:
+                body_start = next(i + 1 for i, line in enumerate(raw_lines) if "\\begin{document}" in line)
+                body_end = next(
+                    (i for i in range(body_start, total) if "\\end{document}" in raw_lines[i]),
+                    total,
+                )
+            s_idx = max(body_start, min(body_end, (start_line or 1) - 1))
+            e_idx = max(s_idx, min(body_end, end_line or total))
             marker_tex = (
                 "\\hypertarget{refineractive}{}%\n"
                 "\\RefinerRecordLabel{refiner:active}%\n"
             )
-            if highlight_mode in ("block", "both") and start_line > 0:
+            if highlight_mode in ("block", "both") and body_start < start_line <= body_end:
                 before_block = (
                     marker_tex
                     + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\blacktriangleright} ACTIVE}}%\n"
@@ -1994,6 +2008,7 @@ def run_pdflatex_isolated(
     pdflatex_argv = [
         pdflatex_bin or "pdflatex",
         "-interaction=nonstopmode",
+        "-file-line-error",
         "-halt-on-error",
         shell_flag,
         "-output-directory",
@@ -2003,18 +2018,25 @@ def run_pdflatex_isolated(
 
     t0 = time.time()
     out_chunks: List[str] = []
-    proc = subprocess.run(
-        _wrap_tex_cmd(pdflatex_argv),
-        cwd=build_resolved.as_posix(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=120,
-        env=tex_env,
+    def _run_compiler() -> subprocess.CompletedProcess:
+        return subprocess.run(
+            _wrap_tex_cmd(pdflatex_argv),
+            cwd=build_resolved.as_posix(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            env=tex_env,
+            preexec_fn=_tex_rlimits if os.name == "posix" else None,
+        )
+
+    proc, conversion_notes, eps_cache = latex_repair._retry_with_eps_conversion(
+        _run_compiler(), project_root=thesis_resolved, build_dir=build_resolved,
+        env=tex_env, wrap_cmd=_wrap_tex_cmd, rerun=_run_compiler, timeout=120,
         preexec_fn=_tex_rlimits if os.name == "posix" else None,
     )
-    out_chunks.extend([proc.stdout or "", proc.stderr or ""])
+    out_chunks.extend([proc.stdout or "", proc.stderr or "", *conversion_notes])
 
     aux_file = build_resolved / f"{jobname}.aux"
     has_citations = aux_file.is_file() and ("\\citation" in aux_file.read_text(encoding="utf-8", errors="replace"))
@@ -2067,7 +2089,27 @@ def run_pdflatex_isolated(
     full_out = "\n".join(out_chunks)
     log_tail = "\n".join(full_out.splitlines()[-45:])
 
-    error_info = _extract_latex_error_details(full_out, rel_file, start_line) if not success else None
+    line_maps: Dict[str, Dict[int, int]] = {}
+    source_path = _resolve_within(THESIS_ROOT, rel_file) if rel_file else None
+    if not success and source_path and source_path.is_file():
+        original_lines = source_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        line_counts = Counter(original_lines)
+        generated = [tex_target]
+        if mode == "section":
+            generated.append(BUILD_DIR / "_refiner_section_only.tex")
+        for path in generated:
+            if not path.is_file():
+                continue
+            generated_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            matcher = difflib.SequenceMatcher(a=original_lines, b=generated_lines, autojunk=False)
+            mapping: Dict[int, int] = {}
+            for original, compiled, count in matcher.get_matching_blocks():
+                for offset in range(count):
+                    line = original_lines[original + offset]
+                    if line.strip() and line_counts[line] == 1:
+                        mapping[compiled + offset + 1] = original + offset + 1
+            line_maps[path.name] = mapping
+    error_info = _extract_latex_error_details(full_out, rel_file, line_maps=line_maps) if not success else None
     if proc.returncode == 0 and not has_pdf:
         error_info["message"] = "LaTeX finished without producing a non-empty PDF."
         error_info["quick_hint"] = (
@@ -2081,8 +2123,11 @@ def run_pdflatex_isolated(
         project_root=THESIS_ROOT,
         build_dir=BUILD_DIR,
         jobname=jobname,
-        injected_start_line=start_line,
+        injected_start_line=0,
     )
+    for diagnostic in structured_diags:
+        if diagnostic.get("is_wrapper") and diagnostic.get("line") is not None:
+            diagnostic["line"] = line_maps.get(tex_target.name, {}).get(diagnostic["line"])
     # Keep returned PDFs version-specific: a later queued compile must not change
     # the document behind an earlier result's URL. Working wrappers remain locked.
     pdf_url = None
@@ -2093,6 +2138,9 @@ def run_pdflatex_isolated(
             immutable_pdf = Path(handle.name)
             shutil.copyfileobj(source, handle)
         pdf_url = f"/api/build_pdf/{immutable_pdf.name}"
+
+    if eps_cache is not None:
+        eps_cache.cleanup()
 
     return {
         "success": success,
@@ -2111,7 +2159,9 @@ def run_pdflatex_isolated(
     }
 
 
-def _extract_latex_error_details(full_log: str, rel_file: str, injected_start_line: int = 0) -> Dict[str, Any]:
+def _extract_latex_error_details(
+    full_log: str, rel_file: str, *, line_maps: Optional[Dict[str, Dict[int, int]]] = None,
+) -> Dict[str, Any]:
     """
     Parses pdflatex output to extract the exact `! ...` error message, line number `l.<N>`,
     and surrounding lines from `rel_file` so both deterministic hints and the AI Partner
@@ -2120,24 +2170,32 @@ def _extract_latex_error_details(full_log: str, rel_file: str, injected_start_li
     lines = full_log.splitlines()
     bang_msg = ""
     raw_line_no = None
+    raw_file = ""
     error_context_lines: List[str] = []
 
     for idx, ln in enumerate(lines):
-        if ln.startswith("!") and "Fatal error occurred" not in ln and "Emergency stop" not in ln:
-            bang_msg = ln.lstrip("! ").strip()
+        file_error = re.match(r"^(.+?\.(?:tex|cls|sty)):(\d+):\s*(.+)$", ln)
+        if (file_error or ln.startswith("!")) and "Fatal error occurred" not in ln and "Emergency stop" not in ln:
+            if file_error:
+                raw_file, line_number, bang_msg = file_error.groups()
+                raw_line_no = int(line_number)
+            else:
+                bang_msg = ln.lstrip("! ").strip()
+            if "File `" in bang_msg and "'" not in bang_msg:
+                for continuation in lines[idx + 1:idx + 4]:
+                    bang_msg += continuation.strip()
+                    if "'" in continuation:
+                        break
             context_slice = lines[max(0, idx - 2): min(len(lines), idx + 8)]
             error_context_lines = context_slice
-            for cl in lines[idx: min(len(lines), idx + 10)]:
+            for cl in lines[idx: min(len(lines), idx + 10)] if raw_line_no is None else []:
                 m_l = re.match(r"^l\.(\d+)\s*(.*)$", cl.strip())
                 if m_l:
                     raw_line_no = int(m_l.group(1))
                     break
             break
 
-    # Adjust line number if 2 marker lines were injected at start_line in section/chapter instrumentation
-    source_line = raw_line_no
-    if raw_line_no is not None and injected_start_line > 0 and raw_line_no > injected_start_line:
-        source_line = max(1, raw_line_no - 2)
+    source_line = (line_maps or {}).get(Path(raw_file).name, {}).get(raw_line_no)
 
     source_excerpt = ""
     offending_line_text = ""
@@ -2204,7 +2262,7 @@ def diagnose_latex_compile_error(
         if target_block is None:
             # Closest block by line distance
             target_block = min(blocks, key=lambda b: min(abs(b["start_line"] - src_line), abs(b["end_line"] - src_line)))
-    if target_block is None and blocks:
+    if target_block is None and blocks and src_line is not None:
         idx = max(0, min(len(blocks) - 1, block_index))
         target_block = blocks[idx]
 
@@ -2237,6 +2295,7 @@ def diagnose_latex_compile_error(
         "Return ONLY valid JSON with keys:\n"
         '{\n'
         '  "explanation": "1-2 concise sentences explaining what caused the pdflatex error and whether it is in the current block or an earlier/later block in the section.",\n'
+        '  "python_packages": ["Python distribution name only if a missing Python dependency is clearly identified; never suggest TeX .sty packages here"],\n'
         '  "fixes": [\n'
         '    {\n'
         '      "original": "exact verbatim substring from the LaTeX source that has the bug",\n'
@@ -2249,6 +2308,7 @@ def diagnose_latex_compile_error(
 
     explanation = ""
     fixes: List[Dict[str, str]] = []
+    python_packages: List[str] = []
     used_llm = False
     llm_error = None
 
@@ -2271,6 +2331,12 @@ def diagnose_latex_compile_error(
         parsed = _extract_json_from_llm(raw)
         if isinstance(parsed, dict):
             explanation = (parsed.get("explanation") or "").strip()
+            packages = parsed.get("python_packages")
+            if isinstance(packages, list):
+                python_packages = list(dict.fromkeys(
+                    item for item in packages if isinstance(item, str) and
+                    re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:==[A-Za-z0-9][A-Za-z0-9._+-]{0,63})?", item)
+                ))[:5]
             raw_fixes = parsed.get("fixes") or []
             if isinstance(raw_fixes, list):
                 for fx in raw_fixes:
@@ -2289,8 +2355,9 @@ def diagnose_latex_compile_error(
             f"in Block #{target_block['index'] + 1} (Lines {target_block['start_line']}–{target_block['end_line']})"
             if target_block else f"in `{rel_file}`"
         )
+        location = f" near line {src_line} ({loc_note})" if src_line is not None else f" while compiling `{rel_file}` (source location not confirmed)"
         explanation = (
-            f"`pdflatex` stopped with `{err.get('message', 'Compilation error')}` near line {src_line or '?'} ({loc_note}). "
+            f"`pdflatex` stopped with `{err.get('message', 'Compilation error')}`{location}. "
             + (err.get("quick_hint") or "Inspect the offending line below and check math delimiters `$ ... $`, braces `{ ... }`, or macro names.")
         )
 
@@ -2300,6 +2367,7 @@ def diagnose_latex_compile_error(
         "llm_error": llm_error,
         "explanation": explanation,
         "fixes": fixes,
+        "python_packages": python_packages,
         "error_info": err,
         "target_block": {
             "index": target_block["index"],
@@ -2335,6 +2403,164 @@ def _write_text_atomic(path: Path, text: str) -> None:
     finally:
         if tmp is not None and tmp.exists():
             tmp.unlink()
+
+
+def _repair_history() -> Dict[str, Any]:
+    path = STATE_DIR / "repair_history.json"
+    if not path.exists():
+        return {"files": {}, "latest": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("files"), dict) or not isinstance(data.get("latest"), dict):
+        raise ValueError("Invalid repair history; restore points cannot be used safely.")
+    return data
+
+
+def _save_repair_history(history: Dict[str, Any]) -> None:
+    path = STATE_DIR / "repair_history.json"
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=STATE_DIR, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(history, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fchmod(handle.fileno(), 0o600)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _repair_snapshot(path: Path) -> str:
+    name = f"repair_{uuid.uuid4().hex}.backup"
+    dest = BACKUP_DIR / name
+    with path.open("rb") as source, dest.open("xb") as target:
+        shutil.copyfileobj(source, target)
+    os.chmod(dest, 0o600)
+    return name
+
+
+def _restore_snapshot(target: Path, backup: str) -> None:
+    src = _resolve_within(BACKUP_DIR, backup)
+    if not src.is_file() or src.parent != BACKUP_DIR.resolve():
+        raise ValueError(f"Repair backup not found: {backup}")
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+            tmp = Path(handle.name)
+            with src.open("rb") as source:
+                shutil.copyfileobj(source, handle)
+        shutil.copymode(target, tmp)
+        os.replace(tmp, target)
+        tmp = None
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def _apply_repair_with_history(job: Dict[str, Any]) -> Dict[str, Any]:
+    patched = job.get("patched_contents") or {}
+    hashes = job.get("base_hashes") or {}
+    if not patched:
+        return {"ok": True, "applied": [], "backups": []}
+    history = _repair_history()
+    targets: Dict[str, Path] = {}
+    snapshots: Dict[str, str] = {}
+    for rel, text in patched.items():
+        target = _resolve_within(THESIS_ROOT, rel)
+        if not target.is_file() or not hashes.get(rel) or latex_repair._sha256_file(target) != hashes[rel]:
+            raise RuntimeError(f"Stale patch rejected: '{rel}' changed or is missing.")
+        if not isinstance(text, str):
+            raise ValueError(f"Invalid repair content for {rel}")
+        targets[rel] = target
+    for rel, target in targets.items():
+        snapshots[rel] = _repair_snapshot(target)
+
+    try:
+        def _checked_backup(rel: str) -> str:
+            if latex_repair._sha256_file(targets[rel]) != hashes[rel]:
+                raise RuntimeError(f"Stale patch rejected: '{rel}' changed before applying.")
+            return snapshots[rel]
+
+        applied = latex_repair.apply_approved_patch(
+            THESIS_ROOT, patched_contents=patched, base_hashes=hashes,
+            backup_fn=_checked_backup, atomic_write_fn=_write_text_atomic,
+        )
+        for rel, target in targets.items():
+            record = history["files"].setdefault(rel, {"original": snapshots[rel]})
+            record["expected_hash"] = latex_repair._sha256_file(target)
+        history["latest"] = dict(snapshots)
+        _save_repair_history(history)
+    except Exception:
+        for rel, target in targets.items():
+            expected_new = hashlib.sha256(patched[rel].encode("utf-8")).hexdigest()
+            if target.is_file() and latex_repair._sha256_file(target) == expected_new:
+                _restore_snapshot(target, snapshots[rel])
+        raise
+    return applied
+
+
+def _restore_repair_history(point: str, scope: str) -> List[str]:
+    if point not in ("original", "latest") or scope not in ("project", "latest"):
+        raise ValueError("Invalid repair restore point or scope.")
+    history = _repair_history()
+    selected = list(history["files"]) if scope == "project" and point == "original" else list(history["latest"])
+    if not selected:
+        raise ValueError("No matching repair restore point is available.")
+    targets: Dict[str, Path] = {}
+    backups: Dict[str, str] = {}
+    for rel in selected:
+        record = history["files"][rel]
+        target = _resolve_within(THESIS_ROOT, rel)
+        if not target.is_file() or latex_repair._sha256_file(target) != record.get("expected_hash"):
+            raise RuntimeError(f"Restore refused: '{rel}' changed since the AI repair.")
+        backup = record["original"] if point == "original" else history["latest"][rel]
+        backup_path = _resolve_within(BACKUP_DIR, backup)
+        if not backup_path.is_file() or backup_path.parent != BACKUP_DIR.resolve():
+            raise ValueError(f"Repair backup not found for {rel}.")
+        targets[rel] = target
+        backups[rel] = backup
+    undo = {rel: _repair_snapshot(target) for rel, target in targets.items()}
+    restored: List[str] = []
+    try:
+        for rel, target in targets.items():
+            if latex_repair._sha256_file(target) != history["files"][rel]["expected_hash"]:
+                raise RuntimeError(f"Restore refused: '{rel}' changed while restoring.")
+            _restore_snapshot(target, backups[rel])
+            restored.append(rel)
+            history["files"][rel]["expected_hash"] = latex_repair._sha256_file(target)
+        _save_repair_history(history)
+    except Exception:
+        for rel in restored:
+            if latex_repair._sha256_file(targets[rel]) != history["files"][rel]["expected_hash"]:
+                raise RuntimeError(f"Restore interrupted; '{rel}' changed and could not be rolled back safely.")
+            _restore_snapshot(targets[rel], undo[rel])
+        raise
+    return restored
+
+
+def _python_install_environment() -> Dict[str, Any]:
+    prefix = Path(sys.prefix).resolve()
+    conda_prefix = os.environ.get("CONDA_PREFIX")
+    is_venv = sys.prefix != sys.base_prefix
+    is_conda = bool(conda_prefix and Path(conda_prefix).resolve() == prefix and
+                    (prefix / "conda-meta" / "history").is_file())
+    return {"available": is_venv or is_conda, "python": sys.executable, "prefix": str(prefix)}
+
+
+def _install_python_package(package: str) -> Dict[str, Any]:
+    environment = _python_install_environment()
+    if not environment["available"]:
+        raise ValueError("Cowriter must run inside a virtualenv or the active Conda environment.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:==[A-Za-z0-9][A-Za-z0-9._+-]{0,63})?", package):
+        raise ValueError("Use a package name or an exact version, such as package==1.2.3.")
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LC_ALL": "C"}
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-m", "pip", "--isolated", "install", "--disable-pip-version-check", "--no-input", package],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Package installation failed: {exc}") from exc
+    return {"ok": result.returncode == 0, "package": package, "python": sys.executable,
+            "output": "\n".join(((result.stdout or "") + "\n" + (result.stderr or "")).splitlines()[-30:])}
 
 
 @_serialized_with(STATE_LOCK)
@@ -4052,14 +4278,48 @@ def _get_figure_png_and_base64(rel_fig: str) -> Tuple[Optional[str], Optional[st
         safe_stem = hashlib.sha1(rel_fig.encode("utf-8")).hexdigest()[:12]
         out_png = FIG_PREVIEW_DIR / f"{safe_stem}.png"
         if not out_png.exists() or out_png.stat().st_mtime < src.stat().st_mtime:
-            try:
-                subprocess.run(
-                    ["pdftoppm", "-png", "-r", "150", "-singlefile", str(src), str(out_png.with_suffix(""))],
-                    capture_output=True,
-                    timeout=15,
-                )
-            except Exception:
-                pass
+            if src.suffix.lower() == ".eps":
+                bwrap = shutil.which("bwrap")
+                trusted = os.environ.get("COWRITER_TRUSTED_COMPILE") == "1"
+                if not bwrap and not trusted:
+                    raise RuntimeError("EPS figure preview requires bubblewrap (bwrap).")
+                FIG_PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+                root = THESIS_ROOT.resolve()
+                cache = FIG_PREVIEW_DIR.resolve()
+
+                def _wrap_figure(argv: List[str]) -> List[str]:
+                    if trusted:
+                        return argv
+                    cmd = [bwrap, "--unshare-net", "--die-with-parent", "--new-session",
+                           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+                    for directory in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software", "/var/lib/texmf"):
+                        if os.path.exists(directory):
+                            cmd.extend(["--ro-bind", directory, directory])
+                    return cmd + ["--ro-bind", str(root), str(root), "--bind", str(cache), str(cache),
+                                  "--chdir", str(cache), "--", *argv]
+
+                with tempfile.NamedTemporaryFile(dir=cache, suffix=".png", delete=False) as handle:
+                    temp_png = Path(handle.name)
+                try:
+                    error = latex_repair._convert_eps(
+                        src, temp_png, device="pngalpha", wrap_cmd=_wrap_figure, cwd=cache,
+                        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp", "LC_ALL": "C"},
+                        timeout=15,
+                    )
+                    if error:
+                        raise RuntimeError(error)
+                    temp_png.replace(out_png)
+                finally:
+                    temp_png.unlink(missing_ok=True)
+            else:
+                try:
+                    subprocess.run(
+                        ["pdftoppm", "-png", "-r", "150", "-singlefile", str(src), str(out_png.with_suffix(""))],
+                        capture_output=True,
+                        timeout=15,
+                    )
+                except Exception:
+                    pass
         if out_png.exists():
             target_img = out_png
             preview_url = f"/api/fig_preview/{out_png.name}"
@@ -4557,6 +4817,21 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         if route == "/api/compile_env":
             force_refresh = (qs.get("refresh") or ["0"])[0] == "1"
             self._send_json({"ok": True, **latex_repair.inspect_compile_environment(THESIS_ROOT, force_refresh=force_refresh)})
+            return
+
+        if route == "/api/repair_restore_points":
+            try:
+                with STATE_LOCK:
+                    history = _repair_history()
+                self._send_json({"ok": True, "project_id": hashlib.sha256(str(THESIS_ROOT.resolve()).encode()).hexdigest(),
+                                 "project_files": sorted(history["files"]),
+                                 "latest_files": sorted(history["latest"])})
+            except (OSError, ValueError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
+        if route == "/api/python_install_environment":
+            self._send_json({"ok": True, **_python_install_environment()})
             return
 
         if route == "/api/repair_status":
@@ -5206,6 +5481,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 use_latexmk = bool(body.get("use_latexmk", False))
                 sync_mode = bool(body.get("sync", False))
                 job_id, cancel_ev = latex_repair.REPAIR_JOBS.create_job()
+                project_root = THESIS_ROOT
+                latex_repair.REPAIR_JOBS.update(job_id, project_root=str(project_root))
 
                 def _llm_bridge(messages: List[Dict[str, str]]) -> Tuple[str, Dict[str, Any]]:
                     raw = call_local_llm(messages, temperature=0.1, max_tokens=1600, task="latex_fix")
@@ -5214,7 +5491,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 def _run_job() -> None:
                     try:
                         res = latex_repair.run_iterative_repair(
-                            THESIS_ROOT,
+                            project_root,
                             mode=mode,
                             rel_file=rel_file,
                             snippet_tex=snippet_tex,
@@ -5253,22 +5530,39 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 if not job:
                     self._send_json({"ok": False, "error": "Repair job not found."}, status=404)
                     return
+                if job.get("project_root") != str(THESIS_ROOT):
+                    self._send_json({"ok": False, "error": "Repair belongs to a different project."}, status=409)
+                    return
                 if not job.get("repaired") and not body.get("allow_partial"):
                     self._send_json({"ok": False, "error": "Repair did not pass clean validation."}, status=400)
                     return
                 try:
                     with STATE_LOCK:
-                        applied = latex_repair.apply_approved_patch(
-                            THESIS_ROOT,
-                            patched_contents=job.get("patched_contents") or {},
-                            base_hashes=job.get("base_hashes") or {},
-                            backup_fn=create_backup,
-                            atomic_write_fn=_write_text_atomic,
-                        )
+                        applied = _apply_repair_with_history(job)
                     latex_repair.REPAIR_JOBS.update(job_id, applied_backups=applied.get("backups", []))
                     self._send_json(applied)
                 except RuntimeError as exc:
                     self._send_json({"ok": False, "error": str(exc)}, status=409)
+                return
+
+            if route == "/api/repair_restore":
+                try:
+                    with STATE_LOCK:
+                        project_id = hashlib.sha256(str(THESIS_ROOT.resolve()).encode()).hexdigest()
+                        if body.get("project_id") != project_id:
+                            raise RuntimeError("Project changed; refresh the restore points before retrying.")
+                        restored = _restore_repair_history(str(body.get("point") or ""), str(body.get("scope") or ""))
+                    self._send_json({"ok": True, "restored": restored})
+                except RuntimeError as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=409)
+                return
+
+            if route == "/api/install_python_package":
+                if body.get("confirmed") is not True:
+                    self._send_json({"ok": False, "error": "Explicit package installation approval is required."}, status=400)
+                    return
+                result = _install_python_package(str(body.get("package") or ""))
+                self._send_json(result, status=200 if result["ok"] else 400)
                 return
 
             if route == "/api/restore_backup":

@@ -145,6 +145,72 @@ class LatexRepairTests(unittest.TestCase):
 
     # --- Phase 4 & 5: Real Sandboxed End-to-End Deterministic Repair ---
 
+    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap") and
+                         (shutil.which("gs") or latex_repair.ctypes.util.find_library("gs")),
+                         "requires pdflatex, bwrap and Ghostscript")
+    def test_real_standalone_repair_build_converts_eps_and_uses_preamble(self):
+        shutil.copy2(Path(__file__).resolve().parents[1] / "demo" / "Sage-IOSP_logo_CMYK_colour.eps", self.root / "logo.eps")
+        (self.root / "paper.tex").write_text(
+            "\\documentclass{article}\n\\usepackage{graphicx}\n"
+            "\\newcommand{\\myphrase}{Hello}\n\\begin{document}\n"
+            "\\myphrase\\includegraphics[width=1cm]{logo}\n\\end{document}\n"
+        )
+        for mode, snippet in (("section", ""), ("snippet", "\\myphrase\\includegraphics[width=1cm]{logo}")):
+            with self.subTest(mode=mode):
+                result = latex_repair.compile_snapshot_isolated(
+                    self.root, self.build_dir / mode, mode=mode, rel_file="paper.tex",
+                    snippet_tex=snippet, diagnostic_mode=True,
+                )
+                self.assertTrue(result["success"], result["log"])
+                self.assertEqual(result["error_count"], 0)
+        self.assertFalse((self.root / "logo.pdf").exists())
+
+    def test_persistent_repair_restore_points_and_conflicts(self):
+        first = self.root / "one.tex"
+        second = self.root / "two.tex"
+        first.write_bytes(b"first original\r\n")
+        second.write_bytes(b"second original\r\n")
+
+        def apply(changes):
+            job_id, _ = latex_repair.REPAIR_JOBS.create_job()
+            latex_repair.REPAIR_JOBS.update(
+                job_id, status="repaired", repaired=True, project_root=str(self.root),
+                patched_contents=changes,
+                base_hashes={name: latex_repair._sha256_file(self.root / name) for name in changes},
+            )
+            status, body = self._call_handler("POST", "/api/repair_apply", {"job_id": job_id})
+            self.assertEqual(status, 200, body)
+
+        apply({"one.tex": "first repair\n", "two.tex": "second repair\n"})
+        apply({"one.tex": "latest repair\n"})
+        status, points = self._call_handler("GET", "/api/repair_restore_points")
+        self.assertEqual(status, 200)
+        self.assertEqual(points["project_files"], ["one.tex", "two.tex"])
+        self.assertEqual(points["latest_files"], ["one.tex"])
+        project_id = points["project_id"]
+
+        status, _ = self._call_handler("POST", "/api/repair_restore", {"point": "latest", "scope": "latest", "project_id": "wrong"})
+        self.assertEqual(status, 409)
+        self.assertEqual(first.read_text(), "latest repair\n")
+        status, _ = self._call_handler("POST", "/api/repair_restore", {"point": "latest", "scope": "latest", "project_id": project_id})
+        self.assertEqual(status, 200)
+        self.assertEqual(first.read_bytes(), b"first repair\n")
+        status, _ = self._call_handler("POST", "/api/repair_restore", {"point": "original", "scope": "latest", "project_id": project_id})
+        self.assertEqual(status, 200)
+        self.assertEqual(first.read_bytes(), b"first original\r\n")
+        self.assertEqual(second.read_bytes(), b"second repair\n")
+
+        second.write_text("author changed this\n")
+        status, body = self._call_handler("POST", "/api/repair_restore", {"point": "original", "scope": "project", "project_id": project_id})
+        self.assertEqual(status, 409)
+        self.assertIn("changed", body["error"])
+        self.assertEqual(first.read_bytes(), b"first original\r\n")
+        self.assertEqual(second.read_text(), "author changed this\n")
+        second.write_text("second repair\n")
+        status, _ = self._call_handler("POST", "/api/repair_restore", {"point": "original", "scope": "project", "project_id": project_id})
+        self.assertEqual(status, 200)
+        self.assertEqual(second.read_bytes(), b"second original\r\n")
+
     @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap"), "requires pdflatex and bwrap")
     def test_real_sandboxed_deterministic_repair_multiple_errors_and_macro_typo(self):
         (self.root / "preamble.tex").write_text(
@@ -382,6 +448,7 @@ class LatexRepairTests(unittest.TestCase):
             repaired=True,
             patched_contents={"sections/s1.tex": "repaired line\n"},
             base_hashes={"sections/s1.tex": orig_hash},
+            project_root=str(self.root),
         )
         # Simulate concurrent author edit on disk
         sec.write_text("author edited concurrently\n", encoding="utf-8")

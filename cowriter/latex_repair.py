@@ -9,6 +9,7 @@ Original manuscript files are NEVER modified during experimental repairs.
 from __future__ import annotations
 
 import difflib
+import ctypes.util
 import hashlib
 import json
 import os
@@ -85,6 +86,128 @@ def _resolve_within(base: Path, rel_path: str) -> Path:
     if not res.is_relative_to(base_res) or res == base_res:
         raise ValueError(f"Path escapes project root: {rel_path}")
     return res
+
+
+def _standalone_preamble(root: Path, rel_file: str) -> Optional[str]:
+    if not rel_file:
+        return None
+    source = _resolve_within(root, rel_file)
+    if not source.is_file():
+        return None
+    text = source.read_text(encoding="utf-8", errors="replace")
+    document = re.search(r"(?m)^[ \t]*\\begin\{document\}", text)
+    if not document or not re.search(r"(?m)^[ \t]*\\documentclass(?:\[.*?\])?\{", text[:document.start()]):
+        return None
+    return text[:document.start()]
+
+
+def _convert_eps(
+    source: Path,
+    output: Path,
+    *,
+    device: str,
+    wrap_cmd: Callable[[List[str]], List[str]],
+    cwd: Path,
+    env: Dict[str, str],
+    timeout: int,
+    preexec_fn: Optional[Callable[[], None]] = None,
+) -> Optional[str]:
+    gs_bin = shutil.which("gs")
+    gs_library = ctypes.util.find_library("gs") if not gs_bin else None
+    python_bin = "/usr/bin/python3"
+    if not gs_bin and (not gs_library or not os.path.isfile(python_bin)):
+        return "EPS conversion requires Ghostscript (gs or libgs)."
+    args = [
+        "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop", f"-sDEVICE={device}",
+        f"-sOutputFile={output}", str(source),
+    ]
+    if device == "pngalpha":
+        args[1:1] = ["-r150", "-dFirstPage=1", "-dLastPage=1"]
+    if gs_bin:
+        argv = [gs_bin, *args]
+    else:
+        script = (
+            "import ctypes,sys\n"
+            "lib=ctypes.CDLL(sys.argv[1])\n"
+            "lib.gsapi_new_instance.argtypes=[ctypes.POINTER(ctypes.c_void_p),ctypes.c_void_p]\n"
+            "lib.gsapi_init_with_args.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.POINTER(ctypes.c_char_p)]\n"
+            "lib.gsapi_exit.argtypes=[ctypes.c_void_p]\n"
+            "lib.gsapi_delete_instance.argtypes=[ctypes.c_void_p]\n"
+            "inst=ctypes.c_void_p()\n"
+            "rc=lib.gsapi_new_instance(ctypes.byref(inst),None)\n"
+            "if rc: sys.exit(1)\n"
+            "args=[b'gs']+[s.encode() for s in sys.argv[2:]]\n"
+            "rc=lib.gsapi_init_with_args(inst,len(args),(ctypes.c_char_p*len(args))(*args))\n"
+            "lib.gsapi_exit(inst)\n"
+            "lib.gsapi_delete_instance(inst)\n"
+            "sys.exit(0 if rc==0 else 1)\n"
+        )
+        argv = [python_bin, "-c", script, gs_library, *args]
+    try:
+        result = subprocess.run(
+            wrap_cmd(argv), cwd=str(cwd), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout, env=env,
+            preexec_fn=preexec_fn,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"EPS conversion failed for {source.name}: {exc}"
+    if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+        return f"EPS conversion failed for {source.name}:\n{result.stdout or ''}\n{result.stderr or ''}"
+    return None
+
+
+def _retry_with_eps_conversion(
+    proc: subprocess.CompletedProcess,
+    *,
+    project_root: Path,
+    build_dir: Path,
+    env: Dict[str, str],
+    wrap_cmd: Callable[[List[str]], List[str]],
+    rerun: Callable[[], subprocess.CompletedProcess],
+    timeout: int,
+    preexec_fn: Optional[Callable[[], None]] = None,
+) -> Tuple[subprocess.CompletedProcess, List[str], Optional[tempfile.TemporaryDirectory]]:
+    cache = None
+    converted: Set[str] = set()
+    notes: List[str] = []
+    while proc.returncode != 0 and len(converted) < 16:
+        output = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        missing = re.search(
+            r"Package pdftex\.def Error: File `([^`']+-eps-converted-to\.p\s*df)' not found",
+            output,
+        )
+        if not missing:
+            break
+        name = missing.group(1).replace("\n", "").replace("\r", "")
+        if name in converted:
+            break
+        source_name = name.removesuffix("-eps-converted-to.pdf") + ".eps"
+        try:
+            source = _resolve_within(project_root, source_name)
+        except ValueError:
+            notes.append(f"EPS conversion blocked for invalid project path: {source_name}")
+            break
+        if not source.is_file():
+            notes.append(f"EPS source not found in project: {source_name}")
+            break
+        if cache is None:
+            cache = tempfile.TemporaryDirectory(prefix="eps_", dir=build_dir)
+            env["TEXINPUTS"] = f"{project_root}:{cache.name}:{build_dir}:"
+        target = Path(cache.name) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        error = _convert_eps(
+            source, target, device="pdfwrite", wrap_cmd=wrap_cmd, cwd=build_dir,
+            env=env, timeout=timeout, preexec_fn=preexec_fn,
+        )
+        if error:
+            notes.append(error)
+            break
+        converted.add(name)
+        notes.append(f"Converted EPS image in build cache: {source_name}")
+        proc = rerun()
+    if proc.returncode != 0 and len(converted) == 16:
+        notes.append("EPS conversion limit reached (16 images per compile).")
+    return proc, notes, cache
 
 
 def _tool_version(binary: Optional[str]) -> str:
@@ -898,10 +1021,15 @@ def compile_snapshot_isolated(
     # Prepare target .tex in build_dir (never mutating snapshot_root)
     target_tex_arg = f"{jobname}.tex"
     if mode == "snippet":
-        preamble_line = "\\input{preamble}\n" if (snap_res / "preamble.tex").is_file() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
+        project_preamble = _standalone_preamble(snap_res, rel_file)
+        preamble_line = (
+            project_preamble if project_preamble is not None else
+            "\\documentclass[11pt,a4paper]{scrreprt}\n" +
+            ("\\input{preamble}\n" if (snap_res / "preamble.tex").is_file() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n")
+        )
         wrapper = (
-            "\\documentclass[11pt,a4paper]{scrreprt}\n"
             f"{preamble_line}"
+            "\n\\usepackage{float}\n"
             "\\begin{document}\n"
             f"{snippet_tex}\n"
             "\\end{document}\n"
@@ -911,7 +1039,7 @@ def compile_snapshot_isolated(
         src_path = _resolve_within(snap_res, rel_file)
         src_text = src_path.read_text(encoding="utf-8", errors="replace")
         if "\\documentclass" in src_text and "\\begin{document}" in src_text:
-            target_tex_arg = src_path.as_posix()
+            target_tex_arg = src_path.relative_to(snap_res).as_posix()
         else:
             preamble_line = "\\input{preamble}\n" if (snap_res / "preamble.tex").is_file() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
             rel_no_ext = src_path.relative_to(snap_res).with_suffix("").as_posix()
@@ -954,7 +1082,7 @@ def compile_snapshot_isolated(
             "--dev", "/dev",
             "--tmpfs", "/tmp",
         ]
-        for sys_dir in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software"):
+        for sys_dir in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software", "/var/lib/texmf"):
             if os.path.exists(sys_dir):
                 cmd.extend(["--ro-bind", sys_dir, sys_dir])
         cmd.extend([
@@ -995,19 +1123,21 @@ def compile_snapshot_isolated(
         argv.append(target_tex_arg)
 
     t0 = time.time()
+    eps_cache = None
     try:
-        proc = subprocess.run(
-            _wrap(argv),
-            cwd=bld_res.as_posix(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_sec,
-            env=tex_env,
+        def _run_compiler() -> subprocess.CompletedProcess:
+            return subprocess.run(
+                _wrap(argv), cwd=bld_res.as_posix(), capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout_sec,
+                env=tex_env, preexec_fn=_rlimits if os.name == "posix" else None,
+            )
+
+        proc, conversion_notes, eps_cache = _retry_with_eps_conversion(
+            _run_compiler(), project_root=snap_res, build_dir=bld_res,
+            env=tex_env, wrap_cmd=_wrap, rerun=_run_compiler, timeout=timeout_sec,
             preexec_fn=_rlimits if os.name == "posix" else None,
         )
-        out_text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        out_text = (proc.stdout or "") + "\n" + (proc.stderr or "") + "\n" + "\n".join(conversion_notes)
         rc = proc.returncode
     except subprocess.TimeoutExpired as exc:
         out_text = f"! Compilation timed out after {timeout_sec}s.\n" + str(exc.stdout or "")
@@ -1063,6 +1193,9 @@ def compile_snapshot_isolated(
     error_diags = [d for d in diags if d["severity"] == "error"]
     # Never report success merely because a partial PDF exists!
     clean_success = (rc == 0) and pdf_file.is_file() and pdf_file.stat().st_size > 0 and len(error_diags) == 0
+
+    if eps_cache is not None:
+        eps_cache.cleanup()
 
     return {
         "success": clean_success,

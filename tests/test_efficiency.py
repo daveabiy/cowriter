@@ -63,6 +63,13 @@ class EfficiencyTests(unittest.TestCase):
             llm.assert_called_once()
             self.assertEqual(result["fixes"], [])
 
+    def test_ai_package_suggestions_only_return_simple_package_names(self):
+        response = json.dumps({"explanation": "Check the dependency.", "fixes": [],
+                               "python_packages": ["valid-package==1.2", "--target=/tmp", "https://example.test/x", "valid-package==1.2"]})
+        with patch.object(app, "call_local_llm", return_value=response):
+            result = app.diagnose_latex_compile_error("ch/test.tex", "error", {"message": "Missing dependency"}, 1, force=True)
+        self.assertEqual(result["python_packages"], ["valid-package==1.2"])
+
     def test_grammar_cache_draft_and_force(self):
         with patch.object(app, "call_local_llm", return_value="[]") as llm:
             first = app.run_grammar_and_notation_check("ch/test.tex", 1)

@@ -77,6 +77,60 @@ class InterviewTests(unittest.TestCase):
         self.assertEqual((app.BUILD_DIR / first["pdf_url"].rsplit("/", 1)[-1]).read_bytes(), b"first PDF")
         self.assertEqual((app.BUILD_DIR / second["pdf_url"].rsplit("/", 1)[-1]).read_bytes(), b"second PDF")
 
+    def test_standalone_section_markers_stay_in_document_body(self):
+        self.patch("BUILD_DIR", self.root / "build")
+        source = self.root / "paper.tex"
+        original = (
+            "\\documentclass{article}\n"
+            "\\usepackage{hyperref}\n"
+            "\\begin{document}\n"
+            "Body text.\n"
+            "\\end{document}\n"
+        )
+        source.write_text(original, encoding="utf-8")
+
+        def fake_compile(*args, **kwargs):
+            (app.BUILD_DIR / "section_preview.pdf").write_bytes(b"PDF")
+            return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        with patch.object(app.subprocess, "run", side_effect=fake_compile):
+            for start, end, highlighted in ((0, 0, False), (2, 2, False), (4, 4, True), (99, 99, False)):
+                with self.subTest(start=start):
+                    result = app.run_pdflatex_isolated(
+                        "section", "paper.tex", start_line=start, end_line=end, highlight_mode="block"
+                    )
+                    self.assertTrue(result["success"])
+                    wrapper = (app.BUILD_DIR / "section_preview.tex").read_text(encoding="utf-8")
+                    begin = wrapper.index("\\begin{document}")
+                    marker = wrapper.index("\\hypertarget{refineractive}")
+                    finish = wrapper.index("\\end{document}")
+                    self.assertLess(begin, marker)
+                    self.assertLess(marker, finish)
+                    self.assertEqual("\\color{RefinerBlockFg}" in wrapper, highlighted)
+        self.assertEqual(source.read_text(encoding="utf-8"), original)
+
+    def test_wrapper_diagnostics_map_only_confirmed_source_lines(self):
+        self.patch("BUILD_DIR", self.root / "build")
+        (self.root / "paper.tex").write_text(
+            "\\documentclass{article}\n\\begin{document}\nText.\n\\BadCommand\n\\end{document}\n"
+        )
+
+        def fake_compile(cmd, **kwargs):
+            wrapper = app.BUILD_DIR / "section_preview.tex"
+            line = wrapper.read_text().splitlines().index("\\BadCommand") + 1
+            return app.subprocess.CompletedProcess(cmd, 1, f"{wrapper}:{line}: Undefined control sequence.\nl.{line} \\BadCommand\n", "")
+
+        with patch.object(app.subprocess, "run", side_effect=fake_compile):
+            result = app.run_pdflatex_isolated("section", "paper.tex")
+        self.assertEqual(result["error_info"]["source_line"], 4)
+        self.assertEqual(result["error_info"]["offending_line_text"], "\\BadCommand")
+        self.assertEqual(result["diagnostics"][0]["line"], 4)
+
+        log = "snippet_preview.tex:9: Class scrreprt Error: undefined old font command `\\sf'.\nl.9 \\sf\n"
+        error = app._extract_latex_error_details(log, "paper.tex", line_maps={"snippet_preview.tex": {}})
+        self.assertIsNone(error["source_line"])
+        self.assertEqual(error["source_excerpt"], "")
+
     def test_legacy_and_revision_defaults(self):
         block = app.parse_tex_into_blocks(self.file, app.load_state())[0]
         self.assertEqual(block["questions"][0]["answer_revision"], 0)

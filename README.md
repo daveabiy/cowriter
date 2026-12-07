@@ -54,7 +54,11 @@ COWRITER_PROJECT=$PWD/demo ./run.sh --fg
 ```
 
 Open **[http://127.0.0.1:8765](http://127.0.0.1:8765)** in your browser.
-To open your own thesis or paper, set `COWRITER_PROJECT=/path/to/your/paper` (the folder containing `main.tex`).
+To open your own thesis or paper, set `COWRITER_PROJECT=/path/to/your/paper` (the folder containing its main `.tex` file). The bundled demo uses `Sage-COE_LaTeX_Guidelines.tex`. Use Section PDF or Full Chapter to compile the entire document; Block PDF compiles only the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape.
+
+To convert EPS images separately, run `python cowriter/eps_to_pdf.py path/to/image.eps`. The PDF is created alongside the EPS; existing PDFs are not overwritten. Ghostscript and bubblewrap are required.
+
+In **AI Partner → LaTeX Fix**, review repairs before applying them and restore approved repairs to their previous or original versions. Python package installs require confirmation and run only in Cowriter's active virtualenv or Conda environment.
 
 > Need Conda/Mamba, HPC / DESY Maxwell setup, or remote SSH port forwarding? See **[Installation Options](docs/README.md#installation-options)** in the Detailed Guide.
 
