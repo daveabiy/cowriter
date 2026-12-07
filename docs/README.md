@@ -43,6 +43,8 @@ Open **`http://127.0.0.1:8765`** in your browser. This environment also installs
 
 The demo's entry point is `Sage-COE_LaTeX_Guidelines.tex`. Select Section PDF or Full Chapter to compile the entire document; Block PDF only compiles the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape. This supports up to 16 EPS images per compile.
 
+For documents in a subdirectory, previews and repairs also search beside the selected document for local classes, inputs, figures and bibliography files; the project root remains the first search location.
+
 In AI Partner → LaTeX Fix, review a validated repair's diff before applying it. Cowriter retains per-project backups from before the first and latest approved isolated repairs. The restore controls can restore the latest repair's files or all AI-repaired project files; they refuse to overwrite files edited since the repair or last restore. Quick AI suggestions are placed in the draft for review rather than applied automatically; manually saved drafts do not create these repair restore points.
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.

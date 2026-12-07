@@ -1566,7 +1566,7 @@ def _prepare_chapter_tex_with_markers(
             restore_color = "RefinerSecFg" if is_sec_highlight else "black"
             before_block = (
                 marker_tex
-                + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\blacktriangleright} ACTIVE}}%\n"
+                + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\triangleright} ACTIVE}}%\n"
             )
             after_block = f"\\color{{{restore_color}}}%\n"
             patched_lines = (
@@ -1594,12 +1594,12 @@ def _prepare_chapter_tex_with_markers(
                         e_doc_idx = i
 
                 banner_start = (
-                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
+                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}%\\par\\smallskip\n\\color{RefinerSecFg}%\n"
                 )
                 banner_end = (
-                    "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
+                    "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}\\par\\color{black}%\n"
                 )
@@ -1613,11 +1613,11 @@ def _prepare_chapter_tex_with_markers(
             else:
                 body = (
                     "\\color{RefinerSecFg}%\n"
-                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
+                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}%\n\\par\\smallskip\n"
                     + body
-                    + "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
+                    + "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}\\par\\color{black}%\n"
                 )
@@ -1734,6 +1734,7 @@ def run_pdflatex_isolated(
     else:
         jobname = "chapter_preview"
 
+    source_rel_file = rel_file
     if mode == "snippet":
         # Force [H] on floats in snippet mode so figures/tables appear immediately at top of page
         fixed_snippet = re.sub(
@@ -1794,7 +1795,7 @@ def run_pdflatex_isolated(
             if highlight_mode in ("block", "both") and body_start < start_line <= body_end:
                 before_block = (
                     marker_tex
-                    + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\blacktriangleright} ACTIVE}}%\n"
+                    + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\triangleright} ACTIVE}}%\n"
                 )
                 after_block = "\\color{black}%\n"
                 patched_lines = (
@@ -1861,6 +1862,7 @@ def run_pdflatex_isolated(
         ch_folder = parts[0] if len(parts) > 1 else ""
         ch_main = (list((THESIS_ROOT / ch_folder).glob("ch*.tex")) + list((THESIS_ROOT / ch_folder).glob("appendix_*.tex"))) if ch_folder else []
         include_target = ch_main[0].relative_to(THESIS_ROOT).with_suffix("").as_posix() if ch_main else rel_canonical.with_suffix("").as_posix()
+        source_rel_file = f"{include_target}.tex"
 
         target_path = _resolve_within(THESIS_ROOT, f"{include_target}.tex")
         target_src = target_path.read_text(encoding="utf-8", errors="replace") if target_path.exists() else ""
@@ -1964,12 +1966,16 @@ def run_pdflatex_isolated(
     for ext in (".pdf", ".aux", ".bbl", ".blg", ".out"):
         (build_resolved / f"{jobname}{ext}").unlink(missing_ok=True)
 
+    search_dirs = latex_repair._tex_search_dirs(thesis_resolved, source_rel_file, build_resolved)
+    tex_paths = ":".join(path.as_posix() for path in search_dirs) + ":"
     tex_env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "TEXINPUTS": f"{thesis_resolved.as_posix()}:{build_resolved.as_posix()}:",
-        "BIBINPUTS": f"{thesis_resolved.as_posix()}:{build_resolved.as_posix()}:",
+        "TEXINPUTS": tex_paths,
+        "BIBINPUTS": tex_paths,
+        "BSTINPUTS": tex_paths,
         "HOME": "/tmp",
         "LC_ALL": "C",
+        "max_print_line": "1000",
         "openin_any": "p",
         "openout_any": "p",
     }
@@ -2034,6 +2040,7 @@ def run_pdflatex_isolated(
     proc, conversion_notes, eps_cache = latex_repair._retry_with_eps_conversion(
         _run_compiler(), project_root=thesis_resolved, build_dir=build_resolved,
         env=tex_env, wrap_cmd=_wrap_tex_cmd, rerun=_run_compiler, timeout=120,
+        source_dir=_resolve_within(thesis_resolved, source_rel_file).parent if source_rel_file else thesis_resolved,
         preexec_fn=_tex_rlimits if os.name == "posix" else None,
     )
     out_chunks.extend([proc.stdout or "", proc.stderr or "", *conversion_notes])
@@ -2283,15 +2290,17 @@ def diagnose_latex_compile_error(
                     "error_info": err, "target_block": {"index": target_block["index"], "start_line": target_block["start_line"], "end_line": target_block["end_line"], "file": rel_file}}
 
     excerpt = "\n".join((err.get("source_excerpt") or off_line or block_tex).splitlines()[:7])
+    log_excerpt = err.get("log_excerpt") or "\n".join(log_tail.splitlines()[-7:])
 
     prompt = (
-        MACRO_LEGEND + "\n"
-        "A `pdflatex` compilation failed on this section of the author's PhD thesis.\n"
+        "A `pdflatex` compilation failed.\n"
         f"- File: `{rel_file}`\n"
         f"- Detected Error: `{err.get('message', '')}` (near line {src_line or 'unknown'})\n"
         f"- Source excerpt:\n{excerpt}\n"
-        f"- Log excerpt:\n{chr(10).join(log_tail.splitlines()[-7:])}\n"
+        f"- Log excerpt:\n{log_excerpt}\n"
         + "\nAnalyze the exact LaTeX syntax/macro error and suggest a surgical fix without rewriting the author's prose style.\n"
+        "Base your diagnosis only on the supplied compiler log and source. "
+        "Do not invent missing macros or source content; if evidence is insufficient, say so and return no fixes.\n"
         "Return ONLY valid JSON with keys:\n"
         '{\n'
         '  "explanation": "1-2 concise sentences explaining what caused the pdflatex error and whether it is in the current block or an earlier/later block in the section.",\n'
