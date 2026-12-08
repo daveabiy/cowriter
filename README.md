@@ -48,20 +48,23 @@ Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
 
 ## Quickstart
 
-From a Bash shell with Python 3.12 or later, clone the repository and create an environment.
+Cowriter requires Python 3.12 or newer. A virtual environment uses the interpreter
+that creates it; it does not upgrade Python. The example uses `python3.12`.
+If `python3 --version` already reports 3.12 or newer, you can use `python3` instead.
 
 ```bash
-git clone https://github.com/daveabiy/cowriter.git
-cd cowriter
-python3 -m venv .venv
-source .venv/bin/activate
-python -m cowriter.doctor --project demo
+git clone https://github.com/daveabiy/cowriter.git &&
+cd cowriter &&
+python3.12 -m venv .venv &&
+source .venv/bin/activate &&
+python -m cowriter.doctor --project demo &&
 COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
 ```
 
-Open the URL printed by the launcher (normally http://127.0.0.1:8765). Choose
-the demo's `main.tex` in the outline and use **Tools** to switch from Calm Mode
-to Full Studio. Follow the [demo walkthrough](demo/README.md) to check a citation,
+Open the URL printed by the launcher (normally http://127.0.0.1:8765). The demo
+opens on its rendered title and abstract. Choose **Edit title** to change
+"Worked Example" to "My First Draft", then **Done** to save or **Undo** to restore.
+Follow the [demo walkthrough](demo/README.md) to inspect an equation, check a citation,
 review the synthetic example, and save a practice edit. Core editing works without
 an AI account. For PDF preview, install the [optional TeX and sandbox tools](docs/README.md#installation-options).
 
@@ -70,7 +73,7 @@ Stop the foreground server with Ctrl+C. To open a personal project, set
 
 To convert EPS images separately, run `python cowriter/eps_to_pdf.py path/to/image.eps`. The PDF is created alongside the EPS; existing PDFs are not overwritten. Ghostscript and bubblewrap are required.
 
-In **AI Partner → LaTeX Fix**, review repairs before applying them and restore approved repairs to their previous or original versions. Python package installs require confirmation and run only in Cowriter's active virtualenv or Conda environment.
+In **Tools → LaTeX Diagnostics**, review repairs before applying them and restore approved repairs to their previous or original versions. Python package installs require confirmation and run only in Cowriter's active virtualenv or Conda environment.
 
 > Need Conda/Mamba, HPC / DESY Maxwell setup, or remote SSH port forwarding? See **[Installation Options](docs/README.md#installation-options)** in the Detailed Guide.
 
@@ -78,34 +81,47 @@ In **AI Partner → LaTeX Fix**, review repairs before applying them and restore
 
 ## 🧭 What to Click for Each Task
 
-Cowriter starts in **Calm Mode** so you can focus on one paragraph at a time. Here is where to find everything:
+Cowriter starts with the manuscript in the center and auxiliary tools closed.
+**Workspace View → Layout → Hide side panels** releases their space while retaining
+your draft and reading place. **Restore side panels** brings the arrangement back.
 
 | What you want to do | Where to click |
 | :--- | :--- |
-| **Switch between Calm Mode and Full Studio** | Top-right **`Tools`** button |
-| **Jump to another chapter or paragraph** | Left **Outline** or top stepping-stone dots (`✓` / `●` / `○`) |
-| **Change card size** *(whole section vs. single paragraph)* | Top bar: **🦅 Eagle** · **📖 Normal** · **🔍 Zoomed** |
-| **Connect an AI model** | Right panel: **🧠 AI Partner** → **📓 Log & Model** |
-| **Get questions & save your answers** | Right panel: **🧠 AI Partner** → **💬 Interview** |
-| **Preview equations live as you type** | Right panel: **✨ Live Render** |
-| **Compile & view the real PDF** | Right panel: **Run PDF** → **Recompile PDF** |
-| **Check `\cite{...}` or find real papers** | Right panel: **Citations** |
-| **Save edits safely & track progress** | Bottom of card: **Save Draft** · **Come Back Later** · **✓ Complete** |
+| **Hide/restore side panels without losing your place** | **Workspace View → Layout** (Alt+Z) |
+| **Change colors** | **Workspace View → Appearance**; six palettes, independent of layout |
+| **Open contextual tools** | Top bar: **Tools** |
+| **Jump to another chapter or paragraph** | Left **Outline** or stepping stones; **T** for tables, **F** for figures, with separate review marks |
+| **Change card size** *(whole section vs. single paragraph)* | **Workspace View**: **🦅 Eagle** · **📖 Normal** · **🔍 Zoomed** |
+| **Connect an AI model** | **Models & Activity** |
+| **Get questions & save your answers** | Top bar: **AI Review** |
+| **Compare related manuscript passages** | Top bar: **Context** |
+| **Edit exact passage LaTeX beside the manuscript** | **LaTeX Source**, sharing the Quick Edit draft |
+| **Preview equations live as you type** | Central manuscript; **Show LaTeX** beneath display equations |
+| **Compile & view the real PDF** | **PDF** → choose scope → **Compile PDF** |
+| **Check `\cite{...}` or find real papers** | Top bar: **Citations** |
+| **Save edits safely & track progress** | Bottom action strip: **Save** · **Needs work** · **Mark reviewed** |
 
 ---
 
 ## 🖼️ Visual Tour
 
-### 1. Calm Mode vs. Full Studio
-Start distraction-free on one card at a time (with selectable light, parchment, and dark color themes), and toggle **`Tools`** whenever you want the full 3-pane layout. Every card tracks its own status (`unreviewed` → `needs_work` → `verified`) and lets you switch between **🦅 Eagle** (whole section), **📖 Normal** (~2 paragraphs), and **🔍 Zoomed** (one block).
+### 1. Manuscript and workspace layout
+Read and edit in the central manuscript; use **Tools** for contextual panels.
+**Hide/Restore side panels** preserves your reading place and editor selection.
+Tufte-inspired serif prose, integrated evidence and a compact bottom action strip
+keep the manuscript central. Tables support basic `tabular` columns, math and
+captions; unsupported structures retain their exact source and a PDF-view hint.
+Every card retains its review status (`unreviewed` → `needs_work` → `verified`).
+Use **Workspace View** for **Eagle**, **Normal**, and **Zoomed** grouping.
+The images below show an earlier layout; follow the current control names above.
 
 <img src="docs/images/stepping_stones_view.png" alt="Cowriter Calm Mode showing one focused card and live math preview" width="100%"/>
 
-*Calm Mode: one focused card, clear progress controls, and live KaTeX math preview.*
+*Historical layout: one focused card, progress controls and live math preview.*
 
 ---
 
-### 2. AI Question Partner (**🧠 AI Partner → 💬 Interview**)
+### 2. Passage-specific questions (**AI Review**)
 Challenge your draft from different viewpoints—**🎓 Advisor**, **😈 Harsh Critic**, **🤝 Friendly Peer**, **🧑‍🔬 Curious Student**, and **✒️ Scientific Editor**—or chat in the live discussion box. Each question links to an exact sentence, can be pinned or dismissed, and all questions, answers, and discussions are saved cleanly to JSON outside your LaTeX folder.
 
 <img src="docs/images/socratic_partner_drawer.png" alt="Cowriter AI Partner drawer showing sentence-anchored questions and saved author answers" width="100%"/>
@@ -125,7 +141,7 @@ Verify every `\cite{...}` against your `.bib` file and browse relevant paper sug
 
 ## 🤖 Pick Your AI Backend
 
-Open **🧠 AI Partner → 📓 Log & Model** to switch providers any time—no restart required:
+Open **Models & Activity** to switch providers any time—no restart required:
 
 <img src="docs/images/model_setup.png" alt="Cowriter Log & Model panel showing AI backend selector" width="100%"/>
 

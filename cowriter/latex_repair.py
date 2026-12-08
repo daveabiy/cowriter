@@ -27,8 +27,10 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 try:
     from cowriter.parser.resolver import resolve_include_path
+    from cowriter.parser.tokenizer import split_comment
 except ImportError:
     from parser.resolver import resolve_include_path
+    from parser.tokenizer import split_comment
 
 _REAL_SUBPROCESS_RUN = subprocess.run
 
@@ -95,8 +97,9 @@ def _standalone_preamble(root: Path, rel_file: str) -> Optional[str]:
     if not source.is_file():
         return None
     text = source.read_text(encoding="utf-8", errors="replace")
-    document = re.search(r"(?m)^[ \t]*\\begin\{document\}", text)
-    if not document or not re.search(r"(?m)^[ \t]*\\documentclass(?:\[.*?\])?\{", text[:document.start()]):
+    code = "\n".join(split_comment(line)[0].ljust(len(line)) for line in text.split("\n"))
+    document = re.search(r"(?<!\\)\\begin\{document\}", code)
+    if not document or not re.search(r"(?<!\\)\\documentclass(?:\[.*?\])?\{", code[:document.start()]):
         return None
     return text[:document.start()]
 

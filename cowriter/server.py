@@ -58,6 +58,8 @@ try:
         parse_bibtex_file as parser_parse_bibtex_file,
         segment_lines,
     )
+    from cowriter.parser.resolver import resolve_include_path
+    from cowriter.parser.tokenizer import find_all_macro_calls, split_comment
 except ImportError:
     from parser import (
         build_document_graph,
@@ -68,6 +70,8 @@ except ImportError:
         parse_bibtex_file as parser_parse_bibtex_file,
         segment_lines,
     )
+    from parser.resolver import resolve_include_path
+    from parser.tokenizer import find_all_macro_calls, split_comment
 
 logger = logging.getLogger("cowriter")
 
@@ -1013,18 +1017,24 @@ def extract_labels(text: str) -> List[str]:
     return [m.group(1).strip() for m in LABEL_REGEX.finditer(text)]
 
 
-def resolve_figure_files(raw_text: str) -> List[str]:
+def resolve_figure_files(raw_text: str, rel_file: Optional[str] = None) -> List[str]:
     paths: List[str] = []
     for m in GRAPHICS_REGEX.finditer(raw_text):
         rel = m.group(1).strip()
-        candidate = THESIS_ROOT / rel
-        if candidate.exists() and candidate.is_file():
-            paths.append(rel)
-        else:
-            for ext in (".png", ".jpg", ".jpeg", ".pdf", ".eps", ".svg"):
-                if (THESIS_ROOT / (rel + ext)).exists():
-                    paths.append(rel + ext)
+        bases = [Path(rel_file).parent, Path(".")] if rel_file else [Path(".")]
+        for base in bases:
+            found = False
+            for ext in ("", ".png", ".jpg", ".jpeg", ".pdf", ".eps", ".svg"):
+                try:
+                    candidate = _resolve_within(THESIS_ROOT, str(base / (rel + ext)))
+                except ValueError:
+                    continue
+                if candidate.is_file():
+                    paths.append(candidate.relative_to(THESIS_ROOT.resolve()).as_posix())
+                    found = True
                     break
+            if found:
+                break
     return paths
 
 
@@ -1222,7 +1232,7 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
         citations = extract_citations(chunk_text)
         refs = extract_refs(chunk_text)
         labels = extract_labels(chunk_text)
-        figures = resolve_figure_files(chunk_text) if kind == "figure" else []
+        figures = resolve_figure_files(chunk_text, rel_path) if kind == "figure" else []
         short_c, full_c = extract_caption(chunk_text) if kind in ("figure", "table") else ("", "")
         caption_text = full_c or short_c
 
@@ -1714,14 +1724,14 @@ def _parse_chapter_aux_navigation(aux_path: Path) -> Dict[str, Any]:
     return nav
 
 
-def _preview_parent_context(rel_file: str) -> Tuple[Optional[str], List[str], Optional[Path]]:
-    """Find a standalone ancestor document that actually includes this fragment."""
+def _standalone_parent_file(rel_file: str) -> Optional[Path]:
+    """Find a standalone ancestor by include ancestry, never by basename alone."""
     if not rel_file:
-        return None, [], None
+        return None
     root = THESIS_ROOT.resolve()
     fragment = _resolve_within(root, rel_file)
     if not fragment.is_file():
-        return None, [], None
+        return None
 
     for folder in fragment.parents:
         candidates = sorted(folder.glob("*.tex"), key=lambda p: (p.name != "main.tex", p.name))
@@ -1734,14 +1744,60 @@ def _preview_parent_context(rel_file: str) -> Tuple[Optional[str], List[str], Op
                 continue
             graph = build_document_graph(candidate, root)
             if any(fragment in inputs for inputs in graph.include_tree.values()):
-                bibliographies = [
-                    path.relative_to(root).with_suffix("").as_posix()
-                    for path in graph.bib_files if path.is_relative_to(root)
-                ]
-                return preamble, bibliographies, candidate.parent
+                return candidate
         if folder == root:
             break
-    return None, [], None
+    return None
+
+
+def _preview_parent_context(rel_file: str) -> Tuple[Optional[str], List[str], Optional[Path]]:
+    parent = _standalone_parent_file(rel_file)
+    if parent is None:
+        return None, [], None
+    root = THESIS_ROOT.resolve()
+    graph = build_document_graph(parent, root)
+    bibliographies = [
+        path.relative_to(root).with_suffix("").as_posix()
+        for path in graph.bib_files if path.is_relative_to(root)
+    ]
+    return latex_repair._standalone_preamble(root, parent.relative_to(root).as_posix()), bibliographies, parent.parent
+
+
+def document_compile_target(rel_file: str) -> str:
+    root = THESIS_ROOT.resolve()
+    requested = _resolve_within(root, rel_file)
+    if latex_repair._standalone_preamble(root, rel_file) is not None:
+        return requested.relative_to(root).as_posix()
+    parent = _standalone_parent_file(rel_file)
+    if parent is not None:
+        return parent.relative_to(root).as_posix()
+    # Retain fragment-only chapter projects, but verify membership.
+    folder = root / requested.relative_to(root).parts[0] if requested.parent != root else root
+    for candidate in sorted([*folder.glob("ch*.tex"), *folder.glob("appendix_*.tex")]):
+        graph = build_document_graph(candidate, root)
+        if requested == candidate.resolve() or any(requested in paths for paths in graph.include_tree.values()):
+            return candidate.relative_to(root).as_posix()
+    return requested.relative_to(root).as_posix()
+
+
+def manuscript_file_info(rel_file: str) -> Dict[str, Any]:
+    path = _resolve_within(THESIS_ROOT, rel_file)
+    if not path.is_file():
+        return {"label": rel_file, "includes": []}
+    text = "\n".join(split_comment(line)[0] for line in path.read_text(encoding="utf-8", errors="replace").splitlines())
+    label = rel_file
+    for command in ("title", "chapter", "section", "subsection"):
+        calls = find_all_macro_calls(text, command)
+        if calls:
+            label = re.sub(r"\s+", " ", calls[0]["req_arg"].replace("\\\\", " ")).strip()
+            break
+    includes = []
+    for command in ("input", "include"):
+        for call in find_all_macro_calls(text, command):
+            target = resolve_include_path(call["req_arg"], path, THESIS_ROOT)
+            includes.append({"input": call["req_arg"],
+                             "file": target.relative_to(THESIS_ROOT.resolve()).as_posix() if target else None})
+    return {"label": label, "includes": includes}
 
 
 @_serialized_with(COMPILE_LOCK)
@@ -1899,14 +1955,8 @@ def run_pdflatex_isolated(
             tex_target = BUILD_DIR / f"{jobname}.tex"
             tex_target.write_text(wrapper, encoding="utf-8")
     else:
-        # Determine chapter root tex file or compile the requested file wrapped in scrbook
-        req_path = _resolve_within(THESIS_ROOT, rel_file)
-        rel_canonical = req_path.relative_to(THESIS_ROOT.resolve())
-        parts = rel_canonical.parts
-        ch_folder = parts[0] if len(parts) > 1 else ""
-        ch_main = (list((THESIS_ROOT / ch_folder).glob("ch*.tex")) + list((THESIS_ROOT / ch_folder).glob("appendix_*.tex"))) if ch_folder else []
-        include_target = ch_main[0].relative_to(THESIS_ROOT).with_suffix("").as_posix() if ch_main else rel_canonical.with_suffix("").as_posix()
-        source_rel_file = f"{include_target}.tex"
+        source_rel_file = document_compile_target(rel_file)
+        include_target = Path(source_rel_file).with_suffix("").as_posix()
 
         target_path = _resolve_within(THESIS_ROOT, f"{include_target}.tex")
         target_src = target_path.read_text(encoding="utf-8", errors="replace") if target_path.exists() else ""
@@ -4381,6 +4431,81 @@ def run_grammar_and_notation_check(rel_file: str, block_index: int, draft_overri
 # ---------------------------------------------------------------------------
 # Plan 4: Multimodal Figure & Scientific Image Inspector
 # ---------------------------------------------------------------------------
+def _figure_preview_command(argv: List[str]) -> List[str]:
+    if os.environ.get("COWRITER_TRUSTED_COMPILE") == "1":
+        return argv
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        raise RuntimeError("Figure conversion requires bubblewrap (bwrap). Run Cowriter Doctor.")
+    cmd = [bwrap, "--unshare-net", "--die-with-parent", "--new-session",
+           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    for directory in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software", "/var/lib/texmf"):
+        if os.path.exists(directory):
+            cmd.extend(["--ro-bind", directory, directory])
+    cmd.extend(["--ro-bind", str(THESIS_ROOT.resolve()), str(THESIS_ROOT.resolve())])
+    if BUILD_DIR.is_dir():
+        cmd.extend(["--ro-bind", str(BUILD_DIR.resolve()), str(BUILD_DIR.resolve())])
+    cache = str(FIG_PREVIEW_DIR.resolve())
+    return cmd + ["--bind", cache, cache, "--chdir", cache, "--", *argv]
+
+
+def render_figure_preview(rel_file: str, source: str) -> Dict[str, Any]:
+    """Local visual projection only: no model calls and no manuscript writes."""
+    if not _resolve_within(THESIS_ROOT, rel_file).is_file():
+        raise ValueError("Figure source file not found")
+    match = re.fullmatch(r"\s*\\begin\{figure(\*?)\}(?:\s*\[[^\]]*\])?([\s\S]*)\\end\{figure\1\}\s*", source)
+    if not match:
+        raise ValueError("Select one complete figure environment to preview")
+    images = resolve_figure_files(source, rel_file)
+    graphics = list(GRAPHICS_REGEX.finditer(source))
+    if 1 < len(images) <= 16 and len(images) == len(graphics) and not re.search(
+        r"\\begin\{(?:picture|tikzpicture|pspicture)\}|\\(?:input|include)\b", source
+    ):
+        panels = []
+        for image, graphic in zip(images, graphics):
+            preview = render_figure_preview(rel_file, r"\begin{figure}" + graphic.group(0) + r"\end{figure}")
+            if not preview["ok"]:
+                return preview
+            panels.append({"path": image, "url": preview["preview_url"], "isVectorRaw": False})
+        return {"ok": True, "preview_url": panels[0]["url"], "panels": panels, "kind": "panels"}
+    if len(images) == 1 and len(GRAPHICS_REGEX.findall(source)) == 1 and Path(images[0]).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".svg") and not re.search(
+        r"\\begin\{(?:picture|tikzpicture|pspicture|subfigure)\}|\\(?:input|include)\b", source
+    ):
+        return {"ok": True, "preview_url": "/api/figure/" + urllib.parse.quote(images[0]), "kind": "image"}
+    if not shutil.which("pdftoppm"):
+        raise RuntimeError("Local figure preview needs pdftoppm (Poppler). Source and PDF remain available.")
+    content = match.group(2)
+    spans = sorted([*find_all_macro_calls(content, "caption"), *find_all_macro_calls(content, "label")],
+                   key=lambda call: call["start"], reverse=True)
+    for call in spans:
+        content = content[:call["start"]] + content[call["end"]:]
+    cropped = (
+        "\\newbox\\cowriterpreviewbox\n"
+        "\\setbox\\cowriterpreviewbox=\\vbox{\\hsize=\\linewidth\\noindent\n"
+        + content + "\n\\par}\n"
+        "\\pdfpagewidth=\\dimexpr\\wd\\cowriterpreviewbox+8pt\\relax\n"
+        "\\pdfpageheight=\\dimexpr\\ht\\cowriterpreviewbox+\\dp\\cowriterpreviewbox+8pt\\relax\n"
+        "\\pdfhorigin=0pt\\pdfvorigin=0pt\n"
+        "\\shipout\\vbox{\\kern4pt\\hbox{\\kern4pt\\box\\cowriterpreviewbox\\kern4pt}\\kern4pt}\n"
+    )
+    result = run_pdflatex_isolated("snippet", rel_file, snippet_tex=cropped, highlight_mode="none")
+    if not result["success"]:
+        return {"ok": False, "error": (result.get("error_info") or {}).get("message") or "Figure compilation failed",
+                "log": result.get("log", "")}
+    pdf = _resolve_within(BUILD_DIR, result["pdf_url"].rsplit("/", 1)[-1])
+    FIG_PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    target = FIG_PREVIEW_DIR / (pdf.stem + ".png")
+    process = subprocess.run(
+        _figure_preview_command(["pdftoppm", "-f", "1", "-singlefile", "-scale-to", "1600", "-png",
+                                 str(pdf), str(target.with_suffix(""))]),
+        capture_output=True, text=True, timeout=30,
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp", "LC_ALL": "C"},
+    )
+    if process.returncode or not target.is_file():
+        raise RuntimeError("Figure conversion failed: " + (process.stderr or "No PNG produced")[:1200])
+    return {"ok": True, "preview_url": f"/api/fig_preview/{target.name}", "pdf_url": result["pdf_url"], "kind": "compiled"}
+
+
 def _get_figure_png_and_base64(rel_fig: str) -> Tuple[Optional[str], Optional[str]]:
     """
     Returns (preview_url, base64_data_uri) for a figure file.
@@ -4401,30 +4526,14 @@ def _get_figure_png_and_base64(rel_fig: str) -> Tuple[Optional[str], Optional[st
         out_png = FIG_PREVIEW_DIR / f"{safe_stem}.png"
         if not out_png.exists() or out_png.stat().st_mtime < src.stat().st_mtime:
             if src.suffix.lower() == ".eps":
-                bwrap = shutil.which("bwrap")
-                trusted = os.environ.get("COWRITER_TRUSTED_COMPILE") == "1"
-                if not bwrap and not trusted:
-                    raise RuntimeError("EPS figure preview requires bubblewrap (bwrap).")
                 FIG_PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
-                root = THESIS_ROOT.resolve()
                 cache = FIG_PREVIEW_DIR.resolve()
-
-                def _wrap_figure(argv: List[str]) -> List[str]:
-                    if trusted:
-                        return argv
-                    cmd = [bwrap, "--unshare-net", "--die-with-parent", "--new-session",
-                           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-                    for directory in ("/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/software", "/var/lib/texmf"):
-                        if os.path.exists(directory):
-                            cmd.extend(["--ro-bind", directory, directory])
-                    return cmd + ["--ro-bind", str(root), str(root), "--bind", str(cache), str(cache),
-                                  "--chdir", str(cache), "--", *argv]
 
                 with tempfile.NamedTemporaryFile(dir=cache, suffix=".png", delete=False) as handle:
                     temp_png = Path(handle.name)
                 try:
                     error = latex_repair._convert_eps(
-                        src, temp_png, device="pngalpha", wrap_cmd=_wrap_figure, cwd=cache,
+                        src, temp_png, device="pngalpha", wrap_cmd=_figure_preview_command, cwd=cache,
                         env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp", "LC_ALL": "C"},
                         timeout=15,
                     )
@@ -4466,7 +4575,7 @@ def analyze_figure_block(rel_file: str, block_index: int, draft_override: str = 
         raise ValueError("Block not found")
     active_tex = pkt["active_tex"]
 
-    figures = resolve_figure_files(active_tex) or b.get("figures") or []
+    figures = resolve_figure_files(active_tex, rel_file) or b.get("figures") or []
     previews: List[Dict[str, str]] = []
     image_data_uris: List[str] = []
     for f in figures:
@@ -4970,8 +5079,14 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             state = load_state()
             chapters = discover_thesis_structure()
             bib = get_project_bib()
+            files = list(dict.fromkeys(f for chapter in chapters for f in chapter["files"]))
+            file_info = {f: manuscript_file_info(f) for f in files}
+            initial_file = next((f for f in files if "/" not in f and
+                                 latex_repair._standalone_preamble(THESIS_ROOT, f) is not None), None)
             self._send_json({
                 "chapters": chapters,
+                "file_info": file_info,
+                "initial_file": initial_file,
                 "repository_id": hashlib.sha256(str(THESIS_ROOT.resolve()).encode("utf-8")).hexdigest(),
                 "bib_count": len(bib),
                 "backups_count": len(list(BACKUP_DIR.glob("*"))),
@@ -5087,6 +5202,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "citations": file_citations,
                 "section_questions": get_questions_for_file(rel_file, state),
                 "grouping": grouping_info(state, rel_file),
+                "compile_target": document_compile_target(rel_file),
             })
             return
 
@@ -5947,6 +6063,10 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     force=bool(body.get("force", False)),
                 )
                 self._send_json(res)
+                return
+
+            if route == "/api/figure_preview":
+                self._send_json(render_figure_preview(body["file"], body["source"]))
                 return
 
             if route == "/api/llm_analyze_figure":
