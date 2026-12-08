@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import latex_env
 import latex_repair
 import server as app
 
@@ -35,6 +36,9 @@ EXECUTE {begin.bib}
 ITERATE {call.type$}
 EXECUTE {end.bib}
 """
+
+
+SANDBOX_AVAILABLE, SANDBOX_MESSAGE = latex_env.probe_compile_sandbox()
 
 
 class LatexRepairTests(unittest.TestCase):
@@ -169,9 +173,9 @@ class LatexRepairTests(unittest.TestCase):
 
     # --- Phase 4 & 5: Real Sandboxed End-to-End Deterministic Repair ---
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap") and
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE and
                          (shutil.which("gs") or latex_repair.ctypes.util.find_library("gs")),
-                         "requires pdflatex, bwrap and Ghostscript")
+                         f"requires pdflatex, sandbox and Ghostscript. {SANDBOX_MESSAGE}")
     def test_real_standalone_repair_build_converts_eps_and_uses_preamble(self):
         (self.root / "logo.eps").write_text(SAMPLE_EPS, encoding="ascii")
         (self.root / "paper.tex").write_text(
@@ -189,9 +193,9 @@ class LatexRepairTests(unittest.TestCase):
                 self.assertEqual(result["error_count"], 0)
         self.assertFalse((self.root / "logo.pdf").exists())
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bibtex") and shutil.which("bwrap") and
+    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bibtex") and SANDBOX_AVAILABLE and
                          (shutil.which("gs") or latex_repair.ctypes.util.find_library("gs")),
-                         "requires pdflatex, bibtex, bwrap and Ghostscript")
+                         f"requires pdflatex, bibtex, sandbox and Ghostscript. {SANDBOX_MESSAGE}")
     def test_nested_document_finds_local_dependencies_in_repair_and_previews(self):
         project = self.root / "paper"
         project.mkdir()
@@ -226,8 +230,8 @@ class LatexRepairTests(unittest.TestCase):
                     self.assertIn("sample", (self.build_dir / f"{mode}_preview.bbl").read_text())
         self.assertFalse((project / "logo.pdf").exists())
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap"),
-                         "requires pdflatex and bwrap")
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
+                         f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
     def test_preview_markers_work_without_ams_symbols(self):
         source = self.root / "paper.tex"
         original = "\\documentclass{article}\n\\begin{document}\nBody text.\n\\end{document}\n"
@@ -240,8 +244,8 @@ class LatexRepairTests(unittest.TestCase):
                 self.assertTrue(result["success"], result["log"])
         self.assertEqual(source.read_text(), original)
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap"),
-                         "requires pdflatex and bwrap")
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
+                         f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
     def test_preview_reports_complete_error_with_long_build_path(self):
         build_dir = self.base / ("long-path-" + "x" * 70)
         (self.root / "paper.tex").write_text(
@@ -253,8 +257,8 @@ class LatexRepairTests(unittest.TestCase):
         self.assertEqual(result["error_info"]["message"], "Undefined control sequence.")
         self.assertIn("macro", result["error_info"]["quick_hint"])
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap"),
-                         "requires pdflatex and bwrap")
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
+                         f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
     def test_repair_reports_failed_llm_attempt(self):
         source = self.root / "paper.tex"
         original = (
@@ -321,7 +325,7 @@ class LatexRepairTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(second.read_bytes(), b"second original\r\n")
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap"), "requires pdflatex and bwrap")
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE, f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
     def test_real_sandboxed_deterministic_repair_multiple_errors_and_macro_typo(self):
         (self.root / "preamble.tex").write_text(
             "\\usepackage{amsmath}\n\\newcommand{\\phase}{\\varphi}\n",
@@ -459,7 +463,8 @@ class LatexRepairTests(unittest.TestCase):
                 "diagnostics": [], "recorder": {"inputs": ["main.tex"], "outputs": []}, "log": "",
             }
 
-        with patch.object(latex_repair, "compile_snapshot_isolated", side_effect=fake_compile):
+        with patch.object(latex_repair.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.object(latex_repair, "compile_snapshot_isolated", side_effect=fake_compile):
             res = latex_repair.run_iterative_repair(self.root, mode="section", rel_file="main.tex")
         self.assertTrue(res["repaired"])
         self.assertEqual(res["engine"], "xelatex")

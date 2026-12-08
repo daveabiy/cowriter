@@ -4333,11 +4333,14 @@
       : `#view=FitH`;
 
     const secTabsHtml = _buildPdfSectionTabs(lastPdfResult);
+    const sourceFile = lastPdfResult.source_file || lastPdfResult.file;
+    const compileError = lastPdfResult.error_info;
 
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 2px;flex-shrink:0;">
         <div style="font-size:12px;font-weight:700;color:${lastPdfResult.success ? 'var(--green)' : 'var(--red)'};display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <span>${lastPdfResult.success ? `✓ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} (${lastPdfResult.elapsed_sec}s)` : `✗ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} Failed (${lastPdfResult.elapsed_sec}s)`}</span>
+          ${sourceFile ? `<code>${escapeHtml(sourceFile)}</code>` : ""}
           ${lastPdfResult.active_page ? `<span class="badge verified" style="background:rgba(2,132,199,0.15);color:#0369a1;border:1px solid #0284c7;">Active p. ${activePage}${totalPages ? ` / ${totalPages}` : ""}</span>` : ""}
           ${!lastPdfResult.success ? `<button class="primary" style="font-size:11px;padding:3px 9px;background:var(--red);border-color:#b91c1c;" onclick="openLatexFixInPartner()">🛠 Fix Error in AI Partner →</button>` : ""}
         </div>
@@ -4352,6 +4355,13 @@
         </div>
       </div>
 
+      ${!lastPdfResult.success && compileError ? `
+        <div role="status" style="padding:6px;color:var(--red);font-size:12px;">
+          <strong>${escapeHtml(compileError.message || "PDF build failed.")}</strong>
+          ${compileError.quick_hint ? `<div>${escapeHtml(compileError.quick_hint)}</div>` : ""}
+        </div>
+      ` : ""}
+
       ${secTabsHtml}
 
       ${lastPdfResult.pdf_url ? `
@@ -4360,14 +4370,14 @@
         </div>
       ` : `
         <div style="flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;border:1.5px dashed var(--border);border-radius:10px;padding:24px;color:var(--muted);">
-          <div>No PDF was produced due to a LaTeX error.</div>
+          <div>No PDF was produced.</div>
           <button class="primary" onclick="openLatexFixInPartner()">🧠 Diagnose &amp; Fix in AI Partner →</button>
         </div>
       `}
 
       <details style="flex-shrink:0;background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:3px 8px;">
         <summary style="font-size:11px;color:var(--muted);cursor:pointer;font-weight:600;display:flex;justify-content:space-between;align-items:center;">
-          <span>▸ pdflatex log</span>
+          <span>▸ Build log</span>
           ${lastPdfResult.error_info && lastPdfResult.error_info.message ? `<span style="color:var(--red);font-weight:700;">${escapeHtml(lastPdfResult.error_info.message.slice(0, 60))}</span>` : ""}
         </summary>
         <pre style="font-size:11px;color:var(--muted);white-space:pre-wrap;max-height:140px;overflow-y:auto;margin:6px 0 2px;">${(lastPdfResult.log || "").replace(/</g, "&lt;")}</pre>
@@ -5199,7 +5209,7 @@
   }
 
   function llmProvName(p) {
-    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT plan" : "Local vLLM";
+    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT sign-in" : "Local vLLM";
   }
 
   let cgStatus = null;
@@ -5254,13 +5264,13 @@
       ? `<a class="primary" style="display:inline-block;padding:4px 10px;border-radius:6px;" href="${escapeHtml(st.usage_url)}" target="_blank" rel="noopener">Manage usage</a>` : "";
     const crypto = st.crypto_available === false ? `<div style="color:var(--red);">Install the optional package on the server: <code>pip install cryptography</code></div>` : "";
     const ack = (st.state === "usage_authorized" && !localStorage.getItem("cowriter_chatgpt_ack"))
-      ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>You're using your ChatGPT plan</strong><br/>Requests from Cowriter count against your ChatGPT usage limits.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
+      ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>ChatGPT authorization detected</strong><br/>Inference requests send manuscript context to OpenAI.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
     const remote = cgLogin ? `<details open style="margin-top:6px;"><summary>Browser did not open?</summary>
       <div style="word-break:break-all;">Open this link on the machine running your browser, signing in on OpenAI's site only:<br/><input readonly style="width:100%;" value="${escapeHtml(cgLogin.auth_url)}" onclick="this.select()"/>
       <small>The sign-in returns to <code>127.0.0.1:${cgLogin.port}</code> on the Cowriter host. On a remote host, forward that port (<code>ssh -L ${cgLogin.port}:127.0.0.1:${cgLogin.port} host</code>) or sign in on your laptop with <code>chatgpt_login.py</code> (see README).</small></div></details>` : "";
     const accounts = (st.profiles || []).length > 1 ? `<select onchange="chatgptSelect(this.value)" style="width:100%;margin:4px 0;">${st.profiles.map(p => `<option value="${escapeHtml(p.id)}" ${acct && p.id === acct.id ? "selected" : ""}>${escapeHtml(p.label || p.id)}${p.sharing ? "" : " (signed out)"}</option>`).join("")}</select>` : "";
     return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;display:${cfg.provider === "chatgpt" ? "block" : "none"};">
-      <div style="font-weight:700;">Use your ChatGPT plan</div>
+      <div style="font-weight:700;">ChatGPT sign-in (experimental)</div>
       <div style="margin:4px 0;">${labels[st.state] || st.state}${acct && acct.email ? ` &mdash; ${escapeHtml(acct.email)}` : ""}</div>
       ${errMsg}${crypto}${ack}${accounts}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -5270,7 +5280,7 @@
         ${limit}
         <a href="${escapeHtml(st.usage_url || "https://chatgpt.com/settings/usage")}" target="_blank" rel="noopener" style="align-self:center;">Manage usage</a>
       </div>${remote}
-      <small>Sign-in happens on OpenAI's site; Cowriter never sees your password. Plan usage is for local, open-source projects. Tokens stay in a private file outside your thesis project.</small>
+      <small>Sign-in happens on OpenAI’s site. Cowriter’s eligibility for this integration is unverified. Tokens stay in a private file outside your thesis project.</small>
     </div>`;
   }
 
@@ -6537,7 +6547,7 @@
     const activeProv = (llmStatus && llmStatus.config && llmStatus.config.provider) || "local_vllm";
     const activeModelsList = (llmStatus && llmStatus.available_models) || [modelName];
     const badgeLabel = activeProv === "chatgpt"
-      ? (isOnline ? "● Using ChatGPT plan" : "○ ChatGPT: sign in")
+      ? (isOnline ? "● ChatGPT authorized" : "○ ChatGPT: sign in")
       : activeProv === "openrouter"
       ? (isOnline ? "● OpenRouter Online" : (llmStatus && llmStatus.config && llmStatus.config.openrouter_logged_in ? "○ OpenRouter Offline" : "○ OpenRouter: log in"))
       : activeProv === "vscode_bridge"
@@ -6555,7 +6565,7 @@
             <option value="local_vllm" ${activeProv !== 'vscode_bridge' && activeProv !== 'openrouter' && activeProv !== 'chatgpt' ? 'selected' : ''}>vLLM</option>
             <option value="vscode_bridge" ${activeProv === 'vscode_bridge' ? 'selected' : ''}>Copilot</option>
             <option value="openrouter" ${activeProv === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
-            <option value="chatgpt" ${activeProv === 'chatgpt' ? 'selected' : ''}>ChatGPT plan</option>
+            <option value="chatgpt" ${activeProv === 'chatgpt' ? 'selected' : ''}>ChatGPT sign-in (experimental)</option>
           </select>
           ${activeProv === 'chatgpt' ? `<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" style="font-size:11px;">Manage usage</a>` : ''}
           <select style="font-size:11px;padding:2px 6px;width:auto;max-width:155px;" title="Select active LLM model" onchange="quickSwitchLlmBackend('${activeProv}', this.value)">

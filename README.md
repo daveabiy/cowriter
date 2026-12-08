@@ -5,15 +5,18 @@
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![TeX Live](https://img.shields.io/badge/LaTeX-TeX%20Live-008080?style=for-the-badge&logo=latex&logoColor=white)](https://www.tug.org/texlive/)
-[![Tests](https://img.shields.io/badge/tests-115%20passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![CI](https://github.com/daveabiy/cowriter/actions/workflows/ci.yml/badge.svg)](https://github.com/daveabiy/cowriter/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/core-python%20stdlib%20only-blueviolet?style=for-the-badge)](docs/README.md#system-architecture)
 [![License: AGPL-3.0 / Apache-2.0](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20Apache--2.0-blue?style=for-the-badge)](LICENSE)
 
 <br/>
 
-> **"Write in your own voice. Let AI ask the tough questions a great advisor or reviewer would ask."**
+Cowriter is a local-first writing and review studio for research manuscripts in LaTeX.
+Open an existing project to navigate its source as editable cards, inspect equations and
+citations, and compile a PDF when TeX and the sandbox are available. An optional AI
+partner asks questions about your evidence and reasoning so you can revise in your own words.
 
-Cowriter breaks long LaTeX chapters into **small, one-paragraph-at-a-time cards**. Instead of rewriting your paper for you, it asks pointed questions, checks your math and citations live, and saves edits back to the exact lines you changed—**never messing up your formatting or overwriting your voice**.
+Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
 
 <br/>
 
@@ -21,7 +24,7 @@ Cowriter breaks long LaTeX chapters into **small, one-paragraph-at-a-time cards*
 
 <br/>
 
-[Quickstart](#-try-it-in-30-seconds) •
+[Quickstart](#quickstart) •
 [What to Click](#-what-to-click-for-each-task) •
 [Visual Tour](#-visual-tour) •
 [AI Backends](#-pick-your-ai-backend) •
@@ -39,22 +42,31 @@ Cowriter breaks long LaTeX chapters into **small, one-paragraph-at-a-time cards*
 | Break LaTeX comments, spacing, and custom macros | **Safe exact-line saves** — touches only the lines you edit, with automatic backups |
 | Only see a pasted snippet at a time | **Knows your whole project** — follows `\input` files, `\label`/`\ref`, and figures |
 | Invent fake papers and broken citations | **Grounded citations** — checks your real `.bib` file and local OpenAlex exports |
-| Heavy desktop installs or cloud lock-in | **Lightweight & private** — runs locally with standard Python only |
+| Heavy desktop installs or cloud lock-in | **Local editor** — the core server uses standard Python |
 
 ---
 
-## 🚀 Try It in 30 Seconds
+## Quickstart
 
-You only need **Python 3.12+** (plus TeX Live if you want the live PDF preview). Try it right away on the bundled demo paper:
+From a Bash shell with Python 3.12 or later, clone the repository and create an environment.
 
 ```bash
-git clone https://github.com/daveabiy/cowriter.git && cd cowriter
-python3 -m venv .venv && source .venv/bin/activate
-COWRITER_PROJECT=$PWD/demo ./run.sh --fg
+git clone https://github.com/daveabiy/cowriter.git
+cd cowriter
+python3 -m venv .venv
+source .venv/bin/activate
+python -m cowriter.doctor --project demo
+COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
 ```
 
-Open **[http://127.0.0.1:8765](http://127.0.0.1:8765)** in your browser.
-To open your own thesis or paper, set `COWRITER_PROJECT=/path/to/your/paper` (the folder containing its main `.tex` file). The [bundled quickstart manuscript](demo/README.md) starts at `demo/main.tex`. Use Section PDF or Full Chapter to compile the entire document; Block PDF compiles only the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape.
+Open the URL printed by the launcher (normally http://127.0.0.1:8765). Choose
+the demo's `main.tex` in the outline and use **Tools** to switch from Calm Mode
+to Full Studio. Follow the [demo walkthrough](demo/README.md) to check a citation,
+review the synthetic example, and save a practice edit. Core editing works without
+an AI account. For PDF preview, install the [optional TeX and sandbox tools](docs/README.md#installation-options).
+
+Stop the foreground server with Ctrl+C. To open a personal project, set
+`COWRITER_PROJECT=/path/to/your/paper` when launching Cowriter.
 
 To convert EPS images separately, run `python cowriter/eps_to_pdf.py path/to/image.eps`. The PDF is created alongside the EPS; existing PDFs are not overwritten. Ghostscript and bubblewrap are required.
 
@@ -120,9 +132,9 @@ Open **🧠 AI Partner → 📓 Log & Model** to switch providers any time—no 
 | Backend | Best for | Privacy / Cost |
 | :--- | :--- | :--- |
 | **OpenRouter** | Easiest laptop setup (ChatGPT, Claude, Gemini with one key) | Pay-per-use; sent to OpenRouter |
-| **Continue with ChatGPT** | Using your existing ChatGPT Plus/Pro/Business plan locally | Uses your plan limits; sent to OpenAI |
-| **GitHub Copilot Bridge** | Already using Copilot inside VS Code | Covered by your Copilot plan |
-| **Local vLLM / Ollama / LM Studio** | Private drafts, local GPUs, or shared HPC cluster nodes | 100% local — nothing leaves your machine |
+| **Continue with ChatGPT** | Experimental account sign-in | Eligibility unverified; prompts go to OpenAI when enabled |
+| **GitHub Copilot Bridge** | Already using Copilot inside VS Code | Depends on your GitHub Copilot account and model limits |
+| **Local vLLM / Ollama / LM Studio** | Private drafts, local GPUs, or shared HPC cluster nodes | Prompts go to the configured endpoint, which may be on another host |
 
 👉 See **[Step-by-Step AI Backend Setup](docs/README.md#choose--set-up-an-ai-backend)** (including shared cluster vLLM `--share` mode and remote ChatGPT sign-in).
 
@@ -147,16 +159,18 @@ Everything else lives in the **[Detailed Guide (`docs/README.md`)](docs/README.m
 
 Cowriter uses a hybrid open-source license designed to maximize academic reuse while keeping the integrated studio open:
 
-- **Cowriter Studio** (`cowriter/` except `cowriter/parser/`, `bridge/`, `scripts/`): **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — free for academic and commercial use; modifications and network-deployed derivatives must be shared under AGPL-3.0-or-later ([LICENSE](LICENSE), [LICENSES/AGPL-3.0-or-later.txt](LICENSES/AGPL-3.0-or-later.txt)).
+- **Cowriter Studio** (`cowriter/` outside the standalone parser, plus the bridge, scripts, launchers, and original demo): **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — free for academic and commercial use; distribution and modified network services have source-sharing obligations under the license ([LICENSE](LICENSE), [LICENSES/AGPL-3.0-or-later.txt](LICENSES/AGPL-3.0-or-later.txt)).
 - **Standalone LaTeX Parser** (`cowriter/parser/`): **Apache License 2.0 (`Apache-2.0`)** — permissive reuse in academic pipelines and external tools ([cowriter/parser/LICENSE](cowriter/parser/LICENSE), [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [NOTICE](NOTICE)).
 - Prior releases (`v0.1.0` and earlier) remain available under `Apache-2.0`.
+
+Editing a manuscript with Cowriter leaves its existing license and ownership with its rights holders.
 
 Contributions are welcome under [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBUTOR_CLA.md](CONTRIBUTOR_CLA.md). See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ```bibtex
 @software{cowriter2026,
-  author    = {Dawit Hailu},
-  title     = {Cowriter: Socratic Co-Writing and Lossless Semantic Studio for LaTeX},
+  author    = {{daveabiy}},
+  title     = {Cowriter: a question-driven LaTeX co-writing studio},
   year      = {2026},
   publisher = {GitHub},
   url       = {https://github.com/daveabiy/cowriter}

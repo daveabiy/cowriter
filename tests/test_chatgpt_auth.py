@@ -114,6 +114,12 @@ def mgr(tmp_path):
 
 
 def _start(mgr, **kw):
+    # These three tests require a real loopback callback listener.
+    from cowriter.doctor import check_port
+
+    available, message = check_port(0)
+    if not available:
+        pytest.skip(message)
     info = mgr.start_login(launch_browser=False, preferred_port=0, **kw)
     return info, mgr._pending[info["login_id"]]
 

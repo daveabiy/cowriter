@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added Cowriter Doctor for local project, Python, TeX, sandbox, and port diagnostics.
+- Expanded the onboarding guide with standalone research and advanced LaTeX examples.
+- PDF preview identifies the build source and reports bibliography and sandbox failures.
+- CI installs optional authentication test dependencies and compiles the bundled examples.
+- Documented experimental ChatGPT sign-in, provider data flow, and release verification.
+
 ## 0.2.0 (2026-12-04)
 
 - **Hybrid open-source licensing:** Effective from `0.2.0` onward, the integrated Cowriter Studio (`cowriter/` excluding `cowriter/parser/`, `bridge/`, `scripts/`) is licensed under **GNU AGPL-3.0-or-later**, while the standalone LaTeX parser (`cowriter/parser/`) remains under **Apache-2.0**. Prior releases (`0.1.0` and earlier) remain available under Apache-2.0 (non-retroactive). Added `LICENSES/`, `CONTRIBUTOR_CLA.md` (non-assignment CLA), `RELEASE_CHECKLIST.md`, SPDX headers, and automated licensing compliance tests (`tests/test_licensing.py`).

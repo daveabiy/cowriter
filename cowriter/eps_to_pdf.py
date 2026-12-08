@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Convert EPS images to PDFs alongside the originals."""
 
 import argparse

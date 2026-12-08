@@ -1,0 +1,28 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Results and limitations}
+\begin{table}[htbp]
+\centering
+\caption{Second component estimates from two synthetic observations.}
+\label{tab:ridge}
+\begin{tabular}{lrr}
+Noise & Direct inverse & Penalized estimate \\
+\hline
+$0.0$ & $1.00$ & $0.50$ \\
+$0.1$ & $2.00$ & $1.00$ \\
+\end{tabular}
+\end{table}
+\begin{figure}[htbp]
+\centering
+% Each rule has the same measurement scale.
+\begin{tabular}{rl}
+Truth & \rule{20mm}{2pt}\\
+Direct inverse & \rule{40mm}{2pt}\\
+Penalized estimate & \rule{20mm}{2pt}
+\end{tabular}
+\caption{Comparisons under the larger perturbation in Table~\ref{tab:ridge}.}
+\end{figure}
+% Review exercise: identify a missing comparison before accepting this claim.
+Equation~\ref{eq:ridge} should improve estimates whenever measurements
+are noisy. The two rows represent individual perturbations, so they give
+no estimate of the distribution of reconstruction error. Try adding a
+negative perturbation and checking whether the same penalty helps.

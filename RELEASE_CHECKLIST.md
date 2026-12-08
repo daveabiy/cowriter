@@ -1,18 +1,21 @@
-# Cowriter Studio — Release Checklist
+# Cowriter Studio release checklist
 
-Before tagging and publishing a new release (e.g. `v0.2.0`):
-
-1. **Tests & CI**
-   - Run full test suite (`python3 -m pytest -q`) including `tests/test_security.py` and `tests/test_licensing.py`.
-   - Confirm CI workflow passes on the release commit.
-2. **Licensing & IP Compliance**
-   - Confirm `LICENSE` (root, `AGPL-3.0-or-later`), `cowriter/parser/LICENSE` (`Apache-2.0`), `LICENSES/AGPL-3.0-or-later.txt`, `LICENSES/Apache-2.0.txt`, and `NOTICE` are present and unmodified from canonical texts.
-   - Confirm `CITATION.cff`, `bridge/package.json`, `README.md`, and source `SPDX-License-Identifier` headers match the hybrid license boundary.
-   - Confirm `CONTRIBUTOR_CLA.md` is present and all substantive external PRs included CLA acceptance.
-   - Verify prior release Apache-2.0 notices (`v0.1.0` and earlier) remain intact in `NOTICE` and Git history.
-3. **Security & Privacy**
-   - Confirm no secrets, tokens, or private institutional paths appear in tracked files.
-   - Review `SECURITY.md` for accuracy against current defaults (loopback-only bind, `bwrap` fail-closed compilation, `-no-shell-escape`).
-4. **Changelog & Tag**
-   - Move `Unreleased` items in `CHANGELOG.md` under the new version heading with release date.
-   - Create annotated tag (`git tag -a vX.Y.Z -m "Cowriter X.Y.Z"`) and publish release notes.
+- [ ] Create a fresh Python environment on the reference platform. Run the
+  README quickstart and Doctor. Verify a clean launch without provider credentials.
+- [ ] Open and edit a copy of the starter in a browser. Verify navigation,
+  equation rendering, citation lookup, draft save, and backup restore.
+- [ ] Compile the starter with Cowriter's default sandbox enabled. Record
+  TeX versions, the effective source file, and the resolved bibliography.
+- [ ] Confirm CI passes and review every skip. Record real compilation and
+  browser results separately from mocked tests.
+- [ ] Check documentation paths, shell commands, dependency and platform
+  notes, provider eligibility wording, and runtime screenshots.
+- [ ] Review third-party files and network-loaded assets. Verify the licenses
+  in LICENSE, LICENSES, cowriter/parser/LICENSE, NOTICE, and bridge/package.json.
+  Check CLA acceptance for substantive external contributions.
+- [ ] Review SECURITY.md against current defaults and check the release diff
+  for secrets, private paths, and unintended artifacts.
+- [ ] Reconcile the proposed version, CHANGELOG.md, CITATION.cff, and the
+  repository's published tags and releases. Validate CITATION.cff.
+- [ ] Draft notes covering changes, upgrade steps, and known limitations.
+  Create the tag and publish only after maintainer approval.

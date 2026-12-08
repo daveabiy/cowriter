@@ -43,3 +43,27 @@ pdflatex -no-shell-escape -halt-on-error main.tex
 
 The resulting `main.pdf` contains the complete manuscript with resolved
 references.
+
+## Additional projects
+
+Launch each example separately from the repository root with its directory
+as the project.
+
+| Project directory | Material to review |
+| --- | --- |
+| [examples/research](examples/research/main.tex) | A regularized inverse problem with explicit assumptions, synthetic results, and a claim to challenge |
+| [examples/advanced](examples/advanced/main.tex) | Nested inputs, a theorem and proof, custom notation, subfigures, a Unicode word, and verbatim text |
+
+Use the same direct compilation sequence from within either directory.
+The advanced example uses the TeX Live subcaption package.
+
+## Save and recover a practice edit
+
+Open **Tools**, select a card in the outline, and try **Zoomed** for an
+individual block. Use **Live Render** and **Citations** to inspect the worked
+example. The citation key should resolve to the entry for Savitzky and Golay.
+Select the discussion card, revise its accuracy claim, and choose **Save
+Draft**. Reopen the card to confirm the revision. Cowriter keeps backups in
+the project’s state directory. See the [backup guide](../docs/README.md#privacy-security--backups)
+before restoring a version. Open **Run PDF** and choose **Full Chapter**
+from the root file to preview the assembled starter.

@@ -41,7 +41,7 @@ Open **`http://127.0.0.1:8765`** in your browser. This environment also installs
 
 `./run.sh` without `--fg` starts the server in the background; stop it with `./run.sh --stop`. If port `8765` is busy, it tries the next five ports and prints the one it chose.
 
-The [bundled quickstart manuscript](../demo/README.md) starts at `demo/main.tex`. Select Section PDF or Full Chapter to compile the entire document; Block PDF only compiles the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape. This supports up to 16 EPS images per compile.
+The [bundled quickstart manuscript](../demo/README.md) starts at `demo/main.tex`. **Run PDF → Block** previews the selected block. **Section** builds the selected source file with its own or inherited preamble. **Full Chapter** builds the selected chapter root and its inputs. To compile the assembled demo, start from the root `main.tex`. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape. This supports up to 16 EPS images per compile.
 
 For documents in a subdirectory, previews and repairs also search beside the selected document for local classes, inputs, figures and bibliography files; the project root remains the first search location.
 
@@ -49,15 +49,20 @@ In AI Partner → LaTeX Fix, review a validated repair's diff before applying it
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.
 
-#### Requirements for the `refiner` Environment
+#### Dependencies by feature
 
-| Use case | Software / packages | Hardware |
+| Use case | Software / packages | Notes |
 | :--- | :--- | :--- |
-| **Core Studio + Voice** *(included in `environment.yml`)* | Python 3.12, `faster-whisper`, `piper-tts` | Any laptop/desktop CPU; ~2 GB RAM |
-| **Continue with ChatGPT** *(optional)* | `pip install cryptography` | CPU only |
-| **Live PDF & Isolated Smart Repair** *(optional)* | TeX Live (`pdflatex`, `bibtex`, optional `xelatex`/`lualatex`/`kpsewhich`) + Linux `bubblewrap` (`bwrap`) | CPU only |
-| **Running test suite** *(dev)* | `pip install pytest` | CPU only |
-| **Self-hosted vLLM (`serve_llm.sh`)** *(optional)* | `pip install vllm` (plus optional `flashinfer-python` for FP8/MoE kernels) | NVIDIA GPU with recent CUDA driver (e.g., 1–2× 40–80 GB GPUs for ~32B models; 4× 80–96 GB GPUs for ~235B FP8 models) |
+| Core Studio | Python 3.12+ from a venv or Conda | Standard library |
+| Launcher | Bash | Prints the active local URL |
+| PDF and isolated repair | TeX Live, BibTeX, and functioning Linux bubblewrap namespaces | Install XeLaTeX, LuaLaTeX, or Biber when the manuscript needs them |
+| EPS conversion | Ghostscript (executable or library) and bubblewrap | PDF figures need no EPS conversion |
+| Experimental ChatGPT sign-in | `cryptography` and provider authorization | Check eligibility separately |
+| Other AI backends | A provider credential, authorized VS Code bridge, or compatible inference endpoint | Core editing can continue without AI |
+| Voice transcription | `faster-whisper` and a transcription model | Optional |
+| Read-aloud | `piper-tts` and voice files | Optional |
+| Test suite | `pytest` plus the tools for each optional feature | CI reports skips |
+
 
 > **Tip:** To keep `refiner` lightweight on machines that do not host local models, leave `vllm` uninstalled in `refiner` and point `VLLM_PYTHON` in `.env` to a separate GPU environment that has `vllm`.
 
@@ -72,6 +77,24 @@ source .venv/bin/activate
 export COWRITER_PROJECT=/path/to/your/thesis
 PYTHONPATH=cowriter python3 cowriter/server.py --port 8765
 ```
+
+Activate the existing environment with `source .venv/bin/activate` and verify
+it with `python -c "import sys; print(sys.executable)"`. Diagnose the demo before
+launch with `python -m cowriter.doctor --project demo`. Doctor checks the active
+environment and local tools. It leaves project files alone and only attempts
+a loopback inference connection when asked with `--probe-local-ai`.
+
+Linux is the reference environment. WSL2 is a candidate for the Bash workflow,
+subject to the Doctor sandbox check. Native Windows and macOS have no verified
+launcher and sandbox path here. On Debian/Ubuntu, install the system packages
+`python3-venv` for environment creation, and `texlive-latex-recommended`,
+`texlive-latex-extra` and `bubblewrap` for the example documents and PDF preview.
+Install Ghostscript separately for EPS conversion.
+
+For updates, stop Cowriter, preserve a backup of your manuscript and
+`COWRITER_HOME`, and update the code checkout separately. When a stable tag
+is available, use `git clone --branch TAG https://github.com/daveabiy/cowriter.git`
+with the tag listed by the project.
 
 ### Option C: HPC / DESY Maxwell Cluster
 
@@ -102,9 +125,9 @@ Cowriter works with any OpenAI-compatible chat endpoint. Pick **one** backend be
 | Backend | Best for | Cost / Privacy | Setup |
 | :--- | :--- | :--- | :--- |
 | **OpenRouter** | Easiest laptop setup; access ChatGPT, Claude, Gemini, and more with one key | Pay per use; text is sent to OpenRouter and the model vendor | Create a key at [openrouter.ai](https://openrouter.ai) |
-| **Continue with ChatGPT** | Using your existing ChatGPT Plus / Pro / Business plan locally | Uses your ChatGPT plan limits (no API billing); text goes to OpenAI | `pip install cryptography`, then sign in |
-| **GitHub Copilot Bridge** | You already use Copilot inside VS Code | Covered by your Copilot plan | Install [`bridge/`](../bridge/) in VS Code and click Allow |
-| **Local vLLM / Ollama / LM Studio** | Sensitive drafts, or you have a GPU / cluster | Everything stays on your machine or cluster | Point `LLM_BASE_URL` in `.env` at your server |
+| **Continue with ChatGPT** | Experimental account sign-in | Eligibility unverified; inference sends prompts to OpenAI | `pip install cryptography`, then sign in |
+| **GitHub Copilot Bridge** | You already use Copilot inside VS Code | Depends on your GitHub Copilot account and model limits | Install [`bridge/`](../bridge/) in VS Code and click Allow |
+| **Local vLLM / Ollama / LM Studio** | Sensitive drafts, or you have a GPU / cluster | Prompts go to the configured endpoint | Point `LLM_BASE_URL` in `.env` at your server |
 
 ### OpenRouter (Step by Step)
 
@@ -124,9 +147,16 @@ export OPENROUTER_API_KEY=sk-or-v1-...        # takes priority over a saved key
 
 Your key is stored in `~/.cowriter/<project>-<hash>/state/openrouter_key.json` with owner-only permissions (`0600`) and is never sent back to the browser. Click **Log out** in the same box to delete it. If OAuth login is rejected on a forwarded or non-standard port, paste your key directly—it works the same way.
 
-### Continue with ChatGPT (Your Plan)
+### Continue with ChatGPT (experimental)
 
-Uses OpenAI's documented OAuth Authorization Code + PKCE + OIDC flow ("Sign in with ChatGPT", plan usage for open-source local apps). You sign in only on OpenAI's website; Cowriter never sees your password or cookies. It calls `https://api.openai.com/v1/responses` with `store:false` and streaming, discovers models from `/v1/models`, never uses undocumented web endpoints, and never falls back to a paid API if your plan limit is reached (the UI shows **Manage usage**).
+This integration uses an OAuth flow implemented in Cowriter. Provider support for
+this application and account eligibility remain unverified. A ChatGPT subscription
+and OpenAI API billing are separate. [OpenAI billing documentation](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
+
+When this route is enabled, Cowriter sends inference requests to OpenAI and asks
+the Responses API for `store:false`. The request flag alone establishes no broader
+retention guarantee. This route surfaces authorization and usage-limit errors
+instead of switching to a paid API key.
 
 1. Install `cryptography` so Cowriter can verify the ID-token signature: `pip install cryptography`.
 2. Open **🧠 AI Partner → 📓 Log & Model**, select **Continue with ChatGPT**, click **Continue with ChatGPT**, and allow plan usage.
@@ -138,7 +168,13 @@ Credentials live in `~/.config/cowriter/chatgpt/` (override with `COWRITER_CHATG
 - forward the callback port: `ssh -L 1455:127.0.0.1:1455 user@host` (the UI displays the exact port and link), then click the button; or
 - sign in on your laptop: copy `cowriter/chatgpt_auth.py` and `cowriter/chatgpt_login.py` to your laptop, run `python chatgpt_login.py USER@host`, and run the printed `scp` commands.
 
-*Notes & limits:* Intended for open-source local personal projects; temperature and max-token controls are not supported on this route; structured output relies on prompting; figure analysis works only if the selected model accepts images; CI tests are mocked (verify live with sign in → list models → one question → sign out).
+*Notes & limits:* The provider documents a flow for eligible open-source local apps.
+[OpenAI sign-in documentation](https://developers.openai.com/siwc/token-sharing-open-source)
+
+Temperature and max-token controls are unavailable on this route. Structured
+output relies on prompting. Figure analysis requires an image-capable model.
+The tests substitute provider responses. A live verification requires an
+eligible account to sign in, list models, request a question, and sign out.
 
 ### GitHub Copilot Bridge
 
@@ -227,6 +263,16 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 | PDF preview says `pdflatex not found` | Install TeX Live, run `module load maxwell texlive` on Maxwell, or set `TEXLIVE_BIN` in `.env`. |
 | Updates not visible after `git pull` | Restart the Cowriter server; Python code is loaded once at startup. |
 
+| Python or environment command fails | Run `python3 --version`. Install a supported interpreter and its venv package, create `.venv`, then run `source .venv/bin/activate` from the repository root. |
+| Outline is empty or shows a different project | Run `python -m cowriter.doctor --project /path/to/your/paper`, check for a root document, and relaunch with that directory in `COWRITER_PROJECT`. |
+| PDF shows the wrong content | Check the selected file and source shown in **Run PDF**. Use **Full Chapter** for a chapter root with inputs, and choose the top-level manuscript for the complete document. |
+| BibTeX fails or citations stay unresolved | Check **Build log** for missing BibTeX, database or style files, invalid entries, or mismatched citation keys. |
+| Bubblewrap is missing or installed but blocked | Run Doctor. Install the system package or use a Linux host that permits the required namespaces. Editing is still available. |
+| Figure, class, or package missing | Read the first missing filename in the build log. Check project-relative paths and case. Install the corresponding TeX package or restore the project-local dependency. For EPS also check Ghostscript. |
+| Undefined control sequence | Check the spelling and whether the selected document includes the preamble defining the command. Test **Full Chapter** from the intended root. |
+| ChatGPT authorization rejected | Review the displayed sign-in status and provider eligibility. Use local editing or configure a separate backend explicitly. |
+| WSL project is unreadable or edits fail | Check ownership and write permissions. Reproduce in a copy on the Linux filesystem to distinguish Windows mount behavior from a project error. |
+
 ---
 
 ## System Architecture
@@ -235,7 +281,7 @@ Cowriter separates its **zero-dependency LaTeX parser** (`cowriter/parser/`) fro
 
 ```mermaid
 flowchart TB
-    subgraph Storage ["📁 Your Local Files (100% Private)"]
+    subgraph Storage ["📁 Local Project and State"]
         TEX["📄 LaTeX Source<br/>(main.tex + chapters/*.tex)"]
         BIB["📚 Bibliography<br/>(references.bib)"]
         CORPUS["📑 Paper Corpus<br/>(OpenAlex CSV Exports)"]
@@ -378,7 +424,16 @@ git -C ~/cowriter-projects/<project-id> push origin main
 - **Clean Git repo:** Review states, questions, chat logs, and rolling backups are stored in `~/.cowriter/<project>-<hash>/`, never inside your thesis folder.
 - **Safe line-range saves & conflict checks:** Before saving, Cowriter verifies the file hasn't changed on disk since you loaded it. If it has, it asks before overwriting.
 - **Automatic rolling backups:** Every save creates a timestamped backup in `~/.cowriter/<project>-<hash>/state/backups/` named `YYYYMMDD_HHMMSS__<path with / replaced by __>` (keeping the newest 50 per file). To restore one, copy it over the file in your project.
-- **Where your text goes:** With local vLLM, Ollama, or LM Studio, nothing leaves your machine or cluster. With OpenRouter, ChatGPT, or GitHub Copilot, your active block is sent to that provider—only choose cloud backends for text you are comfortable sharing with them.
+- **Where your text goes:** When you request AI assistance, Cowriter sends the task
+  prompt to the selected backend. A prompt can include the active text, nearby
+  manuscript context, previous discussion, and an image for figure analysis.
+  Local inference stays on the configured host. OpenRouter and its selected
+  model provider, OpenAI, or the GitHub Copilot bridge receive the request when
+  selected. Online literature searches send your query to the remote index,
+  Overleaf sync exchanges files with Overleaf, and the browser fetches KaTeX
+  assets from jsDelivr. Local editing and bibliography lookup work without
+  enabling an AI backend. **Offline questions** are generated by built-in
+  rules and are labelled separately from model output.
 
 ---
 
@@ -396,16 +451,23 @@ module load maxwell mamba && mamba activate refiner
 python3 -m pytest -q
 ```
 
-Expected output:
-
-```text
-........................................................................ [ 62%]
-...........................................                              [100%]
-115 passed, 1 skipped in 0.50s
-```
-
-*(The 1 skipped test runs automatically when `cryptography` is installed.)*
+For optional authentication tests, install `cryptography` in the same environment.
+For real builds, install TeX Live, BibTeX, and the packages used by the demos.
+Sandbox integration tests also need functioning bubblewrap namespaces. The
+pytest summary reports which tests were skipped and why when run with
+`python -m pytest -q -rs`.
 
 ---
 
 [← Back to main README](../README.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md)
+
+
+## Citation and archived versions
+
+Use [CITATION.cff](../CITATION.cff) for citation metadata and the
+[README example](../README.md#-license--citation) for BibTeX. For reproducible
+analysis, record the tag or exact commit you ran. If the maintainers enable
+Zenodo archiving, associate the repository with Zenodo, publish a versioned
+GitHub release, then record the DOI Zenodo assigns to that version. Verify
+the archived title, author, date, and licenses before adding the DOI to the
+version's citation.

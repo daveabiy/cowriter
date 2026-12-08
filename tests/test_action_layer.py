@@ -149,7 +149,9 @@ class ServerGlueTests(unittest.TestCase):
             captured["model"] = json.loads(req.data)["model"]
             return Resp()
 
-        with patch.object(app, "probe_local_llm_models", return_value=status), \
+        with patch.object(app, "get_effective_llm_config", return_value=status["config"]), \
+             patch.object(app, "load_state", return_value={}), \
+             patch.object(app, "probe_local_llm_models", return_value=status), \
              patch.object(app.urllib.request, "urlopen", fake_urlopen):
             app.call_local_llm([{"role": "user", "content": "x"}], task="triage")
             self.assertEqual(captured["model"], "claude-haiku-5.5")
