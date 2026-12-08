@@ -17,4 +17,4 @@ body:
     id: env
     attributes:
       label: Environment
-      description: Python version, OS, LLM backend, and the tail of `~/.cowriter/server-<port>.log` (remove keys or private text).
+      description: Include the Doctor summary, preview mode or browser, and first relevant error. Remove credentials and private text.

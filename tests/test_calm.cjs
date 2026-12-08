@@ -32,6 +32,7 @@ async function main() {
     let data = {};
     if (url.pathname === '/api/structure') data = {repository_id:'isolated-browser-test',chapters:[{id:'chapter_test',files:[file]}]};
     else if (url.pathname === '/api/llm_status') data = {online:true,available_models:['fixture'],config:{model:'fixture'}};
+    else if (url.pathname === '/api/llm_diagnostics' && route.request().method() === 'GET') data = {calls:[],quality_mode:'fast'};
     else if (url.pathname === '/api/file') {
       if (delayLookup) {delayLookup = false;await new Promise(resolve => lookupRelease = resolve);}
       data = {blocks:structuredClone(blocks),citations:{}};

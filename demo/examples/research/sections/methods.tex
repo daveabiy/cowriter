@@ -1,0 +1,15 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Methods}
+We observe $\mathbf y=A\vecx+\boldsymbol\epsilon$, with
+$A=\operatorname{diag}(1,0.1)$ and true $\vecx=(1,1)^\top$.
+Compare the direct inverse with the minimizer of
+\begin{equation}
+  \norm{A\vecx-\mathbf y}^2 + \lambda\norm{\vecx}^2.
+  \label{eq:ridge}
+\end{equation}
+The penalty follows the ridge formulation~\cite{hoerl1970}.
+Take $\lambda=0.01$ and hold the first noise component at zero.
+For the second component use two fixed perturbations, $0$ and $0.1$.
+To reproduce the table, solve
+$(A^\top A+\lambda I)\widehat{\vecx}=A^\top\mathbf y$ and round the
+second component to two decimal places.

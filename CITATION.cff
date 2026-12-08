@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use Cowriter in your work, please cite it."
 title: "Cowriter: a question-driven LaTeX co-writing studio"
 type: software
+version: "0.3.0"
 authors:
   - alias: "daveabiy"
     orcid: "https://orcid.org/0009-0008-6817-2219"

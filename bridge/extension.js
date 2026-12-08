@@ -7,7 +7,9 @@ const os = require("os");
 const crypto = require("crypto");
 
 let server = null;
-let activePort = 8002;
+const DEFAULT_PORT = 8003;
+const DEFAULT_MODEL = "gpt-4o-mini";
+let activePort = DEFAULT_PORT;
 let statusBarItem = null;
 // Random per-session bearer token; Cowriter reads it from the state file.
 const BRIDGE_TOKEN = crypto.randomBytes(24).toString("hex");
@@ -43,82 +45,16 @@ function writeBridgeState(port, models) {
   }
 }
 
-let modelsCache = { at: 0, models: [], pending: null };
-const MODELS_TTL_MS = 60000;
+let authorizedModels = [];
 
-async function fetchCopilotModels() {
-  if (!vscode.lm || typeof vscode.lm.selectChatModels !== "function") {
-    return [];
+function pickModel(requestedId = DEFAULT_MODEL) {
+  if (authorizedModels.length === 0) {
+    throw new Error("Run 'Cowriter: Authorize & Test GitHub Copilot Bridge' in VS Code and allow access.");
   }
-  let models = await vscode.lm.selectChatModels({ vendor: "copilot" });
-  if (!models || models.length === 0) {
-    models = await vscode.lm.selectChatModels({});
-  }
-  return models || [];
-}
-
-async function listCopilotModels() {
-  const fresh = Date.now() - modelsCache.at < MODELS_TTL_MS;
-  if (modelsCache.models.length > 0) {
-    if (!fresh && !modelsCache.pending) {
-      modelsCache.pending = fetchCopilotModels()
-        .then((m) => {
-          if (m.length) modelsCache = { at: Date.now(), models: m, pending: null };
-        })
-        .catch(() => {})
-        .finally(() => {
-          modelsCache.pending = null;
-        });
-    }
-    return modelsCache.models;
-  }
-  const models = await fetchCopilotModels();
-  if (models.length) modelsCache = { at: Date.now(), models, pending: null };
-  return models;
-}
-
-async function pickModel(requestedId) {
-  const models = await listCopilotModels();
-  if (models.length === 0) {
-    throw new Error(
-      "No GitHub Copilot chat models found in VS Code. Make sure GitHub Copilot Chat is signed in and active."
-    );
-  }
-  if (requestedId) {
-    const reqLower = String(requestedId).toLowerCase();
-    const exact = models.find(
-      (m) =>
-        (m.id && m.id.toLowerCase() === reqLower) ||
-        (m.family && m.family.toLowerCase() === reqLower) ||
-        (m.name && m.name.toLowerCase() === reqLower)
-    );
-    if (exact) return exact;
-    const partial = models.find(
-      (m) =>
-        (m.id && m.id.toLowerCase().includes(reqLower)) ||
-        (m.family && m.family.toLowerCase().includes(reqLower)) ||
-        (m.name && m.name.toLowerCase().includes(reqLower))
-    );
-    if (partial) return partial;
-  }
-  // Prefer high-capability default models when none or unknown is requested
-  const preferred = [
-    "gemini-4-argon",
-    "claude-sonnet-5.5",
-    "claude-opus-5.5",
-    "gpt-6.2-sol",
-    "gpt-4o",
-    "claude-3.5-sonnet",
-  ];
-  for (const pref of preferred) {
-    const found = models.find(
-      (m) =>
-        (m.family && m.family.toLowerCase().includes(pref)) ||
-        (m.id && m.id.toLowerCase().includes(pref))
-    );
-    if (found) return found;
-  }
-  return models[0];
+  const exact = authorizedModels.find((model) => model.id === requestedId);
+  const family = authorizedModels.find((model) => model.family === requestedId);
+  if (exact || family) return exact || family;
+  throw new Error("Copilot model '" + requestedId + "' is unavailable. Select an available model in Cowriter.");
 }
 
 function extractTextContent(content) {
@@ -198,8 +134,7 @@ async function handleRequest(req, res) {
 
   if (req.method === "GET" && (url.pathname === "/v1/models" || url.pathname === "/models")) {
     try {
-      const models = await listCopilotModels();
-      writeBridgeState(activePort, models);
+      const models = authorizedModels;
       const data = models.map((m) => ({
         id: m.id || m.family,
         object: "model",
@@ -228,35 +163,40 @@ async function handleRequest(req, res) {
         const model = await pickModel(body.model);
         const lmMessages = buildLmMessages(body.messages || []);
         const cts = new vscode.CancellationTokenSource();
-        req.on("close", () => cts.cancel());
-
-        const response = await model.sendRequest(
-          lmMessages,
-          {
-            justification:
-              "Cowriter uses GitHub Copilot as your scientific Socratic writing partner, grammar/notation checker, and figure auditor.",
-          },
-          cts.token
-        );
-
-        let text = "";
-        for await (const fragment of response.text) {
-          text += fragment;
-        }
-
-        sendJson(res, 200, {
-          id: `chatcmpl-copilot-${Date.now()}`,
-          object: "chat.completion",
-          created: Math.floor(Date.now() / 1000),
-          model: model.id || model.family,
-          choices: [
+        const cancel = () => { if (!res.writableEnded) cts.cancel(); };
+        res.once("close", cancel);
+        try {
+          const response = await model.sendRequest(
+            lmMessages,
             {
-              index: 0,
-              message: { role: "assistant", content: text },
-              finish_reason: "stop",
+              justification:
+                "Cowriter uses GitHub Copilot as your scientific Socratic writing partner, grammar/notation checker, and figure auditor.",
             },
-          ],
-        });
+            cts.token
+          );
+
+          let text = "";
+          for await (const fragment of response.text) {
+            text += fragment;
+          }
+
+          sendJson(res, 200, {
+            id: `chatcmpl-copilot-${Date.now()}`,
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: model.id || model.family,
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: text },
+                finish_reason: "stop",
+              },
+            ],
+          });
+        } finally {
+          res.off("close", cancel);
+          cts.dispose();
+        }
       } catch (err) {
         const msg = String(err && err.message ? err.message : err);
         const hint =
@@ -298,22 +238,39 @@ function startBridgeServer(portToTry, maxRetries = 10) {
 
 async function authorizeInteractive() {
   try {
-    const model = await pickModel();
-    const cts = new vscode.CancellationTokenSource();
-    const resp = await model.sendRequest(
-      [vscode.LanguageModelChatMessage.User("Reply with 'OK'.")],
-      {
-        justification:
-          "Allow Cowriter to send Socratic writing & LaTeX review prompts to GitHub Copilot.",
-      },
-      cts.token
-    );
-    let out = "";
-    for await (const chunk of resp.text) {
-      out += chunk;
+    if (!server) throw new Error("The bridge listener could not start. Check the VS Code Extension Host log.");
+    if (!vscode.lm || typeof vscode.lm.selectChatModels !== "function") {
+      throw new Error("This VS Code version does not expose the language model API.");
     }
-    const models = await listCopilotModels();
-    writeBridgeState(activePort, models);
+    const models = await vscode.lm.selectChatModels({ vendor: "copilot" });
+    if (!models.length) {
+      authorizedModels = [];
+      writeBridgeState(activePort, authorizedModels);
+      throw new Error("No Copilot models are available. Install GitHub Copilot Chat in this VS Code host and sign in.");
+    }
+    const model = models.find((m) => m.id === DEFAULT_MODEL || m.family === DEFAULT_MODEL);
+    if (!model) {
+      authorizedModels = models;
+      writeBridgeState(activePort, authorizedModels);
+      vscode.window.showInformationMessage(
+        "Copilot models found. GPT-4o mini is unavailable, so no test prompt was sent. Select a model in Cowriter."
+      );
+      return;
+    }
+    const cts = new vscode.CancellationTokenSource();
+    let out = "";
+    try {
+      const resp = await model.sendRequest(
+        [vscode.LanguageModelChatMessage.User("Reply with 'OK'.")],
+        { justification: "Allow Cowriter to send scientific review prompts to GitHub Copilot." },
+        cts.token
+      );
+      for await (const chunk of resp.text) out += chunk;
+    } finally {
+      cts.dispose();
+    }
+    authorizedModels = models;
+    writeBridgeState(activePort, authorizedModels);
     vscode.window.showInformationMessage(
       `Cowriter Copilot Bridge authorized and ready on http://127.0.0.1:${activePort}/v1 (${models.length} Copilot models available, active test: ${model.id || model.family} -> ${out.trim().slice(0, 20)})`
     );
@@ -326,26 +283,16 @@ async function authorizeInteractive() {
 
 async function activate(context) {
   const cfgPort =
-    vscode.workspace.getConfiguration("cowriterBridge").get("port") || 8002;
+    vscode.workspace.getConfiguration("cowriterBridge").get("port") || DEFAULT_PORT;
   try {
     server = await startBridgeServer(Number(cfgPort));
-    const models = await listCopilotModels();
-    writeBridgeState(activePort, models);
-
-    if (vscode.lm && typeof vscode.lm.onDidChangeChatModels === "function") {
-      context.subscriptions.push(
-        vscode.lm.onDidChangeChatModels(async () => {
-          const updated = await listCopilotModels();
-          writeBridgeState(activePort, updated);
-        })
-      );
-    }
+    writeBridgeState(activePort, authorizedModels);
 
     statusBarItem = vscode.window.createStatusBarItem(
       vscode.StatusBarAlignment.Right,
       100
     );
-    statusBarItem.text = `$(hubot) Refiner Copilot :${activePort}`;
+    statusBarItem.text = `$(hubot) Cowriter Copilot :${activePort}`;
     statusBarItem.tooltip = `Cowriter GitHub Copilot Bridge active at http://127.0.0.1:${activePort}/v1 (Click to authorize/test)`;
     statusBarItem.command = "cowriterBridge.authorize";
     statusBarItem.show();
@@ -360,8 +307,7 @@ async function activate(context) {
       authorizeInteractive
     ),
     vscode.commands.registerCommand("cowriterBridge.status", async () => {
-      const models = await listCopilotModels();
-      writeBridgeState(activePort, models);
+      const models = authorizedModels;
       vscode.window.showInformationMessage(
         `Cowriter Copilot Bridge listening on http://127.0.0.1:${activePort}/v1 — ${models.length} Copilot models detected: ${models.map((m) => m.id || m.family).join(", ")}`
       );

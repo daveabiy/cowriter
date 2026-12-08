@@ -70,6 +70,18 @@ class EfficiencyTests(unittest.TestCase):
             result = app.diagnose_latex_compile_error("ch/test.tex", "error", {"message": "Missing dependency"}, 1, force=True)
         self.assertEqual(result["python_packages"], ["valid-package==1.2"])
 
+    def test_diagnosis_uses_actual_error_context_without_unrelated_macros(self):
+        err = {
+            "message": "Undefined control sequence.",
+            "log_excerpt": "chapter_preview.tex:22: Undefined control sequence.\n<argument> \\blacktriangleright",
+        }
+        with patch.object(app, "call_local_llm", return_value='{"explanation":"Check the marker.", "fixes":[]}') as llm:
+            app.diagnose_latex_compile_error("ch/test.tex", "unrelated log tail", err, 1)
+        prompt = llm.call_args.kwargs["messages"][1]["content"]
+        self.assertIn(err["log_excerpt"], prompt)
+        self.assertNotIn(app.MACRO_LEGEND, prompt)
+        self.assertIn("Do not invent missing macros", prompt)
+
     def test_grammar_cache_draft_and_force(self):
         with patch.object(app, "call_local_llm", return_value="[]") as llm:
             first = app.run_grammar_and_notation_check("ch/test.tex", 1)
@@ -97,13 +109,14 @@ class EfficiencyTests(unittest.TestCase):
 
     def test_routing_keeps_interview_model(self):
         cfg = app.get_effective_llm_config()
-        cfg.update(provider="vscode_bridge", model="frontier", routine_model="auto")
+        cfg.update(provider="vscode_bridge", model="frontier", routine_model="gpt-4o-mini")
         response = Mock()
         response.read.return_value = b'{"choices":[{"message":{"content":"ok"}}]}'
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         models = ["frontier", "gpt-4o-mini"]
-        with patch.object(app, "probe_local_llm_models", return_value={"config": cfg, "models": models}), \
+        with patch.object(app, "get_effective_llm_config", return_value=cfg), \
+             patch.object(app, "probe_local_llm_models", return_value={"config": cfg, "models": models}), \
              patch.object(app.urllib.request, "urlopen", return_value=response) as request:
             app.call_local_llm([], task="grammar")
             self.assertEqual(json.loads(request.call_args[0][0].data)["model"], "gpt-4o-mini")

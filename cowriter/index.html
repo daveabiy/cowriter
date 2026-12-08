@@ -4175,6 +4175,7 @@
     const files = Object.keys(diffs);
     const tu = r.token_usage || {};
     const backups = r.applied_backups || [];
+    const failure = !r.repaired && (r.history || []).length ? r.history[r.history.length - 1].reason : "";
     return `
       <div style="background:var(--card);border:1.5px solid ${r.repaired ? 'var(--green)' : 'var(--border)'};border-radius:9px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -4186,6 +4187,7 @@
           </div>
         </div>
         ${r.error ? `<div style="font-size:11.5px;color:var(--red);">${escapeHtml(r.error)}</div>` : ""}
+        ${failure ? `<div style="font-size:11.5px;color:var(--red);">${escapeHtml(failure)}</div>` : ""}
         <div style="font-size:11px;color:var(--muted);">
           Engine: <b>${escapeHtml(r.engine || 'pdflatex')}</b> ·
           Original errors: <b>${(r.original_errors || []).length}</b> ·
@@ -4331,11 +4333,14 @@
       : `#view=FitH`;
 
     const secTabsHtml = _buildPdfSectionTabs(lastPdfResult);
+    const sourceFile = lastPdfResult.source_file || lastPdfResult.file;
+    const compileError = lastPdfResult.error_info;
 
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 2px;flex-shrink:0;">
         <div style="font-size:12px;font-weight:700;color:${lastPdfResult.success ? 'var(--green)' : 'var(--red)'};display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <span>${lastPdfResult.success ? `✓ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} (${lastPdfResult.elapsed_sec}s)` : `✗ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} Failed (${lastPdfResult.elapsed_sec}s)`}</span>
+          ${sourceFile ? `<code>${escapeHtml(sourceFile)}</code>` : ""}
           ${lastPdfResult.active_page ? `<span class="badge verified" style="background:rgba(2,132,199,0.15);color:#0369a1;border:1px solid #0284c7;">Active p. ${activePage}${totalPages ? ` / ${totalPages}` : ""}</span>` : ""}
           ${!lastPdfResult.success ? `<button class="primary" style="font-size:11px;padding:3px 9px;background:var(--red);border-color:#b91c1c;" onclick="openLatexFixInPartner()">🛠 Fix Error in AI Partner →</button>` : ""}
         </div>
@@ -4350,6 +4355,13 @@
         </div>
       </div>
 
+      ${!lastPdfResult.success && compileError ? `
+        <div role="status" style="padding:6px;color:var(--red);font-size:12px;">
+          <strong>${escapeHtml(compileError.message || "PDF build failed.")}</strong>
+          ${compileError.quick_hint ? `<div>${escapeHtml(compileError.quick_hint)}</div>` : ""}
+        </div>
+      ` : ""}
+
       ${secTabsHtml}
 
       ${lastPdfResult.pdf_url ? `
@@ -4358,14 +4370,14 @@
         </div>
       ` : `
         <div style="flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;border:1.5px dashed var(--border);border-radius:10px;padding:24px;color:var(--muted);">
-          <div>No PDF was produced due to a LaTeX error.</div>
+          <div>No PDF was produced.</div>
           <button class="primary" onclick="openLatexFixInPartner()">🧠 Diagnose &amp; Fix in AI Partner →</button>
         </div>
       `}
 
       <details style="flex-shrink:0;background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:3px 8px;">
         <summary style="font-size:11px;color:var(--muted);cursor:pointer;font-weight:600;display:flex;justify-content:space-between;align-items:center;">
-          <span>▸ pdflatex log</span>
+          <span>▸ Build log</span>
           ${lastPdfResult.error_info && lastPdfResult.error_info.message ? `<span style="color:var(--red);font-weight:700;">${escapeHtml(lastPdfResult.error_info.message.slice(0, 60))}</span>` : ""}
         </summary>
         <pre style="font-size:11px;color:var(--muted);white-space:pre-wrap;max-height:140px;overflow-y:auto;margin:6px 0 2px;">${(lastPdfResult.log || "").replace(/</g, "&lt;")}</pre>
@@ -5197,7 +5209,7 @@
   }
 
   function llmProvName(p) {
-    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT plan" : "Local vLLM";
+    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT sign-in" : "Local model";
   }
 
   let cgStatus = null;
@@ -5252,13 +5264,13 @@
       ? `<a class="primary" style="display:inline-block;padding:4px 10px;border-radius:6px;" href="${escapeHtml(st.usage_url)}" target="_blank" rel="noopener">Manage usage</a>` : "";
     const crypto = st.crypto_available === false ? `<div style="color:var(--red);">Install the optional package on the server: <code>pip install cryptography</code></div>` : "";
     const ack = (st.state === "usage_authorized" && !localStorage.getItem("cowriter_chatgpt_ack"))
-      ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>You're using your ChatGPT plan</strong><br/>Requests from Cowriter count against your ChatGPT usage limits.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
+      ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>ChatGPT authorization detected</strong><br/>Inference requests send manuscript context to OpenAI.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
     const remote = cgLogin ? `<details open style="margin-top:6px;"><summary>Browser did not open?</summary>
       <div style="word-break:break-all;">Open this link on the machine running your browser, signing in on OpenAI's site only:<br/><input readonly style="width:100%;" value="${escapeHtml(cgLogin.auth_url)}" onclick="this.select()"/>
       <small>The sign-in returns to <code>127.0.0.1:${cgLogin.port}</code> on the Cowriter host. On a remote host, forward that port (<code>ssh -L ${cgLogin.port}:127.0.0.1:${cgLogin.port} host</code>) or sign in on your laptop with <code>chatgpt_login.py</code> (see README).</small></div></details>` : "";
     const accounts = (st.profiles || []).length > 1 ? `<select onchange="chatgptSelect(this.value)" style="width:100%;margin:4px 0;">${st.profiles.map(p => `<option value="${escapeHtml(p.id)}" ${acct && p.id === acct.id ? "selected" : ""}>${escapeHtml(p.label || p.id)}${p.sharing ? "" : " (signed out)"}</option>`).join("")}</select>` : "";
     return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;display:${cfg.provider === "chatgpt" ? "block" : "none"};">
-      <div style="font-weight:700;">Use your ChatGPT plan</div>
+      <div style="font-weight:700;">ChatGPT sign-in (experimental)</div>
       <div style="margin:4px 0;">${labels[st.state] || st.state}${acct && acct.email ? ` &mdash; ${escapeHtml(acct.email)}` : ""}</div>
       ${errMsg}${crypto}${ack}${accounts}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -5268,7 +5280,7 @@
         ${limit}
         <a href="${escapeHtml(st.usage_url || "https://chatgpt.com/settings/usage")}" target="_blank" rel="noopener" style="align-self:center;">Manage usage</a>
       </div>${remote}
-      <small>Sign-in happens on OpenAI's site; Cowriter never sees your password. Plan usage is for local, open-source projects. Tokens stay in a private file outside your thesis project.</small>
+      <small>Sign-in happens on OpenAI’s site. Cowriter’s eligibility for this integration is unverified. Tokens stay in a private file outside your thesis project.</small>
     </div>`;
   }
 
@@ -5339,7 +5351,8 @@
     const routine_model = document.getElementById("llmRoutineModelInput")?.value.trim() || "auto";
     const apiKeyEl = document.getElementById("llmApiKeyInput");
     const api_key = apiKeyEl ? apiKeyEl.value.trim() : "";
-    const payload = { base_url, model, provider, routine_model };
+    const payload = { model, provider, routine_model };
+    if (provider !== "vscode_bridge") payload.base_url = base_url;
     if (api_key) {
       payload.api_key = api_key;
       apiKeyEl.value = "";
@@ -5987,7 +6000,7 @@
     if (!stillCurrent()) return;
 
     const isOnline = llmStatus && llmStatus.online;
-    const modelName = (llmStatus && llmStatus.config && llmStatus.config.model) || "Qwen/Qwen3-32B";
+    const modelName = (llmStatus && llmStatus.config && llmStatus.config.model) || "qwen2.5:1.5b";
     const shortModel = modelName.split("/").pop();
     const qCount = (b.questions || []).length;
     const ansCount = (b.questions || []).filter(q => q.answer && q.answer.trim()).length;
@@ -6445,14 +6458,15 @@
           <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">5. Model Connection (Switch Local vLLM &amp; VS Code GitHub Copilot)</div>
           <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span class="badge ${llmStatus && llmStatus.vllm_online ? 'verified' : 'unreviewed'}">vLLM (8001): ${llmStatus && llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
-              <span class="badge ${llmStatus && llmStatus.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot (8002): ${llmStatus && llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
+              <span class="badge ${llmStatus && llmStatus.vllm_online ? 'verified' : 'unreviewed'}">Local model: ${llmStatus && llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
+              <span class="badge ${llmStatus && llmStatus.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot: ${llmStatus && llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
             </div>
+            ${(llmStatus?.error || llmStatus?.copilot_error) ? `<div role="status">${escapeHtml(llmStatus.error || llmStatus.copilot_error)}</div>` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Active LLM Backend:</label>
               <select id="llmProviderSelect" style="width:100%;margin-top:3px;" onchange="quickSwitchLlmBackend(this.value)">
-                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter && cfg.provider !== 'chatgpt' ? 'selected' : ''}>Local vLLM Server (Port 8001 — Qwen3-235B / 32B)</option>
-                <option value="vscode_bridge" ${isCopilot ? 'selected' : ''}>GitHub Copilot via VS Code Bridge (Port 8002 — Zero GPUs)</option>
+                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter && cfg.provider !== 'chatgpt' ? 'selected' : ''}>Local model (Ollama, vLLM, or LM Studio)</option>
+                <option value="vscode_bridge" ${isCopilot ? 'selected' : ''}>GitHub Copilot via VS Code Bridge</option>
                 <option value="openrouter" ${isOpenRouter ? 'selected' : ''}>OpenRouter (ChatGPT, Claude, Gemini… via login)</option>
                 <option value="chatgpt" ${cfg.provider === 'chatgpt' ? 'selected' : ''}>Continue with ChatGPT (your plan)</option>
               </select>
@@ -6474,13 +6488,15 @@
               <div>
                 <label style="font-weight:700;color:var(--muted);">Quick-Select Detected Model:</label>
                 <select style="width:100%;margin-top:3px;" onchange="document.getElementById('llmModelInput').value=this.value; quickSwitchLlmBackend('${cfg.provider || 'local_vllm'}', this.value);">
+                  ${!availModels.includes(cfg.model) ? `<option value="" selected disabled>Choose an available model</option>` : ""}
                   ${availModels.map(m => `<option value="${escapeHtml(m)}" ${m === cfg.model ? 'selected' : ''}>${escapeHtml(m)}</option>`).join("")}
                 </select>
               </div>
             ` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local vLLM'}):</label>
-              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8002/v1' : 'http://localhost:8001/v1'))}" />
+              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" ${isCopilot ? 'readonly' : ''} value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8003/v1' : 'http://127.0.0.1:11434/v1'))}" />
+              ${isCopilot ? '<small>Uses the bridge address registered by VS Code unless COPILOT_BRIDGE_URL is set.</small>' : ''}
             </div>
             ${(!isCopilot && cfg.provider !== "openrouter" && cfg.provider !== "chatgpt") ? `
             <div>
@@ -6491,12 +6507,12 @@
             ` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Model ID ${availModels.length ? `(Detected: ${availModels.join(", ")})` : ""}:</label>
-              <input id="llmModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o' : 'Qwen/Qwen3-32B'))}" />
+              <input id="llmModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o-mini' : 'qwen2.5:1.5b'))}" />
             </div>
             <div>
               <label for="llmRoutineModelInput">Routine model (grammar, compile fixes, voice polish):</label>
               <input id="llmRoutineModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.routine_model || 'auto')}" placeholder="auto, selected, or detected model ID" />
-              <small>auto prefers an available lightweight model; selected keeps the interview model. Billing depends on your Copilot plan, not this setting.</small>
+              <small>For Copilot, auto tries GPT-4o mini, then Claude Haiku 5.5 or 4.5. If none are available, it stops. Use selected to keep the interview model. Pricing depends on your plan.</small>
             </div>
             <div>
               <label for="llmQualityMode" style="font-weight:700;color:var(--muted);">Quality mode:</label>
@@ -6514,10 +6530,10 @@
             </div>
           </div>
           <details style="margin-top:4px;font-size:11.5px;color:var(--muted);">
-            <summary style="cursor:pointer;font-weight:700;color:var(--accent);">💡 How to authorize VS Code Copilot Bridge or start Local vLLM</summary>
+            <summary style="cursor:pointer;font-weight:700;color:var(--accent);">Connect Copilot or start Ollama</summary>
             <div style="margin-top:6px;line-height:1.5;">
-              • <strong>GitHub Copilot (Zero GPUs)</strong>: Click <code>$(hubot) Refiner Copilot :8002</code> in the bottom-right VS Code status bar (or press <code>Ctrl+Shift+P</code> &rarr; <em>Thesis Refiner: Authorize &amp; Test GitHub Copilot Bridge</em>) and click <strong>Allow</strong> once.<br/>
-              • <strong>Local vLLM (GPU)</strong>: Start with <code>./serve_llm.sh</code> or launch Refiner directly via <code>./run.sh --copilot</code> / <code>./run.sh --vllm</code>.
+              • <strong>GitHub Copilot (Zero GPUs)</strong>: Install GitHub Copilot Chat and the Cowriter bridge in the VS Code host running Cowriter. Open the Command Palette, run <em>Cowriter: Authorize &amp; Test GitHub Copilot Bridge</em>, and click <strong>Allow</strong>.<br/>
+              • <strong>Ollama</strong>: Start Ollama locally and run <code>ollama pull qwen2.5:1.5b</code>.
             </div>
           </details>
         </div>
@@ -6535,11 +6551,11 @@
     const activeProv = (llmStatus && llmStatus.config && llmStatus.config.provider) || "local_vllm";
     const activeModelsList = (llmStatus && llmStatus.available_models) || [modelName];
     const badgeLabel = activeProv === "chatgpt"
-      ? (isOnline ? "● Using ChatGPT plan" : "○ ChatGPT: sign in")
+      ? (isOnline ? "● ChatGPT authorized" : "○ ChatGPT: sign in")
       : activeProv === "openrouter"
       ? (isOnline ? "● OpenRouter Online" : (llmStatus && llmStatus.config && llmStatus.config.openrouter_logged_in ? "○ OpenRouter Offline" : "○ OpenRouter: log in"))
       : activeProv === "vscode_bridge"
-      ? (isOnline ? "● Copilot Online" : "○ Copilot Bridge Offline")
+      ? (isOnline ? "● Copilot Online" : llmStatus?.copilot_online ? "○ Select an available Copilot model" : "○ Copilot Bridge Offline")
       : (isOnline ? "● Local vLLM Online" : "○ vLLM Offline");
 
     if (!stillCurrent()) return;
@@ -6553,14 +6569,15 @@
             <option value="local_vllm" ${activeProv !== 'vscode_bridge' && activeProv !== 'openrouter' && activeProv !== 'chatgpt' ? 'selected' : ''}>vLLM</option>
             <option value="vscode_bridge" ${activeProv === 'vscode_bridge' ? 'selected' : ''}>Copilot</option>
             <option value="openrouter" ${activeProv === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
-            <option value="chatgpt" ${activeProv === 'chatgpt' ? 'selected' : ''}>ChatGPT plan</option>
+            <option value="chatgpt" ${activeProv === 'chatgpt' ? 'selected' : ''}>ChatGPT sign-in (experimental)</option>
           </select>
           ${activeProv === 'chatgpt' ? `<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" style="font-size:11px;">Manage usage</a>` : ''}
           <select style="font-size:11px;padding:2px 6px;width:auto;max-width:155px;" title="Select active LLM model" onchange="quickSwitchLlmBackend('${activeProv}', this.value)">
-            ${activeModelsList.map(m => `<option value="${escapeHtml(m)}" ${m === modelName ? 'selected' : ''}>${escapeHtml(m.split('/').pop())}</option>`).join("")}
+            ${!activeModelsList.includes(modelName) ? `<option value="" selected disabled>Choose an available model</option>` : ""}
+                  ${activeModelsList.map(m => `<option value="${escapeHtml(m)}" ${m === modelName ? 'selected' : ''}>${escapeHtml(m.split('/').pop())}</option>`).join("")}
           </select>
         </div>
-        <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check vLLM (8001) &amp; Copilot Bridge (8002)">↻ Ping</button>
+        <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check model servers">↻ Ping</button>
       </div>
 
       <div class="partner-subtabs">

@@ -133,3 +133,28 @@ def get_tex_shell_preamble(thesis_root: Path, build_dir: Path) -> str:
         export PATH="/opt/texlive/2022/bin/x86_64-linux:$PATH"
     fi
     """
+
+
+def probe_compile_sandbox() -> tuple[bool, str]:
+    """Exercise the mount and network namespaces used by isolated builds."""
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        return False, "Install bubblewrap (bwrap)."
+    if not os.path.isfile("/usr/bin/true"):
+        return False, "Sandbox probe requires /usr/bin/true on a supported Linux host."
+    mounts = []
+    for path in ("/usr", "/lib", "/lib64", "/bin"):
+        if os.path.exists(path):
+            mounts.extend(("--ro-bind", path, path))
+    try:
+        proc = subprocess.run(
+            [bwrap, "--unshare-net", "--die-with-parent", "--new-session",
+             "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+             *mounts, "--", "/usr/bin/true"],
+            capture_output=True, timeout=5, env={"LC_ALL": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False, "Bubblewrap could not start or timed out."
+    if proc.returncode:
+        return False, "Bubblewrap could not initialize its namespaces. Check host/container support."
+    return True, "Bubblewrap initialized the required namespaces."

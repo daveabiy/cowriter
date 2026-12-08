@@ -54,6 +54,7 @@ class SecurityTests(unittest.TestCase):
 
     def _call_handler(self, method: str, route: str, body=None, headers=None):
         handler = object.__new__(app.RefinerHandler)
+        handler.server = object()
         handler.path = route
         raw = b""
         if body is not None:
@@ -158,6 +159,25 @@ class SecurityTests(unittest.TestCase):
         self.assertIsNone(result["pdf_url"])
         self.assertIn("non-empty PDF", result["error_info"]["message"])
         self.assertEqual(list(self.build_dir.glob("snippet_preview_*.pdf")), [])
+
+    def test_bibtex_failure_is_reported_instead_of_success(self):
+        def fake_run(cmd, **kwargs):
+            if "/usr/bin/bibtex" in cmd:
+                return app.subprocess.CompletedProcess(cmd, 2, "I couldn't open database file refs.bib", "")
+            (self.build_dir / "snippet_preview.aux").write_text(
+                r"\citation{sample}" "\n" r"\bibdata{refs}" "\n"
+            )
+            (self.build_dir / "snippet_preview.pdf").write_bytes(b"%PDF-1.4")
+            return app.subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch.object(app.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.object(app.subprocess, "run", side_effect=fake_run) as run:
+            result = app.run_pdflatex_isolated("snippet", "", snippet_tex=r"\cite{sample}")
+
+        self.assertFalse(result["success"])
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("BibTeX failed", result["error_info"]["message"])
+        self.assertIn("refs.bib", result["log"])
 
     def test_pdflatex_no_shell_escape_no_bash_and_bwrap_sandbox(self):
         recorded = {}

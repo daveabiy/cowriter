@@ -9,8 +9,36 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import latex_env
 import latex_repair
 import server as app
+
+
+# Original minimal EPS graphic for the Ghostscript conversion tests.
+SAMPLE_EPS = """%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 20 20
+newpath 2 2 moveto 18 2 lineto 10 18 lineto closepath fill
+showpage
+%%EOF
+"""
+
+# The nested-project test needs a local style that emits the citation key.
+SAMPLE_BST = r"""
+ENTRY {} {} {}
+FUNCTION {article} {
+  "\bibitem{" cite$ * "}" * write$ newline$
+  "Sample reference." write$ newline$
+}
+READ
+FUNCTION {begin.bib} { "\begin{thebibliography}{1}" write$ newline$ }
+FUNCTION {end.bib} { "\end{thebibliography}" write$ newline$ }
+EXECUTE {begin.bib}
+ITERATE {call.type$}
+EXECUTE {end.bib}
+"""
+
+
+SANDBOX_AVAILABLE, SANDBOX_MESSAGE = latex_env.probe_compile_sandbox()
 
 
 class LatexRepairTests(unittest.TestCase):
@@ -145,11 +173,11 @@ class LatexRepairTests(unittest.TestCase):
 
     # --- Phase 4 & 5: Real Sandboxed End-to-End Deterministic Repair ---
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap") and
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE and
                          (shutil.which("gs") or latex_repair.ctypes.util.find_library("gs")),
-                         "requires pdflatex, bwrap and Ghostscript")
+                         f"requires pdflatex, sandbox and Ghostscript. {SANDBOX_MESSAGE}")
     def test_real_standalone_repair_build_converts_eps_and_uses_preamble(self):
-        shutil.copy2(Path(__file__).resolve().parents[1] / "demo" / "Sage-IOSP_logo_CMYK_colour.eps", self.root / "logo.eps")
+        (self.root / "logo.eps").write_text(SAMPLE_EPS, encoding="ascii")
         (self.root / "paper.tex").write_text(
             "\\documentclass{article}\n\\usepackage{graphicx}\n"
             "\\newcommand{\\myphrase}{Hello}\n\\begin{document}\n"
@@ -164,6 +192,92 @@ class LatexRepairTests(unittest.TestCase):
                 self.assertTrue(result["success"], result["log"])
                 self.assertEqual(result["error_count"], 0)
         self.assertFalse((self.root / "logo.pdf").exists())
+
+    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bibtex") and SANDBOX_AVAILABLE and
+                         (shutil.which("gs") or latex_repair.ctypes.util.find_library("gs")),
+                         f"requires pdflatex, bibtex, sandbox and Ghostscript. {SANDBOX_MESSAGE}")
+    def test_nested_document_finds_local_dependencies_in_repair_and_previews(self):
+        project = self.root / "paper"
+        project.mkdir()
+        (project / "logo.eps").write_text(SAMPLE_EPS, encoding="ascii")
+        (project / "localstyle.bst").write_text(SAMPLE_BST, encoding="ascii")
+        (project / "local.cls").write_text("\\ProvidesClass{local}\n\\LoadClass{article}\n")
+        (project / "part.tex").write_text("Local input.\\cite{sample}\n")
+        (project / "references.bib").write_text(
+            "@article{sample, author={Example, Alice}, title={Example}, journal={Journal}, year={2020}}\n"
+        )
+        (project / "main.tex").write_text(
+            "\\documentclass{local}\n\\usepackage{graphicx,amssymb}\n"
+            "\\begin{document}\n\\input{part}\n\\includegraphics[width=1cm]{logo.eps}\n"
+            "\\bibliographystyle{localstyle}\n\\bibliography{references}\n\\end{document}\n"
+        )
+
+        for mode, snippet in (("section", ""), ("snippet", "\\includegraphics[width=1cm]{logo.eps}")):
+            with self.subTest(build="repair", mode=mode):
+                result = latex_repair.compile_snapshot_isolated(
+                    self.root, self.build_dir / f"repair-{mode}", mode=mode,
+                    rel_file="paper/main.tex", snippet_tex=snippet, diagnostic_mode=True,
+                )
+                self.assertTrue(result["success"], result["log"])
+                if mode == "section":
+                    self.assertIn("sample", (self.build_dir / "repair-section" / "repair_section.bbl").read_text())
+
+        for mode, snippet in (("section", ""), ("chapter", ""), ("snippet", "\\includegraphics[width=1cm]{logo.eps}")):
+            with self.subTest(build="preview", mode=mode):
+                result = app.run_pdflatex_isolated(mode, "paper/main.tex", snippet_tex=snippet)
+                self.assertTrue(result["success"], result["log"])
+                if mode != "snippet":
+                    self.assertIn("sample", (self.build_dir / f"{mode}_preview.bbl").read_text())
+        self.assertFalse((project / "logo.pdf").exists())
+
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
+                         f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
+    def test_preview_markers_work_without_ams_symbols(self):
+        source = self.root / "paper.tex"
+        original = "\\documentclass{article}\n\\begin{document}\nBody text.\n\\end{document}\n"
+        source.write_text(original)
+        for mode, highlight in (("chapter", "section"), ("chapter", "both"), ("section", "block")):
+            with self.subTest(mode=mode, highlight=highlight):
+                result = app.run_pdflatex_isolated(
+                    mode, "paper.tex", start_line=3, end_line=3, highlight_mode=highlight,
+                )
+                self.assertTrue(result["success"], result["log"])
+        self.assertEqual(source.read_text(), original)
+
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
+                         f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
+    def test_preview_reports_complete_error_with_long_build_path(self):
+        build_dir = self.base / ("long-path-" + "x" * 70)
+        (self.root / "paper.tex").write_text(
+            "\\documentclass{article}\n\\begin{document}\n\\missingcommand\n\\end{document}\n"
+        )
+        with patch.object(app, "BUILD_DIR", build_dir):
+            result = app.run_pdflatex_isolated("section", "paper.tex")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["error_info"]["message"], "Undefined control sequence.")
+        self.assertIn("macro", result["error_info"]["quick_hint"])
+
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
+                         f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
+    def test_repair_reports_failed_llm_attempt(self):
+        source = self.root / "paper.tex"
+        original = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "\\documentclass{article}\n\\end{document}\n"
+        )
+        source.write_text(original)
+
+        def fail_llm(messages):
+            raise RuntimeError("Model unavailable")
+
+        result = latex_repair.run_iterative_repair(
+            self.root, mode="section", rel_file="paper.tex",
+            llm_call_fn=fail_llm, json_extract_fn=json.loads,
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["token_usage"]["llm_calls"], 1)
+        self.assertIn("Model unavailable", result["history"][-1]["reason"])
+        self.assertEqual(source.read_text(), original)
 
     def test_persistent_repair_restore_points_and_conflicts(self):
         first = self.root / "one.tex"
@@ -211,7 +325,7 @@ class LatexRepairTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(second.read_bytes(), b"second original\r\n")
 
-    @unittest.skipUnless(shutil.which("pdflatex") and shutil.which("bwrap"), "requires pdflatex and bwrap")
+    @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE, f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
     def test_real_sandboxed_deterministic_repair_multiple_errors_and_macro_typo(self):
         (self.root / "preamble.tex").write_text(
             "\\usepackage{amsmath}\n\\newcommand{\\phase}{\\varphi}\n",
@@ -349,7 +463,8 @@ class LatexRepairTests(unittest.TestCase):
                 "diagnostics": [], "recorder": {"inputs": ["main.tex"], "outputs": []}, "log": "",
             }
 
-        with patch.object(latex_repair, "compile_snapshot_isolated", side_effect=fake_compile):
+        with patch.object(latex_repair.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.object(latex_repair, "compile_snapshot_isolated", side_effect=fake_compile):
             res = latex_repair.run_iterative_repair(self.root, mode="section", rel_file="main.tex")
         self.assertTrue(res["repaired"])
         self.assertEqual(res["engine"], "xelatex")

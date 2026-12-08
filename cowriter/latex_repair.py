@@ -101,6 +101,18 @@ def _standalone_preamble(root: Path, rel_file: str) -> Optional[str]:
     return text[:document.start()]
 
 
+def _tex_search_dirs(root: Path, rel_file: str, build_dir: Path) -> List[Path]:
+    root = root.resolve()
+    dirs = [root]
+    if rel_file:
+        source_dir = _resolve_within(root, rel_file).parent
+        if source_dir != root:
+            dirs.append(source_dir)
+    if build_dir not in dirs:
+        dirs.append(build_dir)
+    return dirs
+
+
 def _convert_eps(
     source: Path,
     output: Path,
@@ -165,6 +177,7 @@ def _retry_with_eps_conversion(
     wrap_cmd: Callable[[List[str]], List[str]],
     rerun: Callable[[], subprocess.CompletedProcess],
     timeout: int,
+    source_dir: Optional[Path] = None,
     preexec_fn: Optional[Callable[[], None]] = None,
 ) -> Tuple[subprocess.CompletedProcess, List[str], Optional[tempfile.TemporaryDirectory]]:
     cache = None
@@ -173,7 +186,7 @@ def _retry_with_eps_conversion(
     while proc.returncode != 0 and len(converted) < 16:
         output = (proc.stdout or "") + "\n" + (proc.stderr or "")
         missing = re.search(
-            r"Package pdftex\.def Error: File `([^`']+-eps-converted-to\.p\s*df)' not found",
+            r"Package pdftex\.def Error:\s+File `([^`']+-eps-converted-to\.p\s*df)' not found",
             output,
         )
         if not missing:
@@ -187,12 +200,19 @@ def _retry_with_eps_conversion(
         except ValueError:
             notes.append(f"EPS conversion blocked for invalid project path: {source_name}")
             break
+        if not source.is_file() and source_dir is not None:
+            try:
+                relative_dir = source_dir.resolve().relative_to(project_root.resolve())
+                source = _resolve_within(project_root, (relative_dir / source_name).as_posix())
+            except ValueError:
+                notes.append(f"EPS conversion blocked for invalid project path: {source_name}")
+                break
         if not source.is_file():
             notes.append(f"EPS source not found in project: {source_name}")
             break
         if cache is None:
             cache = tempfile.TemporaryDirectory(prefix="eps_", dir=build_dir)
-            env["TEXINPUTS"] = f"{project_root}:{cache.name}:{build_dir}:"
+            env["TEXINPUTS"] = f"{cache.name}:{env['TEXINPUTS']}"
         target = Path(cache.name) / name
         target.parent.mkdir(parents=True, exist_ok=True)
         error = _convert_eps(
@@ -1052,10 +1072,13 @@ def compile_snapshot_isolated(
             )
             (bld_res / target_tex_arg).write_text(wrapper, encoding="utf-8")
 
+    search_dirs = _tex_search_dirs(snap_res, rel_file, bld_res)
+    tex_paths = ":".join(path.as_posix() for path in search_dirs) + ":"
     tex_env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "TEXINPUTS": f"{snap_res.as_posix()}:{bld_res.as_posix()}:",
-        "BIBINPUTS": f"{snap_res.as_posix()}:{bld_res.as_posix()}:",
+        "TEXINPUTS": tex_paths,
+        "BIBINPUTS": tex_paths,
+        "BSTINPUTS": tex_paths,
         "HOME": "/tmp",
         "LC_ALL": "C",
         "max_print_line": "1000",
@@ -1135,6 +1158,7 @@ def compile_snapshot_isolated(
         proc, conversion_notes, eps_cache = _retry_with_eps_conversion(
             _run_compiler(), project_root=snap_res, build_dir=bld_res,
             env=tex_env, wrap_cmd=_wrap, rerun=_run_compiler, timeout=timeout_sec,
+            source_dir=_resolve_within(snap_res, rel_file).parent if rel_file else snap_res,
             preexec_fn=_rlimits if os.name == "posix" else None,
         )
         out_text = (proc.stdout or "") + "\n" + (proc.stderr or "") + "\n" + "\n".join(conversion_notes)
@@ -1469,8 +1493,8 @@ def run_iterative_repair(
                     break
                 msgs = _build_llm_repair_messages(clusters, snap_root, env_info, current_engine, attempt_history)
                 try:
-                    raw_reply, meta = llm_call_fn(msgs)
                     token_usage["llm_calls"] += 1
+                    raw_reply, meta = llm_call_fn(msgs)
                     token_usage["input_tokens"] += int(meta.get("input_tokens") or 0)
                     token_usage["output_tokens"] += int(meta.get("output_tokens") or 0)
                     parsed = json_extract_fn(raw_reply)

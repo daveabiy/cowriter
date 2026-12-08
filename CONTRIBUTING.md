@@ -6,8 +6,10 @@ Thanks for helping. Cowriter aims for simplicity: standard library only for the 
 
 ```bash
 git clone https://github.com/daveabiy/cowriter && cd cowriter
-python3 -m pip install pytest        # the only test dependency
-python3 -m pytest -q                 # pytest.ini sets the import paths
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install pytest cryptography
+python -m pytest -q -rs
 ```
 
 Try it on the bundled project: `COWRITER_PROJECT=$PWD/demo ./run.sh --fg`, then open http://127.0.0.1:8765.
@@ -38,3 +40,18 @@ Cowriter Studio uses a hybrid open-source license:
 For substantive pull requests, please include this line in your PR description or a PR comment (you retain full copyright ownership):
 
 > `I have read and agree to the Cowriter Studio Contributor License Agreement (CONTRIBUTOR_CLA.md).`
+
+## Find a contribution
+
+- **Documentation** and **good first issue** suit first-use walkthroughs and fixes to commands.
+- **Parser** and **scientific writing** suit small LaTeX examples that reveal segmentation or citation issues.
+- **User experience**, **testing**, and **reproducibility** suit preview, UI, and regression work.
+
+For a PDF bug, include the selected source, preview mode, Doctor summary,
+and the first compiler error. For a UI bug, include browser, mode, click
+sequence, and the expected and observed behavior. Use a copy of the demo
+or a minimal shareable project. Report vulnerabilities through [SECURITY.md](SECURITY.md).
+
+Trivial fixes are exempt from CLA acceptance. The agreement grants relicensing
+rights for substantive contributions, including commercial and dual licensing.
+[Contributor License Agreement](CONTRIBUTOR_CLA.md)

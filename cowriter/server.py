@@ -283,12 +283,17 @@ def get_project_bib() -> Dict[str, Any]:
     return merged
 
 
+DEFAULT_LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
+DEFAULT_LOCAL_LLM_MODEL = "qwen2.5:1.5b"
+DEFAULT_COPILOT_MODEL = "gpt-4o-mini"
+
+
 def _load_dotenv_files() -> Dict[str, str]:
     """Load LLM configuration from environment variables and an optional .env file."""
     cfg: Dict[str, str] = {
-        "LLM_BASE_URL": os.environ.get("LLM_BASE_URL", "http://localhost:8001/v1"),
+        "LLM_BASE_URL": os.environ.get("LLM_BASE_URL", DEFAULT_LOCAL_LLM_BASE_URL),
         "LLM_API_KEY": os.environ.get("LLM_API_KEY", "local"),
-        "LLM_MODEL": os.environ.get("LLM_MODEL", "local-model"),
+        "LLM_MODEL": os.environ.get("LLM_MODEL", DEFAULT_LOCAL_LLM_MODEL),
         "LLM_MAX_TOKENS": os.environ.get("LLM_MAX_TOKENS", "1400"),
         "LLM_TEMPERATURE": os.environ.get("LLM_TEMPERATURE", "0.25"),
         "REFINER_ROUTINE_MODEL": os.environ.get("REFINER_ROUTINE_MODEL", "auto"),
@@ -1566,7 +1571,7 @@ def _prepare_chapter_tex_with_markers(
             restore_color = "RefinerSecFg" if is_sec_highlight else "black"
             before_block = (
                 marker_tex
-                + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\blacktriangleright} ACTIVE}}%\n"
+                + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\triangleright} ACTIVE}}%\n"
             )
             after_block = f"\\color{{{restore_color}}}%\n"
             patched_lines = (
@@ -1594,12 +1599,12 @@ def _prepare_chapter_tex_with_markers(
                         e_doc_idx = i
 
                 banner_start = (
-                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
+                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}%\\par\\smallskip\n\\color{RefinerSecFg}%\n"
                 )
                 banner_end = (
-                    "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
+                    "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}\\par\\color{black}%\n"
                 )
@@ -1613,11 +1618,11 @@ def _prepare_chapter_tex_with_markers(
             else:
                 body = (
                     "\\color{RefinerSecFg}%\n"
-                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
+                    "\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleright} CURRENT ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}%\n\\par\\smallskip\n"
                     + body
-                    + "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\blacktriangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
+                    + "\n\\par\\noindent\\colorbox{RefinerSecBannerBg}{\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{\\scriptsize\\bfseries\\sffamily\\color{RefinerSecBannerFg} \\ensuremath{\\triangleleft} END OF ACTIVE SECTION FILE: \\texttt{"
                     + active_rel_file.replace("_", "\\_")
                     + "}}}\\par\\color{black}%\n"
                 )
@@ -1709,6 +1714,36 @@ def _parse_chapter_aux_navigation(aux_path: Path) -> Dict[str, Any]:
     return nav
 
 
+def _preview_parent_context(rel_file: str) -> Tuple[Optional[str], List[str], Optional[Path]]:
+    """Find a standalone ancestor document that actually includes this fragment."""
+    if not rel_file:
+        return None, [], None
+    root = THESIS_ROOT.resolve()
+    fragment = _resolve_within(root, rel_file)
+    if not fragment.is_file():
+        return None, [], None
+
+    for folder in fragment.parents:
+        candidates = sorted(folder.glob("*.tex"), key=lambda p: (p.name != "main.tex", p.name))
+        for candidate in candidates:
+            candidate = candidate.resolve()
+            if candidate == fragment or not candidate.is_relative_to(root):
+                continue
+            preamble = latex_repair._standalone_preamble(root, candidate.relative_to(root).as_posix())
+            if preamble is None:
+                continue
+            graph = build_document_graph(candidate, root)
+            if any(fragment in inputs for inputs in graph.include_tree.values()):
+                bibliographies = [
+                    path.relative_to(root).with_suffix("").as_posix()
+                    for path in graph.bib_files if path.is_relative_to(root)
+                ]
+                return preamble, bibliographies, candidate.parent
+        if folder == root:
+            break
+    return None, [], None
+
+
 @_serialized_with(COMPILE_LOCK)
 def run_pdflatex_isolated(
     mode: str,
@@ -1734,6 +1769,8 @@ def run_pdflatex_isolated(
     else:
         jobname = "chapter_preview"
 
+    source_rel_file = rel_file
+    inherited_dir = None
     if mode == "snippet":
         # Force [H] on floats in snippet mode so figures/tables appear immediately at top of page
         fixed_snippet = re.sub(
@@ -1742,13 +1779,17 @@ def run_pdflatex_isolated(
             snippet_tex,
         )
         project_preamble = latex_repair._standalone_preamble(THESIS_ROOT, rel_file)
+        inherited_bibs = []
+        if project_preamble is None:
+            project_preamble, inherited_bibs, inherited_dir = _preview_parent_context(rel_file)
         preamble_line = (
             project_preamble if project_preamble is not None else
             "\\documentclass[11pt,a4paper]{scrreprt}\n" +
             ("\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n")
         )
-        bib_stem = get_primary_bib_path().stem
-        bib_line = f"\\bibliography{{{bib_stem}}}\n" if project_preamble is None and get_primary_bib_path().exists() else ""
+        if project_preamble is None and get_primary_bib_path().exists():
+            inherited_bibs = [get_primary_bib_path().stem]
+        bib_line = f"\\bibliography{{{','.join(inherited_bibs)}}}\n" if inherited_bibs else ""
         geometry_line = "\\usepackage[paperwidth=16cm,paperheight=22cm,margin=10mm]{geometry}\n" if project_preamble is None else ""
         wrapper = (
             f"{preamble_line}"
@@ -1794,7 +1835,7 @@ def run_pdflatex_isolated(
             if highlight_mode in ("block", "both") and body_start < start_line <= body_end:
                 before_block = (
                     marker_tex
-                    + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\blacktriangleright} ACTIVE}}%\n"
+                    + "\\color{RefinerBlockFg}\\noindent\\marginpar{\\scriptsize\\bfseries\\color{RefinerBlockBadge}\\fboxsep=2pt\\colorbox{RefinerBlockBg}{\\strut\\ensuremath{\\triangleright} ACTIVE}}%\n"
                 )
                 after_block = "\\color{black}%\n"
                 patched_lines = (
@@ -1838,16 +1879,20 @@ def run_pdflatex_isolated(
             tex_target = BUILD_DIR / f"{jobname}.tex"
             tex_target.write_text(full_src, encoding="utf-8")
         else:
-            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
-            bib_stem = get_primary_bib_path().stem
-            bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
+            project_preamble, inherited_bibs, inherited_dir = _preview_parent_context(rel_file)
+            if project_preamble is None:
+                preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
+                project_preamble = "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n" + preamble_line
+            if not inherited_bibs and get_primary_bib_path().exists():
+                inherited_bibs = [get_primary_bib_path().stem]
+            bib_line = ""
+            if inherited_bibs and "\\bibliography{" not in sec_raw:
+                bib_line = f"\\bibliographystyle{{plainnat}}\n\\bibliography{{{','.join(inherited_bibs)}}}\n"
             wrapper = (
-                "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n"
-                f"{preamble_line}"
+                f"{project_preamble}\n"
                 f"{macro_defs}"
                 "\\begin{document}\n"
                 f"\\input{{{instrumented_sec}}}\n"
-                "\\bibliographystyle{plainnat}\n"
                 f"{bib_line}"
                 "\\end{document}\n"
             )
@@ -1861,6 +1906,7 @@ def run_pdflatex_isolated(
         ch_folder = parts[0] if len(parts) > 1 else ""
         ch_main = (list((THESIS_ROOT / ch_folder).glob("ch*.tex")) + list((THESIS_ROOT / ch_folder).glob("appendix_*.tex"))) if ch_folder else []
         include_target = ch_main[0].relative_to(THESIS_ROOT).with_suffix("").as_posix() if ch_main else rel_canonical.with_suffix("").as_posix()
+        source_rel_file = f"{include_target}.tex"
 
         target_path = _resolve_within(THESIS_ROOT, f"{include_target}.tex")
         target_src = target_path.read_text(encoding="utf-8", errors="replace") if target_path.exists() else ""
@@ -1904,16 +1950,20 @@ def run_pdflatex_isolated(
             tex_target = BUILD_DIR / f"{jobname}.tex"
             tex_target.write_text(full_src, encoding="utf-8")
         else:
-            preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
-            bib_stem = get_primary_bib_path().stem
-            bib_line = f"\\bibliography{{{bib_stem}}}\n" if get_primary_bib_path().exists() else ""
+            project_preamble, inherited_bibs, inherited_dir = _preview_parent_context(source_rel_file)
+            if project_preamble is None:
+                preamble_line = "\\input{preamble}\n" if (THESIS_ROOT / "preamble.tex").exists() else "\\usepackage{amsmath,amsfonts,amssymb,graphicx}\n"
+                project_preamble = "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n" + preamble_line
+            if not inherited_bibs and get_primary_bib_path().exists():
+                inherited_bibs = [get_primary_bib_path().stem]
+            bib_line = ""
+            if inherited_bibs and "\\bibliography{" not in target_src:
+                bib_line = f"\\bibliographystyle{{plainnat}}\n\\bibliography{{{','.join(inherited_bibs)}}}\n"
             wrapper = (
-                "\\documentclass[11pt,a4paper,twoside,openright]{scrbook}\n"
-                f"{preamble_line}"
+                f"{project_preamble}\n"
                 f"{macro_defs}"
                 "\\begin{document}\n"
                 f"\\input{{{instrumented_target}}}\n"
-                "\\bibliographystyle{plainnat}\n"
                 f"{bib_line}"
                 "\\end{document}\n"
             )
@@ -1932,6 +1982,7 @@ def run_pdflatex_isolated(
             "success": False,
             "mode": mode,
             "file": rel_file,
+            "source_file": source_rel_file,
             "elapsed_sec": 0.0,
             "pdf_url": None,
             "active_page": None,
@@ -1948,6 +1999,7 @@ def run_pdflatex_isolated(
             "success": False,
             "mode": mode,
             "file": rel_file,
+            "source_file": source_rel_file,
             "elapsed_sec": 0.0,
             "pdf_url": None,
             "active_page": None,
@@ -1955,7 +2007,7 @@ def run_pdflatex_isolated(
             "file_pages": {},
             "toc": [],
             "highlight_mode": highlight_mode if mode != "snippet" else "none",
-            "log": "ERROR: Isolated LaTeX sandboxing requires bubblewrap (bwrap). Install bwrap or explicitly set COWRITER_TRUSTED_COMPILE=1 for trusted projects.",
+            "log": "ERROR: Isolated LaTeX sandboxing requires bubblewrap (bwrap). Install bwrap and run Cowriter Doctor to check sandbox support.",
             "error_info": {"message": "OS sandbox (bwrap) unavailable; compilation blocked (fail closed)."},
         }
 
@@ -1964,12 +2016,18 @@ def run_pdflatex_isolated(
     for ext in (".pdf", ".aux", ".bbl", ".blg", ".out"):
         (build_resolved / f"{jobname}{ext}").unlink(missing_ok=True)
 
+    search_dirs = latex_repair._tex_search_dirs(thesis_resolved, source_rel_file, build_resolved)
+    if inherited_dir is not None and inherited_dir not in search_dirs:
+        search_dirs.insert(-1, inherited_dir)
+    tex_paths = ":".join(path.as_posix() for path in search_dirs) + ":"
     tex_env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "TEXINPUTS": f"{thesis_resolved.as_posix()}:{build_resolved.as_posix()}:",
-        "BIBINPUTS": f"{thesis_resolved.as_posix()}:{build_resolved.as_posix()}:",
+        "TEXINPUTS": tex_paths,
+        "BIBINPUTS": tex_paths,
+        "BSTINPUTS": tex_paths,
         "HOME": "/tmp",
         "LC_ALL": "C",
+        "max_print_line": "1000",
         "openin_any": "p",
         "openout_any": "p",
     }
@@ -2034,12 +2092,18 @@ def run_pdflatex_isolated(
     proc, conversion_notes, eps_cache = latex_repair._retry_with_eps_conversion(
         _run_compiler(), project_root=thesis_resolved, build_dir=build_resolved,
         env=tex_env, wrap_cmd=_wrap_tex_cmd, rerun=_run_compiler, timeout=120,
+        source_dir=_resolve_within(thesis_resolved, source_rel_file).parent if source_rel_file else thesis_resolved,
         preexec_fn=_tex_rlimits if os.name == "posix" else None,
     )
     out_chunks.extend([proc.stdout or "", proc.stderr or "", *conversion_notes])
 
     aux_file = build_resolved / f"{jobname}.aux"
-    has_citations = aux_file.is_file() and ("\\citation" in aux_file.read_text(encoding="utf-8", errors="replace"))
+    aux_text = aux_file.read_text(encoding="utf-8", errors="replace") if aux_file.is_file() else ""
+    has_citations = "\\citation" in aux_text and "\\bibdata" in aux_text
+    bibliography_error = None
+    if proc.returncode == 0 and has_citations and not bibtex_bin:
+        bibliography_error = ("BibTeX is required to resolve the citations.",
+                              "Install BibTeX from your TeX distribution and recompile.")
     if proc.returncode == 0 and has_citations and bibtex_bin:
         bib_proc = subprocess.run(
             _wrap_tex_cmd([bibtex_bin, jobname]),
@@ -2050,23 +2114,17 @@ def run_pdflatex_isolated(
             errors="replace",
             timeout=60,
             env=tex_env,
-            preexec_fn=_tex_rlimits if os.name == "posix" else None,
         )
         out_chunks.extend([bib_proc.stdout or "", bib_proc.stderr or ""])
-        proc = subprocess.run(
-            _wrap_tex_cmd(pdflatex_argv),
-            cwd=build_resolved.as_posix(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-            env=tex_env,
-            preexec_fn=_tex_rlimits if os.name == "posix" else None,
-        )
-        out_chunks.extend([proc.stdout or "", proc.stderr or ""])
+        if bib_proc.returncode:
+            proc = bib_proc
+            bibliography_error = ("BibTeX failed while resolving the bibliography.",
+                                  "Check the log for missing .bib or .bst files, invalid entries, or missing bibliography commands.")
+        else:
+            proc = _run_compiler()
+            out_chunks.extend([proc.stdout or "", proc.stderr or ""])
 
-    if proc.returncode == 0 and mode not in ("snippet", "section"):
+    if proc.returncode == 0 and not bibliography_error and mode not in ("snippet", "section"):
         proc = subprocess.run(
             _wrap_tex_cmd(pdflatex_argv),
             cwd=build_resolved.as_posix(),
@@ -2083,7 +2141,7 @@ def run_pdflatex_isolated(
     elapsed = round(time.time() - t0, 2)
     pdf_file = BUILD_DIR / f"{jobname}.pdf"
     has_pdf = pdf_file.is_file() and pdf_file.stat().st_size > 0
-    success = proc.returncode == 0 and has_pdf
+    success = proc.returncode == 0 and has_pdf and not bibliography_error
     nav_info = _parse_chapter_aux_navigation(BUILD_DIR / f"{jobname}.aux") if (success and mode != "snippet") else {}
 
     full_out = "\n".join(out_chunks)
@@ -2110,7 +2168,12 @@ def run_pdflatex_isolated(
                         mapping[compiled + offset + 1] = original + offset + 1
             line_maps[path.name] = mapping
     error_info = _extract_latex_error_details(full_out, rel_file, line_maps=line_maps) if not success else None
-    if proc.returncode == 0 and not has_pdf:
+    if not success and any(line.startswith("bwrap:") for line in (proc.stderr or "").splitlines()):
+        error_info["message"] = "Bubblewrap could not start the isolated LaTeX build."
+        error_info["quick_hint"] = "Run Cowriter Doctor and check namespace support on the host. Editing can continue."
+    elif bibliography_error:
+        error_info["message"], error_info["quick_hint"] = bibliography_error
+    elif proc.returncode == 0 and not has_pdf:
         error_info["message"] = "LaTeX finished without producing a non-empty PDF."
         error_info["quick_hint"] = (
             "Check the compiler log for 'No pages of output'. "
@@ -2146,6 +2209,7 @@ def run_pdflatex_isolated(
         "success": success,
         "mode": mode,
         "file": rel_file,
+        "source_file": source_rel_file,
         "elapsed_sec": elapsed,
         "pdf_url": pdf_url,
         "active_page": nav_info.get("active_page"),
@@ -2220,7 +2284,12 @@ def _extract_latex_error_details(
     elif "Extra }, or forgotten $" in bang_msg or "Missing } inserted" in bang_msg:
         quick_hint = "Mismatched curly braces `{ ... }` or math delimiters `$ ... $`."
     elif "File `" in bang_msg and "not found" in bang_msg:
-        quick_hint = "Referenced figure or `\\input{}` file path was not found."
+        missing_file = re.search(r"File `([^']+)'", bang_msg)
+        suffix = Path(missing_file.group(1)).suffix if missing_file else ""
+        if suffix in (".sty", ".cls"):
+            quick_hint = "Install the required class or package, or place the project-local file beside the document."
+        else:
+            quick_hint = "Check that the referenced figure or input exists relative to the project or document."
 
     return {
         "message": bang_msg or "LaTeX compilation error",
@@ -2283,15 +2352,17 @@ def diagnose_latex_compile_error(
                     "error_info": err, "target_block": {"index": target_block["index"], "start_line": target_block["start_line"], "end_line": target_block["end_line"], "file": rel_file}}
 
     excerpt = "\n".join((err.get("source_excerpt") or off_line or block_tex).splitlines()[:7])
+    log_excerpt = err.get("log_excerpt") or "\n".join(log_tail.splitlines()[-7:])
 
     prompt = (
-        MACRO_LEGEND + "\n"
-        "A `pdflatex` compilation failed on this section of the author's PhD thesis.\n"
+        "A `pdflatex` compilation failed.\n"
         f"- File: `{rel_file}`\n"
         f"- Detected Error: `{err.get('message', '')}` (near line {src_line or 'unknown'})\n"
         f"- Source excerpt:\n{excerpt}\n"
-        f"- Log excerpt:\n{chr(10).join(log_tail.splitlines()[-7:])}\n"
+        f"- Log excerpt:\n{log_excerpt}\n"
         + "\nAnalyze the exact LaTeX syntax/macro error and suggest a surgical fix without rewriting the author's prose style.\n"
+        "Base your diagnosis only on the supplied compiler log and source. "
+        "Do not invent missing macros or source content; if evidence is insufficient, say so and return no fixes.\n"
         "Return ONLY valid JSON with keys:\n"
         '{\n'
         '  "explanation": "1-2 concise sentences explaining what caused the pdflatex error and whether it is in the current block or an earlier/later block in the section.",\n'
@@ -2853,15 +2924,15 @@ def _bridge_token() -> str:
     return os.environ.get("COPILOT_BRIDGE_TOKEN", "").strip() or str(_bridge_state().get("token") or "")
 
 
-def _discover_copilot_bridge_url() -> str:
-    """Resolve the active VS Code Copilot Bridge URL from env or state file."""
+def _discover_copilot_bridge_url(saved_url: str = "") -> str:
+    """Prefer the port published by VS Code over a previously saved project URL."""
     env_url = os.environ.get("COPILOT_BRIDGE_URL", "").strip()
     if env_url:
         return env_url.rstrip("/")
     info = _bridge_state()
     if info.get("base_url"):
         return str(info["base_url"]).rstrip("/")
-    return "http://127.0.0.1:8002/v1"
+    return (saved_url or "http://127.0.0.1:8003/v1").rstrip("/")
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -2971,8 +3042,8 @@ def get_effective_llm_config() -> Dict[str, Any]:
 
     vllm_base_url = (custom.get("vllm_base_url") or custom.get("base_url") or fresh_env["LLM_BASE_URL"]).rstrip("/")
     vllm_model = custom.get("vllm_model") or custom.get("model") or fresh_env["LLM_MODEL"]
-    copilot_base_url = (custom.get("copilot_base_url") or _discover_copilot_bridge_url()).rstrip("/")
-    copilot_model = custom.get("copilot_model") or "gemini-4-argon"
+    copilot_base_url = _discover_copilot_bridge_url(custom.get("copilot_base_url") or "")
+    copilot_model = custom.get("copilot_model") or DEFAULT_COPILOT_MODEL
 
     openrouter_model = custom.get("openrouter_model") or OPENROUTER_DEFAULT_MODEL
 
@@ -3032,10 +3103,42 @@ def _probe_openai_endpoint(base_url: str, api_key: str, timeout: float = 2.5) ->
         return False, [], [], str(e)
 
 
+def _copilot_model_id(requested: str, models: List[str], details: List[Dict[str, Any]]) -> Optional[str]:
+    if requested in models:
+        return requested
+    return next((entry["id"] for entry in details
+                 if isinstance(entry, dict) and entry.get("family") == requested
+                 and entry.get("id") in models), None)
+
+
+def _uses_default_ollama(cfg: Dict[str, Any], model: str) -> bool:
+    return cfg.get("base_url") == DEFAULT_LOCAL_LLM_BASE_URL and model == DEFAULT_LOCAL_LLM_MODEL
+
+
 def probe_local_llm_models() -> Dict[str, Any]:
     cfg = get_effective_llm_config()
     vllm_ok, vllm_models, _, vllm_err = _probe_openai_endpoint(cfg["vllm_base_url"], cfg["api_key"])
-    cop_ok, cop_models, cop_raw, cop_err = _probe_openai_endpoint(cfg["copilot_base_url"], _bridge_token(), timeout=20.0)
+    bridge_token = _bridge_token()
+    cop_ok, cop_models, cop_raw, cop_err = False, [], [], None
+    try:
+        bridge_host = urllib.parse.urlsplit(cfg["copilot_base_url"]).hostname
+    except ValueError:
+        bridge_host = None
+    if not bridge_token:
+        cop_err = "Copilot bridge is not registered. Install the Cowriter bridge in the VS Code host running Cowriter."
+    elif bridge_host not in _LOOPBACK_HOSTS:
+        cop_err = "Copilot bridge URL must point to loopback. Check the VS Code host and COPILOT_BRIDGE_URL."
+    else:
+        cop_ok, cop_models, cop_raw, cop_err = _probe_openai_endpoint(
+            cfg["copilot_base_url"], bridge_token, timeout=5.0
+        )
+        if cop_ok and not cop_models:
+            cop_ok = False
+            cop_err = "Run Cowriter: Authorize & Test GitHub Copilot Bridge in VS Code and allow access."
+        elif not cop_ok and "HTTP Error 401" in (cop_err or ""):
+            cop_err = "Copilot bridge rejected the bearer token (401). Check the registered port and remove stale bridge overrides."
+        elif not cop_ok:
+            cop_err = f"Cannot reach the Copilot bridge at {cfg['copilot_base_url']}. {cop_err or ''}".strip()
 
     or_ok, or_models = False, []
     if cfg["provider"] == "openrouter":
@@ -3061,16 +3164,21 @@ def probe_local_llm_models() -> Dict[str, Any]:
         if models and cfg["model"] not in models:
             cfg["model"] = models[0]
     elif cfg["provider"] == "vscode_bridge":
-        online = cop_ok
-        models = cop_models
-        err = cop_err
+        online, models, err = cop_ok, cop_models, cop_err
+        selected = _copilot_model_id(cfg["model"], models, cop_raw)
+        if online and selected is None:
+            online = False
+            err = f"Copilot model '{cfg['model']}' is unavailable. Select a model from the detected list."
+        elif selected is not None:
+            cfg["model"] = selected
     else:
-        online = vllm_ok
-        models = vllm_models
-        err = vllm_err
-
-    if models and cfg["model"] not in models and cfg["provider"] not in ("openrouter", "chatgpt"):
-        cfg["model"] = models[0]
+        online, models, err = vllm_ok, vllm_models, vllm_err
+        if _uses_default_ollama(cfg, cfg["model"]):
+            if not online or cfg["model"] not in models:
+                online = False
+                err = f"Start Ollama locally and run: ollama pull {DEFAULT_LOCAL_LLM_MODEL}"
+        elif models and cfg["model"] not in models:
+            cfg["model"] = models[0]
 
     return {
         "openrouter_online": or_ok,
@@ -3081,6 +3189,7 @@ def probe_local_llm_models() -> Dict[str, Any]:
         "vllm_online": vllm_ok,
         "vllm_models": vllm_models,
         "copilot_online": cop_ok,
+        "copilot_error": cop_err,
         "copilot_models": cop_models,
         "copilot_model_details": cop_raw,
         "error": err,
@@ -3182,18 +3291,31 @@ def _call_llm_core(
     provider = cfg.get("provider")
     requested = meta["requested_model"]  # before the probe may have replaced cfg["model"]
     active_model = requested
-    if provider != "openrouter" and models and requested not in models:
-        explicit = bool(load_state().get("llm_settings", {}).get("copilot_model" if provider == "vscode_bridge" else "vllm_model"))
-        if provider == "vscode_bridge" and explicit:
-            raise RuntimeError(
-                f"Model '{requested}' is not available from the Copilot bridge. Available: {', '.join(models[:12])}")
-        active_model = models[0]  # local server / unconfigured default: allowed but reported
+    if provider == "vscode_bridge":
+        details = status.get("copilot_model_details") or []
+        models = status.get("copilot_models", models)
+        if status.get("copilot_online", status.get("online")) is False:
+            raise RuntimeError(status.get("copilot_error") or status.get("error") or "Copilot bridge is offline.")
+        preferred = "selected"
+        if task in ("grammar", "latex_fix", "voice_polish", "triage"):
+            preferred = cfg.get("routine_model", "auto")
+        if preferred == "auto":
+            candidates = (DEFAULT_COPILOT_MODEL, "claude-haiku-5.5", "claude-haiku-4.5")
+            active_model = next((model for name in candidates
+                                 if (model := _copilot_model_id(name, models, details))), None)
+            if active_model is None:
+                raise RuntimeError("No supported GPT-4o mini or Haiku model is available. Choose a routine model in Log & Model.")
+        else:
+            name = requested if preferred == "selected" else preferred
+            active_model = _copilot_model_id(name, models, details)
+            if active_model is None:
+                raise RuntimeError(f"Copilot model '{name}' is unavailable. Select an available model in Log & Model.")
+    elif _uses_default_ollama(cfg, requested):
+        if status.get("online") is False or requested not in models:
+            raise RuntimeError(status.get("error") or f"Run: ollama pull {DEFAULT_LOCAL_LLM_MODEL}")
+    elif provider != "openrouter" and models and requested not in models:
+        active_model = models[0]  # Existing custom local endpoints support their advertised default.
         meta["substituted"] = True
-    if task in ("grammar", "latex_fix", "voice_polish", "triage") and cfg.get("provider") == "vscode_bridge":
-        preferred = cfg.get("routine_model", "auto")
-        candidates = ("gpt-4o-mini", "claude-haiku-5.5", "claude-haiku-4.5", "gemini-3.8-flash") if preferred == "auto" else (preferred,)
-        # Availability is verified; quota multipliers are NOT inferred from model names.
-        active_model = next((model for model in candidates if model in models), active_model)
     meta["actual_model"] = active_model
     base_url = cfg["base_url"]
     chat_url = f"{base_url}/chat/completions" if base_url.endswith("/v1") else f"{base_url}/v1/chat/completions"
@@ -3211,7 +3333,7 @@ def _call_llm_core(
             payload["reasoning"] = {"effort": "high" if quality == "deep" else "medium"}
         if os.environ.get("OPENROUTER_REQUIRE_PARAMETERS") == "1":
             payload["provider"] = {"require_parameters": True}
-    if provider == "local_vllm":
+    if provider == "local_vllm" and not _uses_default_ollama(cfg, requested):
         payload["chat_template_kwargs"] = {"enable_thinking": False}
     if provider == "vscode_bridge":
         bearer = _bridge_token()

@@ -1,0 +1,97 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Navigate and review}
+\subsection{Calm Mode and Full Studio}
+Cowriter starts in Calm Mode with one focused card. The stepping stones
+let you move through the manuscript and see review progress.
+Choose a light, parchment, or dark theme to suit your reading environment.
+Use \textbf{Tools} to open Full Studio, shown in Figure~\ref{fig:studio},
+and access the outline, editor, and inspector together.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/stepping_stones_view.png}
+  \caption{Calm Mode shows one card, review progress, and a live math preview.}
+  \label{fig:calm}
+\end{figure}
+
+\subsection{Choose a card size}
+\begin{description}
+  \item[Eagle] Review the main ideas and structure of a section.
+  \item[Normal] Read nearby paragraphs together. The grouping depends on
+    their length and content.
+  \item[Zoomed] Focus on an individual block such as an equation, figure,
+    or paragraph.
+\end{description}
+Use \textbf{Save Draft} to keep an edit, \textbf{Come Back Later} to mark
+work for another pass, and \textbf{Complete} to mark a reviewed card.
+Open \textbf{Live Render} to inspect equations while you edit their source.
+
+\subsection{Check references and find literature}
+Select a paragraph with a citation and open \textbf{Citations}. Cowriter
+looks up the key in the project's BibTeX files. The panel can also suggest
+papers using the bibliography and local OpenAlex exports when available.
+Use the copy control to reuse a citation command and read the cited paper
+to check whether it supports your claim.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{figures/citations_panel.png}
+  \caption{The Citations inspector shows BibTeX details and paper
+    suggestions. Citation commands can be copied into a draft.}
+  \label{fig:citations}
+\end{figure}
+
+\section{Practice with a synthetic example}
+Open \textbf{Live Render} to inspect Equation~\ref{eq:moving-average}
+and \textbf{Citations} to inspect the citation below. The reference
+describes polynomial smoothing~\cite{savitzky1964}. This exercise uses a
+simpler equal-weight average to show how smoothing changes a narrow peak.
+We use the hand-constructed sequence $y=(0,2,7,3,0)$ and treat its samples
+as evenly spaced. For the three interior samples we compute
+\begin{equation}
+  \widehat{y}_i = \frac{y_{i-1}+y_i+y_{i+1}}{3}, \qquad i=2,3,4.
+  \label{eq:moving-average}
+\end{equation}
+We exclude the endpoints from comparisons because the averaging rule
+requires a neighbor on each side.
+
+\subsection{Results}
+Equation~\ref{eq:moving-average} reduces the peak at sample 3 from 7 to 4.
+Table~\ref{tab:samples} gives the interior values. Figure~\ref{fig:peak}
+shows the same comparison on a common scale.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Interior samples from a synthetic sequence.}
+  \label{tab:samples}
+  \begin{tabular}{crr}
+    \hline
+    Sample & Raw & Smoothed \\
+    \hline
+    2 & 2 & $3$ \\
+    3 & 7 & $4$ \\
+    4 & 3 & $10/3$ \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  % Ten picture units per measurement unit. Each pair is raw then smoothed.
+  \setlength{\unitlength}{0.8pt}
+  \begin{picture}(190,89)
+    \put(10,12){\line(1,0){170}}
+    \put(37,12){\rule{9\unitlength}{20\unitlength}}
+    \put(48,12){\framebox(9,30){}}
+    \put(87,12){\rule{9\unitlength}{70\unitlength}}
+    \put(98,12){\framebox(9,40){}}
+    \put(137,12){\rule{9\unitlength}{30\unitlength}}
+    \put(148,12){\framebox(9,33.33){}}
+    \put(47,1){\makebox(0,0){2}}
+    \put(97,1){\makebox(0,0){3}}
+    \put(147,1){\makebox(0,0){4}}
+  \end{picture}
+  \caption{Raw (solid) and smoothed (outlined) values by sample index.
+    Bar heights use the values from Table~\ref{tab:samples}.}
+  \label{fig:peak}
+\end{figure}
