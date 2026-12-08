@@ -5209,7 +5209,7 @@
   }
 
   function llmProvName(p) {
-    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT sign-in" : "Local vLLM";
+    return p === "vscode_bridge" ? "VS Code GitHub Copilot" : p === "openrouter" ? "OpenRouter" : p === "chatgpt" ? "ChatGPT sign-in" : "Local model";
   }
 
   let cgStatus = null;
@@ -5351,7 +5351,8 @@
     const routine_model = document.getElementById("llmRoutineModelInput")?.value.trim() || "auto";
     const apiKeyEl = document.getElementById("llmApiKeyInput");
     const api_key = apiKeyEl ? apiKeyEl.value.trim() : "";
-    const payload = { base_url, model, provider, routine_model };
+    const payload = { model, provider, routine_model };
+    if (provider !== "vscode_bridge") payload.base_url = base_url;
     if (api_key) {
       payload.api_key = api_key;
       apiKeyEl.value = "";
@@ -5999,7 +6000,7 @@
     if (!stillCurrent()) return;
 
     const isOnline = llmStatus && llmStatus.online;
-    const modelName = (llmStatus && llmStatus.config && llmStatus.config.model) || "Qwen/Qwen3-32B";
+    const modelName = (llmStatus && llmStatus.config && llmStatus.config.model) || "qwen2.5:1.5b";
     const shortModel = modelName.split("/").pop();
     const qCount = (b.questions || []).length;
     const ansCount = (b.questions || []).filter(q => q.answer && q.answer.trim()).length;
@@ -6457,14 +6458,15 @@
           <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">5. Model Connection (Switch Local vLLM &amp; VS Code GitHub Copilot)</div>
           <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span class="badge ${llmStatus && llmStatus.vllm_online ? 'verified' : 'unreviewed'}">vLLM (8001): ${llmStatus && llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
-              <span class="badge ${llmStatus && llmStatus.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot (8002): ${llmStatus && llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
+              <span class="badge ${llmStatus && llmStatus.vllm_online ? 'verified' : 'unreviewed'}">Local model: ${llmStatus && llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
+              <span class="badge ${llmStatus && llmStatus.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot: ${llmStatus && llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
             </div>
+            ${(llmStatus?.error || llmStatus?.copilot_error) ? `<div role="status">${escapeHtml(llmStatus.error || llmStatus.copilot_error)}</div>` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Active LLM Backend:</label>
               <select id="llmProviderSelect" style="width:100%;margin-top:3px;" onchange="quickSwitchLlmBackend(this.value)">
-                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter && cfg.provider !== 'chatgpt' ? 'selected' : ''}>Local vLLM Server (Port 8001 — Qwen3-235B / 32B)</option>
-                <option value="vscode_bridge" ${isCopilot ? 'selected' : ''}>GitHub Copilot via VS Code Bridge (Port 8002 — Zero GPUs)</option>
+                <option value="local_vllm" ${cfg.provider !== 'vscode_bridge' && !isOpenRouter && cfg.provider !== 'chatgpt' ? 'selected' : ''}>Local model (Ollama, vLLM, or LM Studio)</option>
+                <option value="vscode_bridge" ${isCopilot ? 'selected' : ''}>GitHub Copilot via VS Code Bridge</option>
                 <option value="openrouter" ${isOpenRouter ? 'selected' : ''}>OpenRouter (ChatGPT, Claude, Gemini… via login)</option>
                 <option value="chatgpt" ${cfg.provider === 'chatgpt' ? 'selected' : ''}>Continue with ChatGPT (your plan)</option>
               </select>
@@ -6486,13 +6488,15 @@
               <div>
                 <label style="font-weight:700;color:var(--muted);">Quick-Select Detected Model:</label>
                 <select style="width:100%;margin-top:3px;" onchange="document.getElementById('llmModelInput').value=this.value; quickSwitchLlmBackend('${cfg.provider || 'local_vllm'}', this.value);">
+                  ${!availModels.includes(cfg.model) ? `<option value="" selected disabled>Choose an available model</option>` : ""}
                   ${availModels.map(m => `<option value="${escapeHtml(m)}" ${m === cfg.model ? 'selected' : ''}>${escapeHtml(m)}</option>`).join("")}
                 </select>
               </div>
             ` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local vLLM'}):</label>
-              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8002/v1' : 'http://localhost:8001/v1'))}" />
+              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" ${isCopilot ? 'readonly' : ''} value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8003/v1' : 'http://127.0.0.1:11434/v1'))}" />
+              ${isCopilot ? '<small>Uses the bridge address registered by VS Code unless COPILOT_BRIDGE_URL is set.</small>' : ''}
             </div>
             ${(!isCopilot && cfg.provider !== "openrouter" && cfg.provider !== "chatgpt") ? `
             <div>
@@ -6503,12 +6507,12 @@
             ` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Model ID ${availModels.length ? `(Detected: ${availModels.join(", ")})` : ""}:</label>
-              <input id="llmModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o' : 'Qwen/Qwen3-32B'))}" />
+              <input id="llmModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o-mini' : 'qwen2.5:1.5b'))}" />
             </div>
             <div>
               <label for="llmRoutineModelInput">Routine model (grammar, compile fixes, voice polish):</label>
               <input id="llmRoutineModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.routine_model || 'auto')}" placeholder="auto, selected, or detected model ID" />
-              <small>auto prefers an available lightweight model; selected keeps the interview model. Billing depends on your Copilot plan, not this setting.</small>
+              <small>For Copilot, auto tries GPT-4o mini, then Claude Haiku 5.5 or 4.5. If none are available, it stops. Use selected to keep the interview model. Pricing depends on your plan.</small>
             </div>
             <div>
               <label for="llmQualityMode" style="font-weight:700;color:var(--muted);">Quality mode:</label>
@@ -6526,10 +6530,10 @@
             </div>
           </div>
           <details style="margin-top:4px;font-size:11.5px;color:var(--muted);">
-            <summary style="cursor:pointer;font-weight:700;color:var(--accent);">💡 How to authorize VS Code Copilot Bridge or start Local vLLM</summary>
+            <summary style="cursor:pointer;font-weight:700;color:var(--accent);">Connect Copilot or start Ollama</summary>
             <div style="margin-top:6px;line-height:1.5;">
-              • <strong>GitHub Copilot (Zero GPUs)</strong>: Click <code>$(hubot) Refiner Copilot :8002</code> in the bottom-right VS Code status bar (or press <code>Ctrl+Shift+P</code> &rarr; <em>Thesis Refiner: Authorize &amp; Test GitHub Copilot Bridge</em>) and click <strong>Allow</strong> once.<br/>
-              • <strong>Local vLLM (GPU)</strong>: Start with <code>./serve_llm.sh</code> or launch Refiner directly via <code>./run.sh --copilot</code> / <code>./run.sh --vllm</code>.
+              • <strong>GitHub Copilot (Zero GPUs)</strong>: Install GitHub Copilot Chat and the Cowriter bridge in the VS Code host running Cowriter. Open the Command Palette, run <em>Cowriter: Authorize &amp; Test GitHub Copilot Bridge</em>, and click <strong>Allow</strong>.<br/>
+              • <strong>Ollama</strong>: Start Ollama locally and run <code>ollama pull qwen2.5:1.5b</code>.
             </div>
           </details>
         </div>
@@ -6551,7 +6555,7 @@
       : activeProv === "openrouter"
       ? (isOnline ? "● OpenRouter Online" : (llmStatus && llmStatus.config && llmStatus.config.openrouter_logged_in ? "○ OpenRouter Offline" : "○ OpenRouter: log in"))
       : activeProv === "vscode_bridge"
-      ? (isOnline ? "● Copilot Online" : "○ Copilot Bridge Offline")
+      ? (isOnline ? "● Copilot Online" : llmStatus?.copilot_online ? "○ Select an available Copilot model" : "○ Copilot Bridge Offline")
       : (isOnline ? "● Local vLLM Online" : "○ vLLM Offline");
 
     if (!stillCurrent()) return;
@@ -6569,10 +6573,11 @@
           </select>
           ${activeProv === 'chatgpt' ? `<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" style="font-size:11px;">Manage usage</a>` : ''}
           <select style="font-size:11px;padding:2px 6px;width:auto;max-width:155px;" title="Select active LLM model" onchange="quickSwitchLlmBackend('${activeProv}', this.value)">
-            ${activeModelsList.map(m => `<option value="${escapeHtml(m)}" ${m === modelName ? 'selected' : ''}>${escapeHtml(m.split('/').pop())}</option>`).join("")}
+            ${!activeModelsList.includes(modelName) ? `<option value="" selected disabled>Choose an available model</option>` : ""}
+                  ${activeModelsList.map(m => `<option value="${escapeHtml(m)}" ${m === modelName ? 'selected' : ''}>${escapeHtml(m.split('/').pop())}</option>`).join("")}
           </select>
         </div>
-        <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check vLLM (8001) &amp; Copilot Bridge (8002)">↻ Ping</button>
+        <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check model servers">↻ Ping</button>
       </div>
 
       <div class="partner-subtabs">

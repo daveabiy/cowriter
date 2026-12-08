@@ -131,6 +131,7 @@ Open **🧠 AI Partner → 📓 Log & Model** to switch providers any time—no 
 
 | Backend | Best for | Privacy / Cost |
 | :--- | :--- | :--- |
+| **Ollama (default)** | Local `qwen2.5:1.5b` | Runs on your machine with no paid API calls |
 | **OpenRouter** | Easiest laptop setup (ChatGPT, Claude, Gemini with one key) | Pay-per-use; sent to OpenRouter |
 | **Continue with ChatGPT** | Experimental account sign-in | Eligibility unverified; prompts go to OpenAI when enabled |
 | **GitHub Copilot Bridge** | Already using Copilot inside VS Code | Depends on your GitHub Copilot account and model limits |
@@ -172,6 +173,7 @@ Contributions are welcome under [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBU
   author    = {{daveabiy}},
   title     = {Cowriter: a question-driven LaTeX co-writing studio},
   year      = {2026},
+  version   = {0.3.0},
   publisher = {GitHub},
   url       = {https://github.com/daveabiy/cowriter}
 }

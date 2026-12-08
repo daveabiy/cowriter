@@ -2,11 +2,43 @@
 
 ## Unreleased
 
+## 0.3.0 (release candidate)
+
+### Getting started
+
 - Added Cowriter Doctor for local project, Python, TeX, sandbox, and port diagnostics.
-- Expanded the onboarding guide with standalone research and advanced LaTeX examples.
-- PDF preview identifies the build source and reports bibliography and sandbox failures.
-- CI installs optional authentication test dependencies and compiles the bundled examples.
-- Documented experimental ChatGPT sign-in, provider data flow, and release verification.
+- Reworked the default demo into an illustrated LaTeX user guide. It includes
+  five Cowriter screenshots, a table of contents, and a moving-average exercise.
+- Added standalone research and advanced LaTeX examples for practicing a
+  scientific review and exploring nested inputs, notation, and cross-references.
+
+### Local models and Copilot
+
+- The default AI setup uses local Ollama at `http://127.0.0.1:11434/v1`
+  with `qwen2.5:1.5b`. The built-in configuration stops if the model is missing
+  so you can install it or choose another explicitly.
+- The VS Code Copilot bridge discovers models after the user initiates
+  authorization. It defaults to GPT-4o mini where available and reports
+  missing models. It waits for the response stream to finish after the
+  request body has been received.
+- Documented Ollama on WSL, experimental ChatGPT sign-in, and what manuscript
+  context each provider receives.
+
+### Reliability
+
+- PDF preview identifies its build source, resolves parent notation and
+  bibliographies for fragments, and reports bibliography and sandbox failures.
+- CI runs real TeX builds for the bundled examples, installs the optional
+  authentication test dependency, and includes browser and Copilot bridge checks.
+
+### Upgrade notes
+
+- Existing project settings can override the new model defaults. Select
+  **Local model** in **AI Partner → Log & Model** to use Ollama. For an
+  existing vLLM server, keep its configured URL and model.
+- Reload the VS Code bridge and rerun **Cowriter: Authorize & Test GitHub
+  Copilot Bridge** after updating it. Live Copilot access depends on the
+  models available to that VS Code session.
 
 ## 0.2.0 (2026-12-04)
 

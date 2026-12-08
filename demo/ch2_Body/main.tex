@@ -1,10 +1,45 @@
 % SPDX-License-Identifier: AGPL-3.0-or-later
 \section{Navigate and review}
-Open the root \texttt{main.tex} from the outline to see how this guide
-is assembled. Select the chapter containing the exercise, then use the
-cards to move between paragraphs. Cowriter starts in Calm Mode. Use
-\textbf{Tools} to open Full Studio and switch between Eagle, Normal, and
-Zoomed views as needed.
+\subsection{Calm Mode and Full Studio}
+Cowriter starts in Calm Mode with one focused card. The stepping stones
+let you move through the manuscript and see review progress.
+Choose a light, parchment, or dark theme to suit your reading environment.
+Use \textbf{Tools} to open Full Studio, shown in Figure~\ref{fig:studio},
+and access the outline, editor, and inspector together.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/stepping_stones_view.png}
+  \caption{Calm Mode shows one card, review progress, and a live math preview.}
+  \label{fig:calm}
+\end{figure}
+
+\subsection{Choose a card size}
+\begin{description}
+  \item[Eagle] Review the main ideas and structure of a section.
+  \item[Normal] Read nearby paragraphs together. The grouping depends on
+    their length and content.
+  \item[Zoomed] Focus on an individual block such as an equation, figure,
+    or paragraph.
+\end{description}
+Use \textbf{Save Draft} to keep an edit, \textbf{Come Back Later} to mark
+work for another pass, and \textbf{Complete} to mark a reviewed card.
+Open \textbf{Live Render} to inspect equations while you edit their source.
+
+\subsection{Check references and find literature}
+Select a paragraph with a citation and open \textbf{Citations}. Cowriter
+looks up the key in the project's BibTeX files. The panel can also suggest
+papers using the bibliography and local OpenAlex exports when available.
+Use the copy control to reuse a citation command and read the cited paper
+to check whether it supports your claim.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{figures/citations_panel.png}
+  \caption{The Citations inspector shows BibTeX details and paper
+    suggestions. Citation commands can be copied into a draft.}
+  \label{fig:citations}
+\end{figure}
 
 \section{Practice with a synthetic example}
 Open \textbf{Live Render} to inspect Equation~\ref{eq:moving-average}

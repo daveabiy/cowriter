@@ -34,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: node tests/test_reader.cjs
+      - run: node tests/test_copilot_bridge.cjs
       - name: Run Calm Mode browser regressions
         run: |
           npm install --prefix "$RUNNER_TEMP/cowriter-browser" playwright@1.56.1

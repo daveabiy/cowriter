@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         from urllib.parse import urlsplit
 
         try:
-            endpoint = urlsplit(os.environ.get("LLM_BASE_URL", "http://localhost:8001/v1"))
+            endpoint = urlsplit(os.environ.get("LLM_BASE_URL", "http://127.0.0.1:11434/v1"))
             if endpoint.scheme not in ("http", "https") or endpoint.hostname not in ("localhost", "127.0.0.1", "::1"):
                 print("Local AI: use a loopback HTTP(S) endpoint for this probe.")
             else:

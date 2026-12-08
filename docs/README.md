@@ -178,16 +178,106 @@ eligible account to sign in, list models, request a question, and sign out.
 
 ### GitHub Copilot Bridge
 
-1. In VS Code, load or package the unpublished extension in [`bridge/`](../bridge/).
-2. Run **Cowriter: Authorize & Test GitHub Copilot Bridge** from the Command Palette and click **Allow**.
-3. Start Cowriter with `./run.sh --fg --copilot`, or select **GitHub Copilot** in the UI.
+1. Install and sign in to **GitHub Copilot Chat** in the VS Code host that will
+   run the bridge. In Remote WSL, use the WSL window and install the extensions
+   on that side so the bridge and Cowriter share loopback and the home directory.
+2. Open `bridge/` as a folder in the WSL VS Code window, then press **F5**
+   to launch the extension in an Extension Development Host. Keep both windows
+   open. For a permanent installation, package the extension as a VSIX and use
+   **Extensions → ... → Install from VSIX** in the WSL window.
+3. Use **Developer: Show Running Extensions** in the WSL window to verify
+   **Cowriter Copilot Bridge** and **GitHub Copilot** run in the WSL host.
+   The bridge is separate from Copilot Chat; installing Chat alone does not
+   register the Cowriter commands. Use **Cowriter: Show Copilot Bridge Status**
+   to see the actual loopback port (8003 by default, higher if busy).
+4. When ready, run **Cowriter: Authorize & Test GitHub Copilot Bridge** in
+   that window and complete sign-in/consent. This command can send a short
+   live test prompt to GPT-4o mini; just checking status sends no prompt.
+5. Launch with `./run.sh --fg --copilot`, or choose **GitHub Copilot** in
+   **AI Partner → Log & Model**. Cowriter requests GPT-4o mini by default.
+   Model access and usage limits depend on your account. If it is unavailable,
+   select a model explicitly after checking your plan.
+
+For Copilot triage, grammar, LaTeX fixes and voice polish, the `auto` routine
+setting tries GPT-4o mini first, then Claude Haiku 5.5 and 4.5. If none are
+advertised it stops without sending the prompt. This is a fixed preference,
+not a live price comparison. `selected` uses your interview model instead.
+
+**If it still shows offline:** A missing command means you should check
+installation/enablement under **WSL: Installed**, reload that window, and
+inspect **Output → Log (Remote Extension Host)** for activation errors.
+Cowriter and the bridge must use the same WSL home: the extension registers
+its selected port and private bearer in `~/.cowriter_copilot_bridge.json`.
+Do not print, copy or share this file. Connection refused means there is no
+listener at the attempted address; compare it with **Show Copilot Bridge Status**.
+A 401 means a listener responded but rejected the credentials. Remove stale
+`COPILOT_BRIDGE_URL` / `COPILOT_BRIDGE_TOKEN` overrides and use the registered
+endpoint. Restart Cowriter if you changed its environment, then **Save & Probe**.
+An authenticated empty model list means transport works but no models are
+available to the bridge yet; authorize and check the account and organization
+policy. A missing selected model is not a network failure: choose an advertised
+model. A quota or policy rejection on a prompt is a provider error, not evidence
+that a different port or bearer is needed. Ollama remains the local default.
+
+[VS Code remote extension installation](https://code.visualstudio.com/api/advanced-topics/remote-extensions#installing-a-development-version-of-your-extension) ·
+[VS Code language model consent](https://code.visualstudio.com/api/extension-guides/ai/language-model)
 
 ### Local vLLM, Ollama, or LM Studio
 
-```bash
-cp .env.example .env        # edit LLM_BASE_URL, LLM_MODEL, LLM_API_KEY
-./run.sh --fg --vllm
-```
+The default is `qwen2.5:1.5b` through Ollama on `127.0.0.1:11434`.
+It can run on a CPU and uses no paid API calls. If you run Cowriter in WSL2,
+run these commands in the same WSL distribution.
+
+#### Set up Ollama on Linux or WSL2
+
+1. Install Ollama with the [official Linux installer](https://docs.ollama.com/linux).
+
+   ```bash
+   curl -fsSL https://ollama.com/install.sh | sh
+   ```
+
+2. Check that the local API responds.
+
+   ```bash
+   curl -fsS http://127.0.0.1:11434/api/version
+   ```
+
+   If the installer just started the service, wait a few seconds and retry.
+   If the connection is still refused, check `systemctl status ollama` on
+   systems that use systemd. If no service is running, run `ollama serve`
+   and leave that terminal open.
+
+3. In another terminal, download the model and send a short test prompt.
+
+   ```bash
+   ollama pull qwen2.5:1.5b
+   ollama run qwen2.5:1.5b "Say hello in one sentence."
+   ```
+
+   A reply such as “Hello! How can I assist you today?” confirms local
+   inference is working. Run `ollama ps` after the test to see where the
+   model is loaded. **100% CPU** is expected on CPU-only machines.
+   [Ollama model card](https://ollama.com/library/qwen2.5:1.5b) · [Ollama CPU and GPU status](https://docs.ollama.com/faq#how-can-i-tell-if-my-model-was-loaded-onto-the-gpu)
+
+4. Start Cowriter from the repository root.
+
+   ```bash
+   source .venv/bin/activate
+   COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
+   ```
+
+   Open **AI Partner → Log & Model** and select **Local model**. If the
+   project has older settings saved, set the base URL to
+   `http://127.0.0.1:11434/v1` and the model ID to `qwen2.5:1.5b`.
+   Leave the API key field blank and click **Save & Probe**. When the local
+   model shows **Online**, select a paragraph and request a question in
+   **AI Partner → Interview**.
+
+#### Connect vLLM or LM Studio
+
+To connect an existing vLLM or LM Studio instance, set `LLM_BASE_URL` and
+`LLM_MODEL` in `.env` or in the Cowriter UI. A default `serve_llm.sh`
+instance uses `http://127.0.0.1:8001/v1`.
 
 To serve a model yourself with vLLM on a GPU machine, use `serve_llm.sh` (requires a Python environment with `vllm`).
 
@@ -242,7 +332,7 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 | `COWRITER_HOST` / `COWRITER_PORT` | `127.0.0.1` / `8765` | Server bind address and port |
 | `COWRITER_CONTACT` | unset | Contact email sent to OpenAlex / Crossref polite pool |
 | `TEXLIVE_BIN` | from `PATH` | Directory containing `pdflatex` and `bibtex` |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | `http://localhost:8001/v1`, `local`, `local-model` | Local OpenAI-compatible server settings |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | `http://127.0.0.1:11434/v1`, `local`, `qwen2.5:1.5b` | Local OpenAI-compatible server settings |
 | `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` | `1400`, `0.25` | Response length and creativity limits |
 | `OPENROUTER_API_KEY` | unset | OpenRouter key (overrides a key saved in the UI) |
 
@@ -257,7 +347,7 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 | Page does not open | Check the terminal output for the active URL and port. On a remote host, forward the port via SSH or VS Code. |
 | `Address already in use` | Another Cowriter instance is already running. Run `./run.sh --stop`, or launch on another port with `--port 8770`. |
 | The OpenRouter box is missing | Select **OpenRouter** in *Active LLM Backend* first. If the option is missing completely, restart the server and press `Ctrl+Shift+R`. |
-| Badge says *vLLM Offline* | No local model server is reachable at `LLM_BASE_URL`. Switch to OpenRouter, ChatGPT, or Copilot—or start your local server. |
+| Local model offline | Start Ollama and pull the default model, or confirm that your configured endpoint and model are available. |
 | *OpenRouter: log in* badge after saving a key | The key was rejected or has no remaining credit. Check it at [openrouter.ai](https://openrouter.ai). |
 | Questions or grammar checks fail with a model error | The chosen model ID is unavailable for your current backend. Pick another model from the dropdown. |
 | PDF preview says `pdflatex not found` | Install TeX Live, run `module load maxwell texlive` on Maxwell, or set `TEXLIVE_BIN` in `.env`. |

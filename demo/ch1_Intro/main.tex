@@ -1,25 +1,47 @@
 % SPDX-License-Identifier: AGPL-3.0-or-later
-\section{Purpose}
-Cowriter Studio opens existing LaTeX projects and presents their source in
-editable cards. Use it to review an argument, inspect its equations and
-citations, and make changes in your own words. Cowriter can ask questions
-about a claim while you decide what evidence to add and what to revise.
-You can continue to edit the same LaTeX files in your usual editor.
+\section{Get started}
+\subsection{What Cowriter does}
+Cowriter is a local-first writing and review studio for research manuscripts in
+LaTeX. It turns the source into editable cards and follows document inputs,
+labels, and figure references. Use the outline to navigate an existing paper,
+inspect the math and bibliography, and revise the source in your own words.
+The optional AI partner asks questions about evidence and reasoning. You can
+continue working in VS Code, Overleaf through Git, or another LaTeX editor.
 
-\section{Installation and first launch}
-From the repository root, use Python 3.12 or later and Bash. Create the
-virtual environment once, then activate it before starting the server.
+Saves write the selected source lines and create a backup. This lets you keep
+the surrounding comments, spacing, and custom macros in the same manuscript.
+The core server uses standard Python. AI providers and PDF compilation have
+their own prerequisites.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/hero_workspace.png}
+  \caption{Full Studio workspace showing the document outline, LaTeX editor,
+    and inspector. The screenshots in this guide show an example project.
+    Use the filenames in this guide when following the bundled demo.}
+  \label{fig:studio}
+\end{figure}
+
+\subsection{Install and launch}
+From the repository root, use Bash and Python 3.12 or later. Create the virtual
+environment once. If it already exists, start with the activation command.
 \begin{verbatim}
 python3 -m venv .venv
 source .venv/bin/activate
+python -m cowriter.doctor --project demo
 COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
 \end{verbatim}
-If the repository already has a virtual environment, begin with the
-activation command. Open the local URL printed by the launcher. Press
-Ctrl+C in the terminal to stop the foreground server. To open another
-manuscript, set \verb|COWRITER_PROJECT| to its project directory when
-launching Cowriter.
+Open the local URL printed by the launcher. Cowriter normally uses
+\url{http://127.0.0.1:8765}. Select the root \texttt{main.tex} from the
+outline. Press Ctrl+C to stop the server. To open another manuscript, set
+\verb|COWRITER_PROJECT| to its project directory when launching Cowriter.
 
-The core editor works without an AI account. PDF compilation uses TeX
-tools and a supported sandbox. Check the detailed repository guide for
-platform requirements before setting up PDF previews or an AI backend.
+For practice edits, copy the demo and select that copy as the project.
+The copy includes the figures used in this PDF.
+\begin{verbatim}
+practice_dir=$(mktemp -d)
+cp -R demo/. "$practice_dir"
+COWRITER_PROJECT="$practice_dir" ./run.sh --fg
+\end{verbatim}
+The editor and local bibliography work without AI credentials. PDF preview
+uses TeX Live, BibTeX for this manuscript, and a supported sandbox.

@@ -1,20 +1,75 @@
 % SPDX-License-Identifier: AGPL-3.0-or-later
-\section{Discussion: review a claim in Cowriter}
+\section{Review a claim and save an edit}
 % Review exercise: ask what evidence would establish accuracy.
 The lower peak suggests that the smoothed measurements are more accurate.
 The example contains a single synthetic sequence and does not specify a
 noise-free reference or a model for the measurement error.
 
-Select the paragraph above. Ask what evidence would establish accuracy.
-With a configured model, try the same question in
-\textbf{AI Partner} $\rightarrow$ \textbf{Interview}. Check the model
-configuration before sharing manuscript text with a remote service.
-Revise the claim based on the evidence the example provides, then choose
-\textbf{Save Draft}. For practice edits, open a copy of the demo project.
+Select the paragraph in this section and ask what evidence would establish
+accuracy. The example supports a narrower claim: the moving average reduced
+the observed peak from 7 to 4. A known reference signal and repeated noisy
+measurements would help evaluate whether smoothing improves accuracy.
 
-\section{Preview and continue}
-Select the root \texttt{main.tex}. In \textbf{Run PDF}, choose
-\textbf{Full Chapter} and recompile to see the assembled guide.
-Open the PDF to check the figure, table, and bibliography together.
-Once you are familiar with the workflow, open a project of your own and
-start by reviewing one paragraph and the evidence it cites.
+Revise the original claim in the practice copy and select
+\textbf{Save Draft}. Reopen the card to check that the revision is present.
+To practice undoing a save, open \textbf{Backups} in Full Studio, check the
+file and timestamp, restore the snapshot, and reopen the card.
+
+\section{Use the optional AI partner}
+\subsection{Set up a model}
+Open \textbf{AI Partner} $\rightarrow$ \textbf{Log \& Model} to choose a
+backend and check whether it is reachable. The default local setup uses
+Ollama and \texttt{qwen2.5:1.5b}, which can run on a CPU. Start Ollama and
+download the model, then select \textbf{Local model} in Cowriter.
+\begin{verbatim}
+ollama pull qwen2.5:1.5b
+ollama run qwen2.5:1.5b "Say hello in one sentence."
+\end{verbatim}
+Set the endpoint to \url{http://127.0.0.1:11434/v1}, enter
+\texttt{qwen2.5:1.5b} as the model, leave the API key blank, and choose
+\textbf{Save \& Probe}. For another local server, use that server's endpoint
+and model name.
+
+The VS Code Copilot bridge uses your Copilot access and model limits.
+OpenRouter sends prompts to a remote service and usage can incur charges.
+ChatGPT account sign-in is experimental. When choosing a remote backend,
+check which service receives your manuscript context.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{figures/model_setup.png}
+  \caption{The Log \& Model panel shows the backend selector and connection
+    settings. The available backend names and models may differ from
+    those shown in this screenshot.}
+  \label{fig:model-setup}
+\end{figure}
+
+\subsection{Hold a review interview}
+Select the claim above and open
+\textbf{AI Partner} $\rightarrow$ \textbf{Interview}. The Advisor, Harsh
+Critic, Friendly Peer, Curious Student, and Scientific Editor perspectives
+can draw attention to different gaps. Review the questions in context,
+pin useful questions, dismiss others, and record your own answers. The
+questions and discussion are stored in project state outside the LaTeX files.
+You can also try built-in offline questions.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.47\textheight,keepaspectratio]{figures/socratic_partner_drawer.png}
+  \caption{The Interview panel anchors questions to sentences and gives
+    authors a place to record their answers.}
+  \label{fig:interview}
+\end{figure}
+
+\section{Preview the PDF and continue}
+Select the root \texttt{main.tex}, open \textbf{Run PDF}, and choose
+\textbf{Full Chapter} to build the complete guide. \textbf{Section}
+builds the selected source file with its own or inherited preamble.
+\textbf{Block} previews the selected block. If compilation fails, check
+the source shown in the preview and read the first error in the build log.
+
+Open the assembled PDF and check the equation, moving-average figure,
+screenshots, and bibliography. When you are ready to move on, open one of
+the additional projects in the \texttt{demo/examples} directory or launch
+Cowriter with your own manuscript. Start with one paragraph and the
+evidence it cites.

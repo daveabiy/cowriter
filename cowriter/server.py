@@ -2924,15 +2924,15 @@ def _bridge_token() -> str:
     return os.environ.get("COPILOT_BRIDGE_TOKEN", "").strip() or str(_bridge_state().get("token") or "")
 
 
-def _discover_copilot_bridge_url() -> str:
-    """Resolve the active VS Code Copilot Bridge URL from env or state file."""
+def _discover_copilot_bridge_url(saved_url: str = "") -> str:
+    """Prefer the port published by VS Code over a previously saved project URL."""
     env_url = os.environ.get("COPILOT_BRIDGE_URL", "").strip()
     if env_url:
         return env_url.rstrip("/")
     info = _bridge_state()
     if info.get("base_url"):
         return str(info["base_url"]).rstrip("/")
-    return "http://127.0.0.1:8003/v1"
+    return (saved_url or "http://127.0.0.1:8003/v1").rstrip("/")
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -3042,7 +3042,7 @@ def get_effective_llm_config() -> Dict[str, Any]:
 
     vllm_base_url = (custom.get("vllm_base_url") or custom.get("base_url") or fresh_env["LLM_BASE_URL"]).rstrip("/")
     vllm_model = custom.get("vllm_model") or custom.get("model") or fresh_env["LLM_MODEL"]
-    copilot_base_url = (custom.get("copilot_base_url") or _discover_copilot_bridge_url()).rstrip("/")
+    copilot_base_url = _discover_copilot_bridge_url(custom.get("copilot_base_url") or "")
     copilot_model = custom.get("copilot_model") or DEFAULT_COPILOT_MODEL
 
     openrouter_model = custom.get("openrouter_model") or OPENROUTER_DEFAULT_MODEL
@@ -3120,8 +3120,14 @@ def probe_local_llm_models() -> Dict[str, Any]:
     vllm_ok, vllm_models, _, vllm_err = _probe_openai_endpoint(cfg["vllm_base_url"], cfg["api_key"])
     bridge_token = _bridge_token()
     cop_ok, cop_models, cop_raw, cop_err = False, [], [], None
+    try:
+        bridge_host = urllib.parse.urlsplit(cfg["copilot_base_url"]).hostname
+    except ValueError:
+        bridge_host = None
     if not bridge_token:
         cop_err = "Copilot bridge is not registered. Install the Cowriter bridge in the VS Code host running Cowriter."
+    elif bridge_host not in _LOOPBACK_HOSTS:
+        cop_err = "Copilot bridge URL must point to loopback. Check the VS Code host and COPILOT_BRIDGE_URL."
     else:
         cop_ok, cop_models, cop_raw, cop_err = _probe_openai_endpoint(
             cfg["copilot_base_url"], bridge_token, timeout=5.0
@@ -3129,6 +3135,8 @@ def probe_local_llm_models() -> Dict[str, Any]:
         if cop_ok and not cop_models:
             cop_ok = False
             cop_err = "Run Cowriter: Authorize & Test GitHub Copilot Bridge in VS Code and allow access."
+        elif not cop_ok and "HTTP Error 401" in (cop_err or ""):
+            cop_err = "Copilot bridge rejected the bearer token (401). Check the registered port and remove stale bridge overrides."
         elif not cop_ok:
             cop_err = f"Cannot reach the Copilot bridge at {cfg['copilot_base_url']}. {cop_err or ''}".strip()
 
@@ -3286,15 +3294,22 @@ def _call_llm_core(
     if provider == "vscode_bridge":
         details = status.get("copilot_model_details") or []
         models = status.get("copilot_models", models)
-        active_model = _copilot_model_id(requested, models, details)
-        if status.get("online") is False or active_model is None:
-            raise RuntimeError(status.get("error") or
-                               f"Copilot model '{requested}' is unavailable. Select an available model.")
+        if status.get("copilot_online", status.get("online")) is False:
+            raise RuntimeError(status.get("copilot_error") or status.get("error") or "Copilot bridge is offline.")
+        preferred = "selected"
         if task in ("grammar", "latex_fix", "voice_polish", "triage"):
             preferred = cfg.get("routine_model", "auto")
-            candidates = (DEFAULT_COPILOT_MODEL, "claude-haiku-5.5", "claude-haiku-4.5", "gemini-3.8-flash") if preferred == "auto" else (preferred,)
+        if preferred == "auto":
+            candidates = (DEFAULT_COPILOT_MODEL, "claude-haiku-5.5", "claude-haiku-4.5")
             active_model = next((model for name in candidates
-                                 if (model := _copilot_model_id(name, models, details))), active_model)
+                                 if (model := _copilot_model_id(name, models, details))), None)
+            if active_model is None:
+                raise RuntimeError("No supported GPT-4o mini or Haiku model is available. Choose a routine model in Log & Model.")
+        else:
+            name = requested if preferred == "selected" else preferred
+            active_model = _copilot_model_id(name, models, details)
+            if active_model is None:
+                raise RuntimeError(f"Copilot model '{name}' is unavailable. Select an available model in Log & Model.")
     elif _uses_default_ollama(cfg, requested):
         if status.get("online") is False or requested not in models:
             raise RuntimeError(status.get("error") or f"Run: ollama pull {DEFAULT_LOCAL_LLM_MODEL}")

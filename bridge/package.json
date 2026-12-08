@@ -2,7 +2,7 @@
   "name": "cowriter-copilot-bridge",
   "displayName": "Cowriter Copilot Bridge",
   "description": "Local OpenAI-compatible loopback bridge to VS Code GitHub Copilot (vscode.lm) for Cowriter. Optional add-on; subject to GitHub Copilot terms.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "AGPL-3.0-or-later",
   "publisher": "cowriter",
   "engines": {

@@ -135,7 +135,6 @@ async function handleRequest(req, res) {
   if (req.method === "GET" && (url.pathname === "/v1/models" || url.pathname === "/models")) {
     try {
       const models = authorizedModels;
-      writeBridgeState(activePort, models);
       const data = models.map((m) => ({
         id: m.id || m.family,
         object: "model",
@@ -167,7 +166,6 @@ async function handleRequest(req, res) {
         const cancel = () => { if (!res.writableEnded) cts.cancel(); };
         res.once("close", cancel);
         try {
-
           const response = await model.sendRequest(
             lmMessages,
             {
@@ -310,7 +308,6 @@ async function activate(context) {
     ),
     vscode.commands.registerCommand("cowriterBridge.status", async () => {
       const models = authorizedModels;
-      writeBridgeState(activePort, models);
       vscode.window.showInformationMessage(
         `Cowriter Copilot Bridge listening on http://127.0.0.1:${activePort}/v1 — ${models.length} Copilot models detected: ${models.map((m) => m.id || m.family).join(", ")}`
       );
