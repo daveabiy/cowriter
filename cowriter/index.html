@@ -907,7 +907,7 @@
           RIGHT = Saved Question Options (Local / Section Arc / Whole-Thesis), Similar Blocks, Grammar & Citations */
 
     /* Option 1 (Default): "continuity" inherits :root (Daytime) or body.dark (Nighttime) directly! */
-    body.spotlight-focus[data-focus-theme="white"] {
+    body.manuscript-first[data-focus-theme="white"] {
       --bg: #f8fafc;
       --panel: #ffffff;
       --card: #ffffff;
@@ -921,7 +921,7 @@
       background: #f8fafc !important;
       color: var(--text);
     }
-    body.spotlight-focus[data-focus-theme="black"] {
+    body.manuscript-first[data-focus-theme="black"] {
       --bg: #050505;
       --panel: #0c0c0e;
       --card: #121216;
@@ -938,7 +938,7 @@
       background: #050505 !important;
       color: var(--text);
     }
-    body.spotlight-focus[data-focus-theme="forest"] {
+    body.manuscript-first[data-focus-theme="forest"] {
       --bg: #1a3a2c;
       --panel: #214737;
       --card: #275240;
@@ -963,7 +963,7 @@
       background: linear-gradient(145deg, #234b3a 0%, #173327 100%) !important;
       color: var(--text);
     }
-    body.spotlight-focus[data-focus-theme="midnight"] {
+    body.manuscript-first[data-focus-theme="midnight"] {
       --bg: #111c2d;
       --panel: #17263c;
       --card: #1e304a;
@@ -973,7 +973,7 @@
       --muted: #cbd5e1;
       background: linear-gradient(145deg, #1b2e47 0%, #0f1a2a 100%) !important;
     }
-    body.spotlight-focus[data-focus-theme="parchment"] {
+    body.manuscript-first[data-focus-theme="parchment"] {
       --bg: #f4efe6;
       --panel: #fbf8f3;
       --card: #ffffff;
@@ -1368,7 +1368,7 @@
     #readerStatus { font-size: 11px; color: var(--muted); }
   </style>
 </head>
-<body>
+<body class="manuscript-first">
 
 <header>
   <button onclick="toggleOutline()" title="Show/Hide Left Outline">☰ Outline</button>
@@ -1378,8 +1378,41 @@
   </button>
   <button id="returnNavBtn" class="return-nav-pill" onclick="popReturnHistory()" title="Return to your previous paragraph before jumping">⬅ Back</button>
 
-  <select id="chapterSelect" onchange="onChapterChange()"></select>
-  <select id="fileSelect" onchange="onFileChange()"></select>
+  <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
+  <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
+  <nav class="primary-tools" aria-label="Writing tools">
+    <button id="navSource" onclick="setInspector('source')">LaTeX Source</button>
+    <button id="navReview" onclick="openPartnerTool('interview')">AI Review</button>
+    <button id="navModels" onclick="openPartnerTool('log')">Models &amp; Activity</button>
+    <button id="navContext" onclick="openPartnerTool('similar')">Context</button>
+    <button id="navCitations" onclick="setInspector('cite')">Citations <span id="citeCount">0</span></button>
+    <button id="navPdf" onclick="setInspector('pdf')">PDF</button>
+    <details id="toolsMenu" class="tools-menu">
+      <summary id="toolsBtn">Tools</summary>
+      <div class="tools-menu-body">
+        <button onclick="openPartnerTool('figure')">Figures</button>
+        <button onclick="openPartnerTool('plan')">Revision Plan</button>
+        <button onclick="openPartnerTool('grammar')">Grammar</button>
+        <button onclick="openPartnerTool('latex_fix')">LaTeX Diagnostics</button>
+        <button onclick="setInspector('todo')">Tasks <span id="todoCount">0</span></button>
+        <button onclick="setInspector('git')">Backups</button>
+      </div>
+    </details>
+  </nav>
+  <details class="workspace-options"><summary>Workspace View</summary><div class="workspace-options-body">
+  <fieldset><legend>Appearance</legend>
+    <label for="focusThemeSelect">Palette</label>
+    <select id="focusThemeSelect" onchange="setFocusTheme(this.value)">
+      <option value="continuity">Follow Light/Dark</option>
+      <option value="white">White</option><option value="black">Black</option>
+      <option value="forest">Forest</option><option value="midnight">Midnight</option>
+      <option value="parchment">Parchment</option>
+    </select>
+    <button onclick="toggleTheme()" id="themeBtn" title="Switch Light/Dark and select Follow Light/Dark">Use dark appearance</button>
+  </fieldset>
+  <fieldset><legend>Layout</legend>
+    <button onclick="toggleZenMode()" id="zenBtn" aria-pressed="false" title="Hide or restore side panels (Alt+Z)">Hide side panels</button>
+  </fieldset>
   <div class="pill-group" id="viewModeGroup" title="Choose how many blocks appear in one card">
     <button id="viewModeEagle" onclick="setViewMode('eagle')" title="Eagle view: whole section (including figures &amp; tables)">🦅 Eagle</button>
     <button id="viewModeNormal" class="active" onclick="setViewMode('normal')" title="Normal view: ~300 words of prose per card">📖 Normal</button>
@@ -1391,12 +1424,10 @@
   <div class="pill-group">
     <button id="filterAll" class="active" onclick="setFilter('all')">All Chunks</button>
     <button id="filterFigures" onclick="setFilter('figure')">Figures</button>
+    <button id="filterTables" onclick="setFilter('table')">Tables</button>
     <button id="filterComments" onclick="setFilter('comments')">TODOs & Notes</button>
   </div>
 
-  <button class="primary" onclick="compileLatex('snippet')" title="Compile current block via pdflatex">▶ Run Block PDF</button>
-  <button onclick="compileLatex('section')" title="Compile current section file and check for LaTeX errors">▶ Section PDF</button>
-  <button onclick="compileLatex('chapter')" title="Compile full chapter with current section highlighted & jump to active page">Run Chapter</button>
   <button onclick="openFullTextMapModal()" title="View entire chapter text with the current section & paragraph highlighted in distinct colors">🗺️ Full Text Map</button>
 
   <div class="progress-wrap">
@@ -1406,16 +1437,14 @@
     </div>
     <span id="progressText">0 / 0 Verified</span>
     <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
-    <button onclick="toggleZenMode()" id="zenBtn" title="Full-Screen Central Focus Mode: 50/50 Side-by-Side with Ticks & LaTeX on the Left and Question/Partner Options on the Right (Alt+Z)">🎯 Focus Mode</button>
     <button onclick="restartServer()" id="restartServerBtn" title="Stop all Thesis Refiner server instances and immediately restart with current settings">↻ Restart</button>
-    <button onclick="toggleTheme()" id="themeBtn" title="Switch Light / Dark theme">🌙</button>
-    <button onclick="toggleInspector()" id="toolsBtn" class="active-tab" title="Show/Hide Right Live Render & Tools Panel">Options ▤</button>
   </div>
+  </div></details>
 </header>
 
 <div class="workspace">
   <!-- Left Outline (Collapsible — Starts hidden so center is spacious) -->
-  <aside class="outline-pane collapsed" id="outlinePane"></aside>
+  <aside class="outline-pane" id="outlinePane" aria-label="Document outline"></aside>
 
   <!-- Center Focus View (Bite-Sized Stepping Stones + Side-by-Side Comparison + Active Card) -->
   <main class="focus-pane">
@@ -1424,18 +1453,6 @@
       <div class="stepping-stones" id="steppingStones"></div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;">
         <div class="chunk-pill" id="chunkEffortPill">~1 min chunk</div>
-        <select id="focusThemeSelect" class="focus-only-btn" onchange="setFocusTheme(this.value)" style="font-size:11px;padding:3px 8px;" title="Focus Studio Color Arrangement (Continuity with Main Day/Night + White, Black, Forest & More)">
-          <option value="continuity">🌓 Continuity (Main Day/Night)</option>
-          <option value="white">⬜ Crisp White Studio</option>
-          <option value="black">⬛ Pure Black + White Outline</option>
-          <option value="forest">🌲 Soft Forest + White Outline</option>
-          <option value="midnight">🌌 Midnight Indigo</option>
-          <option value="parchment">📜 Warm Parchment</option>
-        </select>
-        <button id="focusDayNightBtn" class="focus-only-btn" onclick="toggleTheme()" style="font-size:11px;padding:4px 8px;" title="Switch Daytime / Nighttime arrangement">🌙</button>
-        <button class="focus-only-btn" onclick="compileLatex('snippet')" style="font-size:11px;padding:4px 9px;" title="Compile current block PDF">▶ PDF</button>
-        <button class="focus-only-btn" onclick="toggleBrowserFullscreen()" style="font-size:11px;padding:4px 9px;" title="Toggle Browser Fullscreen (F11)">⛶ Fullscreen</button>
-        <button class="focus-only-btn" onclick="toggleZenMode()" style="font-size:11px;padding:4px 9px;color:var(--red);border-color:rgba(248,113,113,0.5);" title="Exit Focus Mode and restore upper header (Alt+Z)">✕ Exit Focus</button>
       </div>
     </div>
 
@@ -1496,22 +1513,9 @@
 
       <div class="active-body" id="activeBody"></div>
 
-      <div class="active-footer">
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button onclick="stepBlock(-1)">← Prev</button>
-          <span id="blockPosIndicator" style="font-size:12.5px;font-weight:700;color:var(--muted);padding:0 6px;"></span>
-          <button onclick="stepBlock(1)">Skip →</button>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
-          <button onclick="saveCurrentBlock('unreviewed')">Save Draft</button>
-          <button onclick="saveCurrentBlock('needs_work')" style="border-color:var(--amber);color:var(--amber-dark);">⚑ Come Back Later</button>
-          <button class="success" onclick="saveCurrentBlock('verified', true)">✓ Complete Step & Continue →</button>
-        </div>
-      </div>
     </div>
 
-    <!-- Lower Translucent Paragraph -->
+    <!-- Neighboring prose remains in the same scrollable manuscript. -->
     <div id="nextCard" class="context-card" onclick="stepBlock(1)">
       <div class="context-label">
         <span>↓ Next Step (Click or Alt+Down)</span>
@@ -1519,19 +1523,30 @@
       </div>
       <div id="nextContent"></div>
     </div>
+      <div class="active-footer" aria-label="Passage actions">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button onclick="stepBlock(-1)">← Prev</button>
+          <span id="blockPosIndicator" style="font-size:12.5px;font-weight:700;color:var(--muted);padding:0 6px;"></span>
+          <button onclick="stepBlock(1)">Next →</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
+          <span id="sourceSaveStatus" role="status">Saved</span>
+          <button id="navNotes" onclick="setInspector('comment')" title="Notes linked to the active passage">Notes</button>
+          <button onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
+          <button onclick="saveCurrentBlock('needs_work')">Needs work</button>
+          <button class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
+        </div>
+      </div>
   </main>
 
   <!-- Right Side Panel: Houses Live Instant Render (KaTeX), AI Writing Partner, Citations, PDF Preview, Notes, Todo, and Git/Backups -->
-  <aside class="inspector-pane" id="inspectorPane">
+  <aside class="inspector-pane collapsed" id="inspectorPane" aria-labelledby="inspectorHeading">
     <div class="inspector-tabs">
-      <button id="insp_render" class="active" onclick="setInspector('render')">✨ Live Render</button>
-      <button id="insp_partner" onclick="setInspector('partner')">🧠 AI Partner</button>
-      <button id="insp_cite" onclick="setInspector('cite')">Citations (<span id="citeCount">0</span>)</button>
-      <button id="insp_pdf" onclick="setInspector('pdf')">Run PDF</button>
-      <button id="insp_comment" onclick="setInspector('comment')">Notes</button>
-      <button id="insp_todo" onclick="setInspector('todo')">Todo (<span id="todoCount">0</span>)</button>
-      <button id="insp_git" onclick="setInspector('git')">Backups</button>
+      <h2 id="inspectorHeading" tabindex="-1">LaTeX Source</h2>
+      <button onclick="closeInspector()" aria-label="Close tool">Close</button>
     </div>
+    <div id="inspectorScope" class="tool-scope"></div>
     <div class="inspector-content" id="inspectorContent"></div>
   </aside>
 </div>
@@ -1899,12 +1914,21 @@
   let chapters = [];
   let currentChapter = null;
   let currentFile = "";
+  let manuscriptFiles = {};
+  let currentCompileTarget = "";
+  let titleEdit = null;
+  const draftHistory = new Map();
+  let pdfRequestSerial = 0, pdfScope = "chapter", pdfReturnPosition = null;
   let allBlocks = [];
   let filteredIndices = [];
   let activePos = 0;
   let fileCitations = {};
   let activeMode = "view";       // view | edit | rewrite | add
-  let inspectorTab = "render";   // render | partner | cite | pdf | comment | todo | git
+  let inspectorTab = "source";   // source | partner | cite | pdf | comment | todo | git
+  let hiddenPanelLayout = null;
+  let inspectorOpener = null;
+  const figurePreviewCache = new Map();
+  let figurePreviewTimer = null;
   let partnerSubTab = "interview"; // interview | similar | grammar | figure | log
   let blockFilter = "all";       // all | figure | comments
   let draftContent = "";
@@ -1941,6 +1965,7 @@
   function showToast(msg) {
     const t = document.getElementById("toast");
     t.textContent = msg;
+    t.style.bottom = `${Math.max(22, (document.querySelector(".active-footer")?.getBoundingClientRect().height || 0) + 12)}px`;
     t.style.display = "block";
     setTimeout(() => { t.style.display = "none"; }, 2600);
   }
@@ -1974,27 +1999,25 @@
   function toggleTheme() {
     document.body.classList.toggle("dark");
     const isDark = document.body.classList.contains("dark");
-    const icon = isDark ? "☀️" : "🌙";
-    const tBtn = document.getElementById("themeBtn");
-    const fBtn = document.getElementById("focusDayNightBtn");
-    if (tBtn) tBtn.textContent = icon;
-    if (fBtn) fBtn.textContent = icon;
-    if (document.body.classList.contains("spotlight-focus") && document.body.getAttribute("data-focus-theme") !== "continuity") {
-      setFocusTheme("continuity");
-    }
+    localStorage.setItem("cowriter_dark", String(isDark));
+    setFocusTheme("continuity");
   }
 
   function toggleOutline() {
+    if (hiddenPanelLayout) document.getElementById("outlinePane").classList.add("collapsed");
+    endHiddenPanelLayout();
+    if (innerWidth <= 900) {
+      const open = document.body.classList.toggle("outline-mobile-open");
+      document.getElementById("outlinePane").classList.toggle("collapsed", !open);
+      return;
+    }
     document.getElementById("outlinePane").classList.toggle("collapsed");
   }
 
   function toggleInspector() {
     const insp = document.getElementById("inspectorPane");
-    const toolsBtn = document.getElementById("toolsBtn");
-    insp.classList.toggle("collapsed");
-    if (toolsBtn) {
-      toolsBtn.classList.toggle("active-tab", !insp.classList.contains("collapsed"));
-    }
+    if (insp.classList.contains("collapsed")) setInspector(inspectorTab);
+    else closeInspector();
   }
 
   function toggleBrowserFullscreen() {
@@ -2011,38 +2034,49 @@
     localStorage.setItem("phd_refiner_focus_palette", t);
     const sel = document.getElementById("focusThemeSelect");
     if (sel && sel.value !== t) sel.value = t;
+    document.getElementById("themeBtn").textContent = document.body.classList.contains("dark") ? "Use light appearance" : "Use dark appearance";
+  }
+
+  function endHiddenPanelLayout() {
+    hiddenPanelLayout = null;
+    document.body.classList.remove("calm-mode");
+    document.getElementById("zenBtn").textContent = "Hide side panels";
+    document.getElementById("zenBtn").setAttribute("aria-pressed", "false");
   }
 
   function toggleZenMode() {
-    const isSpotlight = document.body.classList.toggle("spotlight-focus");
-    const zenBtn = document.getElementById("zenBtn");
-    const insp = document.getElementById("inspectorPane");
-    const toolsBtn = document.getElementById("toolsBtn");
-    if (zenBtn) {
-      zenBtn.classList.toggle("active-tab", isSpotlight);
-      zenBtn.textContent = isSpotlight ? "🎯 Exit Focus" : "🎯 Focus Mode";
-    }
-    if (isSpotlight) {
-      const savedTheme = localStorage.getItem("phd_refiner_focus_palette") || "continuity";
-      setFocusTheme(savedTheme);
-      if (insp) insp.classList.remove("collapsed");
-      if (toolsBtn) toolsBtn.classList.add("active-tab");
-      if (inspectorTab === "render") {
-        inspectorTab = "partner";
-        ["render", "partner", "cite", "pdf", "comment", "todo", "git"].forEach(k => {
-          const btn = document.getElementById("insp_" + k);
-          if (btn) btn.classList.toggle("active", k === inspectorTab);
-        });
-      }
-      renderAll();
-      showToast("🎯 Focus Mode — Continuity with Main Day/Night (+ White, Black, Forest & More in top bar · Alt+Z)");
+    const pane = document.querySelector(".focus-pane");
+    const focused = document.activeElement;
+    const restoring = hiddenPanelLayout, scrollBefore = pane.scrollTop;
+    const anchor = pane.contains(focused) ? focused :
+      [...pane.querySelectorAll('[id^="prose_sent_"], h1, h2, h3, .manuscript-abstract, textarea')]
+        .find(el => el.getBoundingClientRect().bottom > pane.getBoundingClientRect().top + 40);
+    const top = anchor?.getBoundingClientRect().top;
+    const outline = document.getElementById("outlinePane"), inspector = document.getElementById("inspectorPane");
+    if (hiddenPanelLayout) {
+      outline.classList.toggle("collapsed", hiddenPanelLayout.outline);
+      inspector.classList.toggle("collapsed", hiddenPanelLayout.inspector);
+      document.body.classList.toggle("outline-mobile-open", hiddenPanelLayout.mobile);
+      document.body.classList.toggle("pdf-full-window", hiddenPanelLayout.pdf);
+      endHiddenPanelLayout();
     } else {
-      if (document.fullscreenElement) {
-        document.exitFullscreen?.().catch(() => {});
-      }
-      renderAll();
-      showToast("Exited Focus Mode — Upper header & standard workspace restored");
+      hiddenPanelLayout = {outline:outline.classList.contains("collapsed"), inspector:inspector.classList.contains("collapsed"),
+        mobile:document.body.classList.contains("outline-mobile-open"), pdf:document.body.classList.contains("pdf-full-window"),
+        scroll:scrollBefore, focused};
+      outline.classList.add("collapsed");
+      inspector.classList.add("collapsed");
+      document.body.classList.remove("outline-mobile-open", "pdf-full-window");
+      document.body.classList.add("calm-mode");
+      document.getElementById("zenBtn").textContent = "Restore side panels";
+      document.getElementById("zenBtn").setAttribute("aria-pressed", "true");
     }
+    if (anchor) pane.scrollTop += anchor.getBoundingClientRect().top - top;
+    if (restoring && scrollBefore === restoring.hiddenScroll) pane.scrollTop = restoring.scroll;
+    if (hiddenPanelLayout) hiddenPanelLayout.hiddenScroll = pane.scrollTop;
+    if (restoring?.focused?.isConnected && restoring.focused.getClientRects().length &&
+        focused.matches(".workspace-options summary, #zenBtn")) restoring.focused.focus({preventScroll:true});
+    if (focused && !focused.getClientRects().length) document.querySelector(".workspace-options summary").focus({preventScroll:true});
+    updateToolNavigation();
   }
 
   // Daily Micro-Goal & Momentum Tracker (Stored in localStorage)
@@ -2369,6 +2403,9 @@
   }
 
   async function initApp() {
+    draftHistory.clear();
+    figurePreviewCache.clear();
+    titleEdit = null;
     repairRestoreInfo = null;
     activeRepairJob = null;
     if (repairPollTimer) clearInterval(repairPollTimer);
@@ -2387,7 +2424,11 @@
       updateProjectNavLabel();
     }
     chapters = data.chapters || [];
+    manuscriptFiles = data.file_info || {};
+    lastPdfResult = null;
+    pdfRequestSerial++;
     await RefinerUX.init(data.repository_id);
+    if (innerWidth < 900) document.getElementById("outlinePane").classList.add("collapsed");
 
     if (!chapters || chapters.length === 0) {
       showEmptyProjectState();
@@ -2398,20 +2439,20 @@
 
     const chSel = document.getElementById("chapterSelect");
     chSel.innerHTML = chapters.map((c, idx) =>
-      `<option value="${idx}">${c.id}</option>`
+      `<option value="${idx}">${escapeHtml(c.title || c.id)}</option>`
     ).join("");
-    const ch2Idx = chapters.findIndex(c => c.id.startsWith("ch2"));
-    chSel.value = ch2Idx >= 0 ? ch2Idx : 0;
-    await onChapterChange();
+    const rootIdx = chapters.findIndex(c => c.files.includes(data.initial_file));
+    chSel.value = rootIdx >= 0 ? rootIdx : 0;
+    await onChapterChange(data.initial_file);
   }
 
-  async function onChapterChange() {
+  async function onChapterChange(initialFile = null) {
     const idx = parseInt(document.getElementById("chapterSelect").value || "0", 10);
     currentChapter = chapters[idx];
     const fSel = document.getElementById("fileSelect");
     const files = (currentChapter && currentChapter.files) || [];
     fSel.innerHTML = files.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f.replace(currentChapter.id + "/", ""))}</option>`).join("");
-    const firstSec = files.find(f => f.includes("/sections/")) || files[0] || "";
+    const firstSec = files.includes(initialFile) ? initialFile : files[0] || "";
     fSel.value = firstSec;
     await onFileChange();
   }
@@ -2420,7 +2461,9 @@
     stopSectionReader("Reading stopped after section change.");
     currentFile = document.getElementById("fileSelect").value;
     if (!currentFile) return;
-    await reloadCurrentFile(0);
+    activeMode = "view";
+    titleEdit = null;
+    await reloadCurrentFile();
   }
 
   async function reloadCurrentFile(keepBlockIdx = null) {
@@ -2428,6 +2471,7 @@
     const res = await fetch(`/api/file?path=${encodeURIComponent(currentFile)}`);
     const data = await res.json();
     allBlocks = data.blocks || [];
+    currentCompileTarget = data.compile_target || currentFile;
     fileCitations = data.citations || {};
     if (data.grouping) renderGroupingControls(data.grouping);
     else await loadGroupingControls();
@@ -2575,6 +2619,7 @@
     blockFilter = f;
     document.getElementById("filterAll").classList.toggle("active", f === "all");
     document.getElementById("filterFigures").classList.toggle("active", f === "figure");
+    document.getElementById("filterTables").classList.toggle("active", f === "table");
     document.getElementById("filterComments").classList.toggle("active", f === "comments");
     applyFilter(null);
   }
@@ -2582,8 +2627,8 @@
   function applyFilter(targetBlockIndex) {
     filteredIndices = [];
     allBlocks.forEach((b, idx) => {
-      if (blockFilter === "figure") {
-        if (b.kind === "figure" || b.kind === "table") filteredIndices.push(idx);
+      if (blockFilter === "figure" || blockFilter === "table") {
+        if (blockContainsKind(b, blockFilter)) filteredIndices.push(idx);
       } else if (blockFilter === "comments") {
         const hasTodoInTex = (b.inline_comments || []).some(c => /todo|fixme|verify|missing|note/i.test(c));
         const hasTodo = (b.todos && b.todos.length > 0) || Boolean(b.comment) || hasTodoInTex;
@@ -2592,14 +2637,13 @@
         filteredIndices.push(idx);
       }
     });
-    if (filteredIndices.length === 0 && allBlocks.length > 0) {
-      filteredIndices = allBlocks.map((_, i) => i);
-    }
     if (targetBlockIndex !== null) {
       const pos = filteredIndices.indexOf(targetBlockIndex);
       activePos = pos >= 0 ? pos : Math.min(activePos, Math.max(0, filteredIndices.length - 1));
     } else {
-      activePos = 0;
+      const titlePos = filteredIndices.findIndex(i => latexCommands(allBlocks[i].content).some(c => c.name === "title"));
+      const prosePos = filteredIndices.findIndex(i => allBlocks[i].kind !== "comment");
+      activePos = titlePos >= 0 ? titlePos : Math.max(0, prosePos);
     }
     syncDraftFromActive();
     renderAll();
@@ -2614,6 +2658,7 @@
     if (readerIndex >= 0 && !readerNavigating) stopSectionReader("Reading stopped after navigation.");
     const b = getActiveBlock();
     draftContent = b ? b.content : "";
+    titleEdit = null;
     activeSentIdx = null;
     activeQuestionIdx = null;
     activeHighlightQuote = "";
@@ -2686,12 +2731,12 @@
   function renderInteractiveProseHtml(tex, block, enableInteractiveSentences = true) {
     if (!tex) return "";
     const isFig = block && block.kind === "figure";
-    if (isFig || !enableInteractiveSentences) {
-      return latexToReadableHtml(tex, isFig);
+    if (isFig || !enableInteractiveSentences || (!block?.questions?.length && latexCommands(tex).some(c => c.name === "title"))) {
+      return latexToReadableHtml(tex, isFig, block?.file || currentFile);
     }
     const sentences = splitLatexIntoSentences(tex);
     if (sentences.length <= 1 && !(block && block.questions && block.questions.length)) {
-      return latexToReadableHtml(tex, false);
+      return latexToReadableHtml(tex, false, block?.file || currentFile);
     }
     const qs = (block && block.questions) || [];
     const sentQCounts = sentences.map(() => 0);
@@ -2700,16 +2745,42 @@
       if (sIdx >= 0 && sIdx < sentQCounts.length) sentQCounts[sIdx]++;
     });
 
-    return sentences.map((sent, si) => {
+    const usedAnchors = new Set();
+    const renderSentence = (sent, si, tag = "span") => {
       const qCount = sentQCounts[si] || 0;
       const isHighlighted = (activeSentIdx === si);
-      const showBadge = qs.length > 0 || sentences.length > 1;
+      const showBadge = qs.length > 0;
       const badgeHtml = showBadge
         ? `<span class="sent-tag ${qCount > 0 ? 'has-q' : ''}" title="${qCount > 0 ? `${qCount} question(s) refer to Sentence S${si + 1}` : `Sentence S${si + 1} (Click to inspect or ask AI Partner)`}">S${si + 1}${qCount > 0 ? `·${qCount}❓` : ''}</span>`
         : "";
       const reading = readerFile === currentFile && readerQueue[readerIndex]?.blockIndex === block.index && readerQueue[readerIndex]?.sentenceIndex === si;
-      return `<span id="prose_sent_${si}" data-reader-sentence="${si}" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onclick="onSentenceClick(${si}, event)" title="Click to highlight/filter questions for Sentence S${si + 1}">${badgeHtml}${latexToReadableHtml(sent, false)}</span>`;
+      const id = usedAnchors.has(si) ? "" : `id="prose_sent_${si}"`;
+      usedAnchors.add(si);
+      return `<${tag} ${id} data-reader-sentence="${si}" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onclick="onSentenceClick(${si}, event)" title="Click to highlight/filter questions for Sentence S${si + 1}">${badgeHtml}${latexToReadableHtml(sent, false, block?.file || currentFile)}</${tag}>`;
+    };
+    const tables = evidenceSourceSpans(tex);
+    if (!tables.length) return sentences.map((sent, si) => renderSentence(sent, si)).join(" ");
+    // Keep the original sentence indices, but never project fragments of a table.
+    let cursor = 0;
+    const offsets = sentences.map(sent => {
+      const start = tex.indexOf(sent, cursor);
+      cursor = start + sent.length;
+      return {start, end:cursor};
+    });
+    const prose = (start, end) => offsets.map((span, si) => {
+      const text = tex.slice(Math.max(start, span.start), Math.min(end, span.end));
+      return span.end > start && span.start < end && text.trim() ? renderSentence(text, si) : "";
     }).join(" ");
+    cursor = 0;
+    let result = "";
+    for (const table of tables) {
+      result += prose(cursor, table.start);
+      const indices = offsets.flatMap((span, si) => span.end > table.start && span.start < table.end ? [si] : []);
+      result += renderSentence(tex.slice(table.start, table.end), indices[0] ?? 0, "div");
+      for (const si of indices.slice(1)) result += renderSentence("", si);
+      cursor = table.end;
+    }
+    return result + prose(cursor, tex.length);
   }
 
   function onSentenceClick(sentIdx, event) {
@@ -2732,7 +2803,7 @@
     renderActiveCard();
     updateRightLiveRenderDom();
     if (inspectorTab === "partner") {
-      renderInspector();
+      setInspector("partner");
     }
   }
 
@@ -2826,43 +2897,226 @@
   }
 
   function setMode(m) {
-    activeMode = m;
+    if (m === "edit" || m === "rewrite") rememberDraftEdit();
+    titleEdit = null;
+    activeMode = sourcePaneVisible() && (m === "edit" || m === "rewrite") ? "view" : m;
     ["view", "edit", "rewrite", "add"].forEach(k => {
       const btn = document.getElementById("tab_" + k);
-      if (btn) btn.classList.toggle("active-tab", k === m);
+      if (btn) btn.classList.toggle("active-tab", k === activeMode);
     });
-    if (m === "edit" || m === "rewrite" || m === "add") {
-      setInspector("render");
-    }
     renderActiveCard();
-    if (inspectorTab === "render") {
-      renderInspector();
+    if (sourcePaneVisible()) document.getElementById("sourceEditor")?.focus({preventScroll:true});
+  }
+
+  function sourcePaneVisible() {
+    return inspectorTab === "source" && !document.getElementById("inspectorPane").classList.contains("collapsed");
+  }
+
+  function openPartnerTool(sub) {
+    partnerSubTab = sub;
+    setInspector("partner");
+  }
+
+  function updateToolNavigation() {
+    const open = !document.getElementById("inspectorPane").classList.contains("collapsed");
+    const partnerNames = {interview:"AI Review", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
+      figure:"Figures", plan:"Revision Plan", log:"Models & Activity"};
+    const names = {source:"LaTeX Source", cite:"Citations", pdf:"PDF", comment:"Notes", todo:"Tasks", git:"Backups"};
+    document.getElementById("inspectorHeading").textContent = inspectorTab === "partner" ? partnerNames[partnerSubTab] : names[inspectorTab];
+    const primary = inspectorTab === "partner" ? ({interview:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
+      ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes"}[inspectorTab] || "toolsBtn");
+    for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","toolsBtn"]) {
+      const el = document.getElementById(id);
+      el.classList.toggle("active-tab", open && id === primary);
+      if (open && id === primary) el.setAttribute("aria-current", "true");
+      else el.removeAttribute("aria-current");
     }
+    const b = getActiveBlock();
+    document.getElementById("inspectorScope").textContent = b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
   }
 
   function setInspector(tab) {
+    if (tab === "render") tab = "source";
+    const invoker = document.activeElement;
+    if (!document.getElementById("inspectorPane").contains(invoker)) {
+      inspectorOpener = invoker?.closest("#toolsMenu") ? document.getElementById("toolsBtn") : invoker;
+    }
+    document.getElementById("toolsMenu").open = false;
+    if (tab === "pdf" && inspectorTab !== "pdf") {
+      pdfReturnPosition = document.querySelector(".focus-pane").scrollTop;
+    }
+    endHiddenPanelLayout();
     inspectorTab = tab;
     const insp = document.getElementById("inspectorPane");
     insp.classList.remove("collapsed");
     document.body.classList.toggle("pdf-full-window", tab === "pdf" && pdfFullWindow);
     const contentEl = document.getElementById("inspectorContent");
     if (contentEl) contentEl.classList.toggle("pdf-mode", tab === "pdf");
-    const toolsBtn = document.getElementById("toolsBtn");
-    if (toolsBtn) toolsBtn.classList.add("active-tab");
-    ["render", "partner", "cite", "pdf", "comment", "todo", "git"].forEach(k => {
-      const el = document.getElementById("insp_" + k);
-      if (el) el.classList.toggle("active", k === tab);
-    });
-    if (tab === "pdf" && !lastPdfResult) {
-      compileLatex("chapter");
-      return;
+    if (tab === "source") {
+      rememberDraftEdit();
+      activeMode = "view"; titleEdit = null;
+      renderActiveCard();
     }
-    renderInspector();
+    updateToolNavigation();
+    const block = getActiveBlock(), sub = partnerSubTab;
+    const moveFocus = !insp.contains(invoker);
+    Promise.resolve(renderInspector()).then(() => {
+      if (moveFocus && inspectorTab === tab && partnerSubTab === sub && getActiveBlock() === block && !insp.classList.contains("collapsed")) {
+        document.getElementById("inspectorHeading").focus({preventScroll:true});
+      }
+    }).catch(error => showToast("Could not open tool: " + error.message));
+  }
+
+  function closeInspector() {
+    document.body.classList.remove("pdf-full-window");
+    document.getElementById("inspectorPane").classList.add("collapsed");
+    if (inspectorTab === "pdf" && pdfReturnPosition !== null) document.querySelector(".focus-pane").scrollTop = pdfReturnPosition;
+    pdfReturnPosition = null;
+    updateToolNavigation();
+    if (inspectorOpener?.isConnected) inspectorOpener.focus({preventScroll:true});
+  }
+
+  function closePdf() {
+    closeInspector();
+  }
+
+  // Source spans are offsets into the original draft, including comments and whitespace.
+  function latexCommands(text) {
+    const commands = [];
+    const escaped = i => { let n = 0; while (i > 0 && text[--i] === "\\") n++; return n % 2; };
+    const skip = i => {
+      while (i < text.length) {
+        if (/\s/.test(text[i])) i++;
+        else if (text[i] === "%" && !escaped(i)) { while (i < text.length && text[i] !== "\n") i++; }
+        else break;
+      }
+      return i;
+    };
+    const group = (i, open, close) => {
+      let depth = 0;
+      for (let j = i; j < text.length; j++) {
+        if (escaped(j)) continue;
+        if (text[j] === "%") { while (j < text.length && text[j] !== "\n") j++; }
+        if (text[j] === open) depth++;
+        if (text[j] === close && --depth === 0) return j + 1;
+      }
+      return -1;
+    };
+    for (let i = 0; i < text.length;) {
+      if (text[i] === "%" && !escaped(i)) { while (i < text.length && text[i] !== "\n") i++; continue; }
+      if (text[i] !== "\\" || escaped(i)) { i++; continue; }
+      const match = /^\\([a-zA-Z]+)\*?/.exec(text.slice(i));
+      if (!match) { i += 2; continue; }
+      const start = i, name = match[1];
+      let end = i + match[0].length, pos = skip(end), value = null;
+      if (text[pos] === "[") {
+        const next = group(pos, "[", "]");
+        if (next < 0) { i = end; continue; }
+        end = next; pos = skip(end);
+      }
+      if (text[pos] === "{") {
+        const next = group(pos, "{", "}");
+        if (next < 0) { i = end; continue; }
+        value = text.slice(pos + 1, next - 1); end = next;
+      }
+      if (name === "begin" && /^(verbatim\*?|lstlisting|minted|filecontents\*?)$/.test(value || "")) {
+        const closing = `\\end{${value}}`, next = text.indexOf(closing, end);
+        end = next < 0 ? text.length : next + closing.length;
+        commands.push({name: "verbatim", value: text.slice(start, end), start, end});
+      } else commands.push({name, value, start, end});
+      i = end;
+    }
+    return commands;
+  }
+
+  function manuscriptLabel(block) {
+    const commands = latexCommands(block.content);
+    const title = commands.find(c => /^(title|part|chapter|section|subsection)$/.test(c.name) && c.value);
+    if (title) return title.value.replace(/\\\\/g, " ").replace(/\\(?:textbf|emph|textit)\{([^{}]*)\}/g, "$1");
+    const caption = commands.find(c => c.name === "caption" && c.value);
+    if (caption && /^(figure|table)$/.test(block.kind)) return caption.value;
+    if (block.kind === "comment") return "Document setup";
+    if (commands.some(c => c.name === "input" || c.name === "include")) return "Included chapters";
+    if (block.section && block.section !== "Root") return block.section;
+    return block.content.replace(/%[^\n]*/g, "").trim().slice(0, 70) || block.file;
+  }
+
+  function rememberDraftEdit() {
+    const b = getActiveBlock();
+    if (!b) return;
+    const history = draftHistory.get(b.id) || [];
+    if (history.at(-1) !== draftContent) history.push(draftContent);
+    draftHistory.set(b.id, history);
+  }
+
+  function editTitle() {
+    if (sourcePaneVisible()) closeInspector();
+    const title = latexCommands(draftContent).find(c => c.name === "title" && c.value !== null);
+    if (!title) { showToast("Title source is ambiguous. Use Quick Edit to inspect it."); return; }
+    rememberDraftEdit();
+    titleEdit = {prefix: draftContent.slice(0, title.start), suffix: draftContent.slice(title.end)};
+    document.getElementById("titleSource").hidden = false;
+    const editor = document.getElementById("titleEditor");
+    editor.value = draftContent.slice(title.start, title.end);
+    editor.focus({preventScroll: true});
+  }
+
+  function onTitleInput(value) {
+    if (titleEdit) {
+      onEditorInput(titleEdit.prefix + value + titleEdit.suffix);
+      document.getElementById("titleUndoButton").disabled = false;
+    }
+  }
+
+  async function finishTitleEdit() {
+    const pane = document.querySelector(".focus-pane"), scroll = pane.scrollTop;
+    if (await saveCurrentBlock(getActiveBlock().status)) {
+      titleEdit = null;
+      activeMode = "view";
+      renderActiveCard();
+      pane.scrollTop = scroll;
+      document.getElementById("editTitleButton")?.focus({preventScroll:true});
+    }
+  }
+
+  async function undoDraftEdit() {
+    const b = getActiveBlock(), history = b && draftHistory.get(b.id);
+    if (!history?.length) { showToast("No earlier edit in this session."); return; }
+    const previous = history.pop();
+    onEditorInput(previous);
+    const pane = document.querySelector(".focus-pane"), scroll = pane.scrollTop;
+    if (await saveCurrentBlock(b.status)) {
+      titleEdit = null; activeMode = "view"; renderActiveCard(); pane.scrollTop = scroll;
+    } else history.push(previous);
+  }
+
+  function titleControls(tex) {
+    if (!latexCommands(tex).some(c => c.name === "title" && c.value !== null)) return "";
+    return `<div class="title-edit-actions"><button id="editTitleButton" onclick="editTitle()">Edit title</button>
+      <button id="titleUndoButton" onclick="undoDraftEdit()" ${draftHistory.get(getActiveBlock()?.id)?.length ? "" : "disabled"}>Undo</button></div>
+      <div id="titleSource" hidden>
+        <label for="titleEditor">Title source</label>
+        <textarea id="titleEditor" oninput="onTitleInput(this.value)" spellcheck="false"></textarea>
+        <button onclick="finishTitleEdit()">Done</button>
+      </div>`;
+  }
+
+  function syncTitlePreview() {
+    const target = document.getElementById("titlePreview");
+    if (!target) return;
+    const title = document.querySelector("#proseContainer .document-title");
+    target.replaceChildren();
+    if (title) target.append(title);
+  }
+
+  function openManuscriptInclude(input) {
+    const link = manuscriptFiles[currentFile]?.includes?.find(link => link.input === input);
+    if (!link?.file) { showToast("Unresolved include: " + input); return; }
+    jumpToThesisBlock(link.file, null, true);
   }
 
   function setPartnerSubTab(sub) {
-    partnerSubTab = sub;
-    renderInspector();
+    openPartnerTool(sub);
   }
 
   // Render section commands with balanced arguments. Regexes that stop at
@@ -2918,6 +3172,209 @@
     "g"
   );
 
+  function blockContainsKind(block, kind) {
+    return block.kind === kind || latexCommands(block.content || "").some(c =>
+      c.name === "begin" && (kind === "figure" ? /^figure\*?$/ : /^(table\*?|tabular\*?|tabularx|longtable)$/).test(c.value));
+  }
+
+  function tableSourceSpans(tex) {
+    return latexEnvironmentSpans(tex, /^(table\*?|tabular\*?|tabularx|longtable)$/);
+  }
+
+  function evidenceSourceSpans(tex) {
+    return latexEnvironmentSpans(tex, /^(figure\*?|table\*?|tabular\*?|tabularx|longtable)$/);
+  }
+
+  function latexEnvironmentSpans(tex, environments) {
+    const spans = [];
+    let root = null, depth = 0;
+    for (const c of latexCommands(tex)) {
+      if (!root && c.name === "begin" && environments.test(c.value)) {
+        root = c; depth = 1;
+      } else if (root && c.value === root.value) {
+        if (c.name === "begin") depth++;
+        if (c.name === "end" && --depth === 0) { spans.push({start:root.start, end:c.end}); root = null; }
+      }
+    }
+    if (root) spans.push({start:root.start, end:tex.length});
+    return spans;
+  }
+
+  function renderFigureProjection(source, file) {
+    const captions = latexCommands(source).filter(c => c.name === "caption" && c.value !== null);
+    return `<figure class="manuscript-figure" onclick="event.stopPropagation()">
+      <div class="figure-visual" data-figure-source="${escapeHtml(source)}" data-figure-file="${escapeHtml(file)}">
+        <p role="status">Preparing local figure preview...</p>
+      </div>
+      <figcaption>${captions.map(c => `<div>${latexToReadableHtml(c.value, false, file)}</div>`).join("") || "Figure"}
+        <details class="source-disclosure"><summary>Show LaTeX</summary><pre>${escapeHtml(source)}</pre></details>
+        <button onclick="retryFigurePreview(this.closest('figure'))">Refresh preview</button>
+      </figcaption></figure>`;
+  }
+
+  function scheduleFigurePreviews() {
+    clearTimeout(figurePreviewTimer);
+    figurePreviewTimer = setTimeout(loadVisibleFigurePreviews, 400);
+  }
+
+  function retryFigurePreview(figure) {
+    const target = figure.querySelector(".figure-visual");
+    const key = JSON.stringify([target.dataset.figureFile, target.dataset.figureSource]);
+    figurePreviewCache.delete(key);
+    delete target.dataset.previewKey;
+    scheduleFigurePreviews();
+  }
+
+  async function loadVisibleFigurePreviews() {
+    for (const target of document.querySelectorAll(".figure-visual")) {
+      const rect = target.getBoundingClientRect();
+      if (!target.isConnected || !target.getClientRects().length || rect.bottom < 0 || rect.top > innerHeight || target.dataset.previewKey) continue;
+      const file = target.dataset.figureFile, source = target.dataset.figureSource;
+      const key = JSON.stringify([file, source]);
+      target.dataset.previewKey = key;
+      if (!figurePreviewCache.has(key)) {
+        const request = fetch("/api/figure_preview", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({file, source})})
+          .then(async response => {
+            if (!response.headers.get("content-type")?.includes("application/json")) {
+              throw new Error(response.status === 404
+                ? "The running server does not support figure previews. Restart Cowriter to load the updated backend, then refresh this page."
+                : `The preview server returned an unexpected response (HTTP ${response.status}). Check the server log and retry.`);
+            }
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error || "Local figure preview failed");
+            return result;
+          }).catch(error => ({ok:false, error:error.message}));
+        figurePreviewCache.set(key, request);
+        if (figurePreviewCache.size > 32) figurePreviewCache.delete(figurePreviewCache.keys().next().value);
+      }
+      const result = await figurePreviewCache.get(key);
+      if (!target.isConnected || target.dataset.previewKey !== key) continue;
+      if (!result.ok) {
+        target.innerHTML = `<p role="status">Figure preview unavailable: ${escapeHtml(result.error)}</p><p>Use Refresh preview after resolving the error. Show LaTeX and PDF remain available.</p>`;
+        continue;
+      }
+      const image = document.createElement("img");
+      image.src = result.preview_url;
+      image.alt = target.closest("figure").querySelector("figcaption > div")?.textContent || "Manuscript figure";
+      image.onerror = () => { target.textContent = "Figure image could not be loaded. Use Refresh preview or inspect the source."; };
+      target.replaceChildren(image);
+      const link = document.createElement("a");
+      link.href = result.preview_url; link.target = "_blank"; link.rel = "noopener";
+      link.textContent = "Open image";
+      target.append(link);
+      const b = getActiveBlock();
+      if (b?.kind === "figure" && b.file === file && draftContent.includes(source)) {
+        b.local_figure_preview = {source, url:result.preview_url};
+        const studio = document.createElement("button");
+        studio.textContent = "Figure studio"; studio.onclick = openFigureLightbox;
+        target.append(studio);
+      }
+    }
+  }
+
+  function renderLatexTable(raw) {
+    const commands = latexCommands(raw);
+    const caption = commands.find(c => c.name === "caption")?.value;
+    const label = commands.find(c => c.name === "label")?.value;
+    const disclosure = `<details class="source-disclosure" onclick="event.stopPropagation()"><summary>Show LaTeX</summary><pre>${escapeHtml(raw)}</pre></details>`;
+    const fallback = () => `<div class="manuscript-table table-fallback">${caption ? `<div>${latexToReadableHtml(caption)}</div>` : ""}
+      <p>This table needs source or PDF view.</p>${disclosure}</div>`;
+    if (commands.some(c => c.name === "begin" && /^figure\*?$/.test(c.value))) return fallback();
+    if (commands.some(c => /^(multirow|multicolumn|cline|cmidrule|verbatim)$/.test(c.name))) return fallback();
+    const tabulars = commands.filter(c => c.name === "begin" && c.value === "tabular");
+    if (tabulars.length !== 1 || commands.some(c => c.name === "begin" && /^(tabularx|tabular\*|longtable)$/.test(c.value))) return fallback();
+    const begin = tabulars[0], end = commands.find(c => c.name === "end" && c.value === "tabular");
+    if (!end || end.start < begin.end) return fallback();
+    const outside = raw.slice(0, begin.start) + raw.slice(end.end);
+    const wrappers = latexCommands(outside);
+    if (wrappers.filter(c => c.name === "begin").length > 1) return fallback();
+    if (wrappers.filter(c => c.name === "begin" && /^table\*?$/.test(c.value)).length !==
+        wrappers.filter(c => c.name === "end" && /^table\*?$/.test(c.value)).length) return fallback();
+    let rest = outside;
+    for (const c of [...wrappers].reverse()) {
+      if (!/^(caption|label|centering)$/.test(c.name) && !(/^(begin|end)$/.test(c.name) && /^table\*?$/.test(c.value))) return fallback();
+      rest = rest.slice(0, c.start) + rest.slice(c.end);
+    }
+    if (rest.replace(/%[^\n]*/g, "").replace(/\[[htbp!H]+\]/g, "").trim()) return fallback();
+    let body = raw.slice(begin.end, end.start).replace(/(^|[^\\])%[^\n]*/g, "$1").trimStart();
+    const spec = /^\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(body);
+    if (!spec) return fallback();
+    body = body.slice(spec[0].length);
+    const columns = [];
+    let pendingRule = "";
+    for (let i = 0; i < spec[1].length;) {
+      const token = /^(?:\s+|\|+|[lcr]|p\{(?:\d*\.?\d+)(?:pt|cm|mm|in|em|ex|\\linewidth|\\textwidth)\})/.exec(spec[1].slice(i));
+      if (!token) return fallback();
+      const value = token[0]; i += value.length;
+      if (/^\s/.test(value)) continue;
+      if (value[0] === "|") { pendingRule = value.length > 1 ? "double" : "solid"; continue; }
+      columns.push({align:value[0] === "c" ? "center" : value[0] === "r" ? "right" : "left",
+        paragraph:value[0] === "p", left:pendingRule});
+      pendingRule = "";
+    }
+    if (!columns.length) return fallback();
+    const rows = [], rules = new Map(), environments = [];
+    let row = [], cell = "", depth = 0, math = "", invalid = false;
+    const finishRow = () => {
+      row.push(cell.trim()); cell = "";
+      if (row.length !== columns.length) invalid = true;
+      rows.push(row); row = [];
+    };
+    for (let i = 0; i < body.length;) {
+      const ch = body[i];
+      if (ch === "\\") {
+        const env = /^\\(begin|end)\{([^{}]+)\}/.exec(body.slice(i));
+        if (env) {
+          if (env[1] === "begin") environments.push(env[2]);
+          else if (environments.pop() !== env[2]) invalid = true;
+          cell += env[0]; i += env[0].length; continue;
+        }
+        const rule = /^\\(hline|toprule|midrule|bottomrule)\b/.exec(body.slice(i));
+        if (rule && !depth && !math && !environments.length) {
+          if (cell.trim() || row.length) invalid = true;
+          rules.set(rows.length, (rules.get(rows.length) || 0) + 1);
+          i += rule[0].length;
+          if (/^\s*\[/.test(body.slice(i))) return fallback();
+          continue;
+        }
+        const pair = body.slice(i, i + 2);
+        if (pair === "\\\\" && !depth && !math && !environments.length) {
+          finishRow(); i += 2;
+          if (body[i] === "*") i++;
+          const spacing = /^\s*\[[^\]]*\]/.exec(body.slice(i));
+          if (spacing) i += spacing[0].length;
+          continue;
+        }
+        if (pair === "\\(" || pair === "\\[") math = pair === "\\(" ? "\\)" : "\\]";
+        else if (pair === math) math = "";
+        cell += pair; i += pair.length; continue;
+      }
+      if (ch === "$") {
+        const token = body.slice(i, i + 2) === "$$" ? "$$" : "$";
+        if (!math) math = token; else if (math === token) math = "";
+        cell += token; i += token.length; continue;
+      }
+      if (ch === "{") depth++;
+      if (ch === "}" && --depth < 0) invalid = true;
+      if (ch === "&" && !depth && !math && !environments.length) { row.push(cell.trim()); cell = ""; }
+      else cell += ch;
+      i++;
+    }
+    if (cell.trim() || row.length) finishRow();
+    if (invalid || depth || math || environments.length || !rows.length) return fallback();
+    const ruleStyle = count => count > 1 ? "3px double var(--border)" : "1px solid var(--border)";
+    const html = rows.map((cells, ri) => `<tr>${cells.map((value, ci) => {
+      const col = columns[ci];
+      const borders = `${col.left ? `border-left:${col.left === "double" ? 3 : 1}px ${col.left} var(--border);` : ""}${ci === columns.length - 1 && pendingRule ? `border-right:${pendingRule === "double" ? 3 : 1}px ${pendingRule} var(--border);` : ""}`;
+      const rule = rules.get(ri);
+      return `<td class="${col.paragraph ? "paragraph-cell" : ""}" style="text-align:${col.align};${borders}${rule ? `border-top:${ruleStyle(rule)};` : ""}">${latexToReadableHtml(value)}</td>`;
+    }).join("")}</tr>`).join("");
+    return `<div class="manuscript-table"><div class="table-scroll" role="region" aria-label="${escapeHtml(label ? `Table ${label}` : "Table")}" tabindex="0">
+      <table style="${rules.has(rows.length) ? `border-bottom:${ruleStyle(rules.get(rows.length))};` : ""}">
+      ${caption ? `<caption>${latexToReadableHtml(caption)}${label ? `<small>${escapeHtml(label)}</small>` : ""}</caption>` : ""}
+      <tbody>${html}</tbody></table></div>${disclosure}</div>`;
+  }
+
   // KaTeX has no \label and no multline/flalign; strip comments/labels and map to supported envs.
   function cleanMathForKatex(raw) {
     const labels = [];
@@ -2931,11 +3388,17 @@
   }
 
   // Convert LaTeX prose to clean readable HTML (strips raw figure/subfigure scaffolding so prose is clean)
-  function latexToReadableHtml(tex, isFigureBlock = false) {
+  function latexToReadableHtml(tex, isFigureBlock = false, sourceFile = currentFile) {
     if (!tex) return "";
     let s = tex;
+    const evidenceSlots = [];
+    for (const span of evidenceSourceSpans(tex).reverse()) {
+      const source = tex.slice(span.start, span.end);
+      evidenceSlots.push(/^\\begin\{figure/.test(source) ? renderFigureProjection(source, sourceFile) : renderLatexTable(source));
+      s = s.slice(0, span.start) + `\uE004${evidenceSlots.length - 1}\uE005` + s.slice(span.end);
+    }
 
-    if (isFigureBlock) {
+    if (isFigureBlock && !evidenceSlots.length) {
       const caps = [];
       const capRe = /\\caption(?:\[[^\]]*\])?\{((?:[^{}]|\{[^{}]*\})*)\}/g;
       let m;
@@ -2943,10 +3406,10 @@
         caps.push(m[1].trim());
       }
       if (caps.length > 0) {
-        s = caps.map((c, idx) =>
+        return caps.map((c, idx) =>
           caps.length > 1 && idx < caps.length - 1
-            ? `<div><strong>Subfigure (${String.fromCharCode(97 + idx)}):</strong> ${c}</div>`
-            : `<div style="margin-top:6px;"><strong>Main Caption:</strong> ${c}</div>`
+            ? `<div><strong>Subfigure (${String.fromCharCode(97 + idx)}):</strong> ${latexToReadableHtml(c)}</div>`
+            : `<div><strong>Caption:</strong> ${latexToReadableHtml(c)}</div>`
         ).join("");
       }
     }
@@ -2956,17 +3419,64 @@
     s = s.replace(MATH_RE, (raw) => {
       const cleaned = cleanMathForKatex(raw);
       const labelChips = cleaned.labels.map(l => `<span class="ref-chip" style="opacity:0.75;">#${escapeHtml(l)}</span>`).join(" ");
-      mathSlots.push(escapeHtml(cleaned.text) + (cleaned.display && labelChips ? ` ${labelChips}` : ""));
+      const source = cleaned.display ? `<details class="source-disclosure" onclick="event.stopPropagation()"><summary>Show LaTeX</summary><pre>${escapeHtml(raw)}</pre></details>` : "";
+      mathSlots.push(escapeHtml(cleaned.text) + (cleaned.display && labelChips ? ` ${labelChips}` : "") + source);
       return `\uE000${mathSlots.length - 1}\uE001`;
     });
+
+    const documentSlots = [], setup = [];
+    const slot = html => { documentSlots.push(html); return `\uE002${documentSlots.length - 1}\uE003`; };
+    const commands = latexCommands(s);
+    const begin = commands.find(c => c.name === "begin" && c.value === "document");
+    const metadata = new Set(["title", "author", "date"]);
+    let projected = "", offset = 0;
+    for (const command of commands) {
+      const {name, value, start, end} = command;
+      let replacement = null, setupCommand = false;
+      if (begin && start < begin.start && !metadata.has(name)) {
+        setupCommand = true; replacement = "";
+      } else if (metadata.has(name) && value !== null) {
+        const readable = value.split(/\\\\/).map(part => latexToReadableHtml(part)).join("<br>");
+        if (name === "title") {
+          const parts = readable.split("<br>");
+          replacement = slot(`<h1 class="document-title">${parts.shift()}${parts.length ? `<span class="subtitle">${parts.join("<br>")}</span>` : ""}</h1>`);
+        } else replacement = value.trim() ? slot(`<div class="manuscript-author">${readable}</div>`) : "";
+      } else if (name === "begin" && value === "abstract") {
+        replacement = slot('<section class="manuscript-abstract"><h2>Abstract</h2>');
+      } else if (name === "end" && value === "abstract") {
+        replacement = slot("</section>");
+      } else if (name === "input" || name === "include") {
+        const link = manuscriptFiles[currentFile]?.includes?.find(link => link.input === value);
+        const label = link?.file ? manuscriptFiles[link.file]?.label || link.file : `Unresolved include: ${value}`;
+        replacement = slot(link?.file
+          ? `<button class="include-link" onclick="event.stopPropagation();openManuscriptInclude(${escapeHtml(JSON.stringify(value))})">${escapeHtml(label)}<small>${escapeHtml(link.file)}</small></button>`
+          : `<span class="source-fallback">${escapeHtml(label)}</span>`);
+      } else if (name === "verbatim") {
+        replacement = slot(`<pre class="source-fallback">${escapeHtml(value)}</pre>`);
+      } else if (/^(textbf|emph|textit|texttt)$/.test(name) && value !== null) {
+        const tag = {textbf:"strong", emph:"em", textit:"em", texttt:"code"}[name];
+        replacement = slot(`<${tag}>${latexToReadableHtml(value)}</${tag}>`);
+      } else if (/^(documentclass|usepackage|maketitle|tableofcontents|clearpage|newpage|noindent|pagestyle)$/.test(name) ||
+                 /^(begin|end)$/.test(name) && value === "document") {
+        setupCommand = true; replacement = "";
+      }
+      if (replacement !== null) {
+        const gap = s.slice(offset, start);
+        if (begin && start <= begin.start) {
+          setup.push(gap); projected += "";
+        } else projected += gap;
+        if (setupCommand) setup.push(s.slice(start, end));
+        projected += replacement;
+        offset = end;
+      }
+    }
+    s = projected + s.slice(offset);
+    s = s.replace(/(^|[^\\])(%[^\n]*)/g, (_, prefix, comment) => { setup.push(comment); return prefix; });
 
     s = s
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
-
-    // Highlight inline % comments
-    s = s.replace(/(^|\n)(\s*%[^\n]*)/g, '$1<span style="color:var(--muted);font-style:italic;font-size:14px;">$2</span>');
 
     // Headings (balanced arguments; handles \textbf{...} and optional titles)
     s = renderSectionHeadings(s);
@@ -2998,11 +3508,22 @@
     s = s.replace(/\\(?:ref|eqref|autoref|Cref|cref)\{([^}]+)\}/g, '<span class="ref-chip">ref:$1</span>');
     s = s.replace(/\\label\{([^}]+)\}/g, '<span class="ref-chip" style="opacity:0.75;">#$1</span>');
 
-    s = s.replace(/---/g, "&mdash;").replace(/--/g, "&ndash;").replace(/~/g, "&nbsp;");
-    return s.replace(/\uE000(\d+)\uE001/g, (_, i) => mathSlots[Number(i)] ?? "");
+    // Unknown commands remain localized, selectable source rather than disappearing.
+    s = s.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g,
+      raw => `<code class="source-fallback">${raw}</code>`);
+    s = s.replace(/\\([&%_$#{}])/g, "$1");
+    s = s.replace(/(\uE003)[ \t]*\n(?:[ \t]*\n)+/g, "$1\n");
+    s = s.replace(/---/g, "&mdash;").replace(/--/g, "&ndash;").replace(/~/g, "&nbsp;")
+      .replace(/\n\s*\n/g, "<br><br>");
+    s = s.replace(/\uE002(\d+)\uE003/g, (_, i) => documentSlots[Number(i)] ?? "")
+      .replace(/\uE000(\d+)\uE001/g, (_, i) => mathSlots[Number(i)] ?? "")
+      .replace(/\uE004(\d+)\uE005/g, (_, i) => evidenceSlots[Number(i)] ?? "");
+    if (setup.some(part => part.trim())) s += `<details class="source-disclosure" onclick="event.stopPropagation()"><summary>Document setup</summary><pre>${escapeHtml(setup.join("\n"))}</pre></details>`;
+    return s;
   }
 
   function typesetMath(el) {
+    scheduleFigurePreviews();
     if (!window.renderMathInElement || !el) return;
     try {
       renderMathInElement(el, {
@@ -3034,6 +3555,7 @@
   });
 
   function renderAll() {
+    updateToolNavigation();
     renderProgress();
     renderReturnHistoryBtn();
     renderSteppingStones();
@@ -3083,6 +3605,9 @@
   }
 
   function getFigureImageUrlList(b) {
+    if (b?.local_figure_preview && getEffectiveCurrentTex(b).includes(b.local_figure_preview.source)) {
+      return [{path:"Local figure preview", url:b.local_figure_preview.url, isVectorRaw:false}];
+    }
     if (!b || !b.figures) return [];
     const previews = (b.figure_analysis && b.figure_analysis.previews) || [];
     return (b.figures || []).map(f => {
@@ -3173,7 +3698,8 @@
     const imgList = getFigureImageUrlList(b);
     const curImg = imgList[figZoomState.activeImgIdx] || imgList[0];
     const subpanels = extractSubpanelsInfo(b);
-    let capHtml = latexToReadableHtml(draftContent || b.content, true);
+    let capHtml = latexCommands(draftContent || b.content).filter(c => c.name === "caption")
+      .map(c => latexToReadableHtml(c.value || "", false, b.file)).join("<br>");
     if (activeSubpanelFilter) {
       capHtml = highlightSubpanelInHtml(capHtml, activeSubpanelFilter);
     }
@@ -3286,18 +3812,19 @@
       const b = allBlocks[bIdx];
       const hasNote = Boolean(b.comment) || (b.todos && b.todos.length > 0);
       const isAct = pos === activePos;
-      const isFig = b.kind === "figure" || b.kind === "table";
-      let label = pos + 1;
-      if (b.status === "verified") label = "✓";
-      else if (isFig) label = "F";
-      else if (b.status === "needs_work") label = "!";
+      const isFig = b.kind === "figure";
+      const label = b.kind === "table" ? "T" : isFig ? "F" : pos + 1;
+      const status = b.status === "verified" ? "✓" : b.status === "needs_work" ? "!" : "";
+      const type = b.kind === "table" ? "Table" : isFig ? "Figure" : "Passage";
       return `
-        <div
+        <button
           id="stone_${pos}"
           class="stone ${b.status} ${isFig && b.status === 'unreviewed' ? 'figure-stone' : ''} ${hasNote ? 'prof-dot' : ''} ${isAct ? 'active' : ''}"
           onclick="jumpToFilteredPos(${pos})"
+          aria-label="${escapeHtml(`${type}: ${manuscriptLabel(b)}, ${b.status.replaceAll("_", " ")}`)}"
+          aria-current="${isAct ? "step" : "false"}"
           title="Step ${pos + 1} (${b.kind}, L${b.start_line}-${b.end_line}) — ${b.status}"
-        >${label}</div>
+        >${label}${status ? `<small class="stone-status">${status}</small>` : ""}</button>
       `;
     }).join("");
 
@@ -3370,31 +3897,29 @@
           </div>
         `;
       }
-      const firstProse = b.heading_content
-        ? b.content.slice(b.heading_content.length).replace(/\\label\{[^}]*\}/g, "").trim()
-        : b.content;
-      const snippet = b.heading_content
-        ? `${b.section} — ${firstProse.replace(/^[%\s]+/gm, "").slice(0, 48)}`
-        : firstProse.replace(/^[%\s]+/gm, "").slice(0, 52);
+      const snippet = manuscriptLabel(b);
       const hasNote = Boolean(b.comment) || (b.todos && b.todos.length > 0);
       return `
         ${headerHtml}
-        <div class="outline-item ${pos === activePos ? 'active' : (isCurrentSec ? 'in-current-sec' : '')}" onclick="jumpToFilteredPos(${pos})">
+        <button class="outline-item ${pos === activePos ? 'active' : (isCurrentSec ? 'in-current-sec' : '')}" onclick="jumpToFilteredPos(${pos})">
           <div class="outline-meta">
             <span>#${b.index + 1} · L${b.start_line}-${b.end_line}</span>
             <div style="display:flex;gap:3px;">
-              ${b.kind === 'figure' ? '<span class="badge fig">FIG</span>' : ''}
+              ${blockContainsKind(b, "figure") ? '<span class="badge fig" title="Contains figure">F</span>' : ''}
+              ${blockContainsKind(b, "table") ? '<span class="badge fig" title="Contains table">T</span>' : ''}
               ${b.role ? `<span class="badge">${escapeHtml(b.role.toUpperCase())}</span>` : ''}
               ${hasNote ? '<span class="badge prof">Note</span>' : ''}
               <span class="badge ${b.status}">${b.status === 'verified' ? '✓' : b.status}</span>
             </div>
           </div>
           <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(snippet)}</div>
-        </div>
+        </button>
       `;
     }).join("");
 
     pane.innerHTML = `
+      <strong>${escapeHtml(manuscriptFiles[currentFile]?.label || currentFile)}</strong>
+      <small>${escapeHtml(currentFile)}</small>
       <button onclick="openFullTextMapModal()" style="width:100%;font-size:11.5px;padding:6px 10px;margin-bottom:4px;border-color:#0284c7;color:#0369a1;font-weight:800;">
         🗺️ Locate in Full Chapter Text
       </button>
@@ -3406,7 +3931,7 @@
     const prevCard = document.getElementById("prevCard");
     const nextCard = document.getElementById("nextCard");
 
-    if (activePos > 0) {
+    if (activePos > 0 && allBlocks[filteredIndices[activePos - 1]].kind !== "comment") {
       const pb = allBlocks[filteredIndices[activePos - 1]];
       prevCard.style.display = "block";
       document.getElementById("prevMeta").textContent = `Block #${pb.index + 1} (${pb.kind}) · Lines ${pb.start_line}–${pb.end_line}`;
@@ -3535,9 +4060,15 @@
     const revertBtn = document.getElementById("revertSnapshotBtn");
 
     if (!b) {
+      meta.textContent = "No matching passage";
+      posInd.textContent = "0 passages";
+      document.getElementById("citeCount").textContent = "0";
+      document.getElementById("todoCount").textContent = "0";
       body.innerHTML = "<em>No blocks found in this file/filter.</em>";
+      document.querySelectorAll(".active-footer button, .action-tabs button").forEach(button => button.disabled = true);
       return;
     }
+    document.querySelectorAll(".active-footer button, .action-tabs button").forEach(button => button.disabled = false);
     if (cardEl) {
       cardEl.classList.toggle("verified-card", b.status === "verified");
     }
@@ -3601,7 +4132,7 @@
       `;
     }
 
-    const figureShowcase = buildFigureShowcaseHtml(b);
+    const figureShowcase = "";
     const isFocusSplit = document.body.classList.contains("spotlight-focus");
 
     if (activeMode === "view") {
@@ -3609,9 +4140,11 @@
       if (b.kind === "figure" && activeSubpanelFilter) {
         proseHtml = highlightSubpanelInHtml(proseHtml, activeSubpanelFilter);
       }
+      const controls = titleControls(draftContent);
       body.innerHTML = `
         ${bannersHtml}
         ${figureShowcase}
+        ${controls ? `<div class="rendered-prose" id="titlePreview"></div>${controls}` : ""}
         <div class="rendered-prose" id="proseContainer">${proseHtml}</div>
         ${isFocusSplit ? `
           <div class="focus-writing-well" style="margin-top:18px;display:flex;flex-direction:column;gap:8px;">
@@ -3628,6 +4161,7 @@
           </div>
         ` : ""}
       `;
+      syncTitlePreview();
       typesetMath(body);
     } else if (activeMode === "edit") {
       let proseHtml = renderInteractiveProseHtml(draftContent, b, true);
@@ -3638,23 +4172,20 @@
         ${bannersHtml}
         ${figureShowcase}
         <div style="display:flex;flex-direction:column;gap:12px;">
-          ${isFocusSplit ? `
             <div style="background:var(--subtle);padding:14px 18px;border-radius:12px;border:2px solid var(--border);">
-              <div style="font-size:11px;font-weight:800;color:var(--accent-dark);text-transform:uppercase;margin-bottom:6px;">✨ Live Rendered Prose &amp; Sentence Ticks (Click S1, S2... to filter Options on Right →)</div>
-              <div class="rendered-prose" id="proseContainer" style="font-size:16.5px;">${proseHtml}</div>
+              <div class="rendered-prose" id="proseContainer">${proseHtml}</div>
             </div>
-          ` : ""}
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <span style="font-size:12.5px;color:var(--muted);font-weight:700;">Quick Edit — Direct LaTeX Tweaks (Lines ${b.start_line}–${b.end_line}) · <span style="color:var(--accent-dark);">${isFocusSplit ? "Options on Right →" : "Live KaTeX Render on Right →"}</span></span>
+            <span style="font-size:12.5px;color:var(--muted);">Quick Edit · Lines ${b.start_line}–${b.end_line} · Live Render above</span>
             <div style="display:flex;gap:6px;">
-              <button onclick="setInspector('render')" style="font-size:11px;padding:3px 9px;">✨ Show Live Render</button>
+              <button onclick="undoDraftEdit()">Undo</button>
               <button onclick="revertToOriginalSnapshot()" style="font-size:11px;padding:3px 9px;">↺ Reset to Original Snapshot</button>
             </div>
           </div>
           <textarea id="latexEditor" class="editor-textarea" style="min-height:260px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
         </div>
       `;
-      if (isFocusSplit) typesetMath(body);
+      typesetMath(body);
     } else if (activeMode === "rewrite") {
       // Rewrite Mode: Frozen original snapshot pinned on top + clean editor below; Live Instant Render (KaTeX) on the Right Side Panel
       const origText = b.original_snapshot || b.content;
@@ -3679,25 +4210,23 @@
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
               <span style="font-size:11.5px;font-weight:800;color:var(--green-dark);text-transform:uppercase;letter-spacing:0.4px;">
-                ✍️ Your Fresh Scientific Rewrite (${isFocusSplit ? "0ms Live Preview Below · Options on Right →" : "Full Width · Live KaTeX Preview on Right →"})
+                Your rewrite · Live Render below
               </span>
-              <button onclick="setInspector('render')" style="font-size:11px;padding:2px 8px;">✨ Show Live Render</button>
+              <button onclick="setInspector('source')" style="font-size:11px;padding:2px 8px;">LaTeX Source</button>
             </div>
             <textarea id="latexEditor" class="editor-textarea" style="min-height:210px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
           </div>
-          ${isFocusSplit ? `
             <div style="background:var(--card);padding:14px 18px;border-radius:12px;border:2px solid var(--green);">
-              <div style="font-size:11px;font-weight:800;color:var(--green-dark);text-transform:uppercase;margin-bottom:6px;">✨ Live Rendered Preview of Your Rewrite (0ms Sync)</div>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">Live Render</div>
               <div class="rendered-prose" id="focusRewriteLivePreview" style="font-size:16.5px;">${latexToReadableHtml(draftContent, b.kind === "figure")}</div>
             </div>
-          ` : ""}
         </div>
       `;
       typesetMath(body);
     } else if (activeMode === "add") {
       body.innerHTML = `
         <div style="font-size:13.5px;color:var(--muted);margin-bottom:10px;">
-          Insert a new paragraph, equation, or figure block into <code>${b.file}</code> immediately after Line ${b.end_line} (<span style="color:var(--accent-dark);font-weight:600;">Live KaTeX Preview on Right →</span>):
+          Insert a new paragraph, equation, or figure block into <code>${b.file}</code> immediately after Line ${b.end_line}. Live Render appears below.
         </div>
         <div style="display:flex;gap:8px;margin-bottom:10px;">
           <button onclick="fillTemplate('paragraph')">+ Paragraph Template</button>
@@ -3705,10 +4234,12 @@
           <button onclick="fillTemplate('figure')">+ Figure Template</button>
         </div>
         <textarea id="addBlockTextarea" class="editor-textarea" style="min-height:220px;" oninput="onAddEditorInput(this.value)" placeholder="Write new LaTeX paragraph or environment here...">${addDraftContent.replace(/</g, "&lt;")}</textarea>
+        <div id="addLivePreview" class="rendered-prose">${latexToReadableHtml(addDraftContent)}</div>
         <div style="margin-top:12px;">
           <button class="success" onclick="insertNewBlockAfterCurrent()">Insert Block into .tex File</button>
         </div>
       `;
+      typesetMath(body);
     }
   }
 
@@ -3813,6 +4344,10 @@
 
   function onEditorInput(val) {
     draftContent = val;
+    for (const id of ["sourceEditor", "latexEditor"]) {
+      const editor = document.getElementById(id);
+      if (editor && editor.value !== val) editor.value = val;
+    }
     const b = getActiveBlock();
     const isFocusSplit = document.body.classList.contains("spotlight-focus");
     if (b && activeMode !== "rewrite") {
@@ -3823,7 +4358,9 @@
           proseHtml = highlightSubpanelInHtml(proseHtml, activeSubpanelFilter);
         }
         leftProse.innerHTML = proseHtml;
+        syncTitlePreview();
         typesetMath(leftProse);
+        typesetMath(document.getElementById("titlePreview"));
       }
     } else if (b && activeMode === "rewrite") {
       const rwPreview = document.getElementById("focusRewriteLivePreview");
@@ -3832,19 +4369,33 @@
         typesetMath(rwPreview);
       }
     }
-    if (inspectorTab === "render") {
-      updateRightLiveRenderDom();
-    } else if (!isFocusSplit && inspectorTab !== "partner") {
-      setInspector("render");
+    updateSourceStatus();
+  }
+
+  function updateSourceStatus(message) {
+    const b = getActiveBlock();
+    const text = message || (b ? draftContent === b.content ? "Saved" : "Unsaved draft" : "No passage");
+    for (const id of ["sourceSaveStatus", "sourcePaneStatus"]) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
     }
+  }
+
+  function onSourceInput(editor) {
+    const b = getActiveBlock();
+    if (!b || editor.dataset.block !== b.id || editor.dataset.file !== b.file) {
+      showToast("Passage changed. Reopen LaTeX Source before editing.");
+      return;
+    }
+    onEditorInput(editor.value);
   }
 
   function onAddEditorInput(val) {
     addDraftContent = val;
-    if (inspectorTab !== "render") {
-      setInspector("render");
-    } else {
-      updateRightLiveRenderDom();
+    const preview = document.getElementById("addLivePreview");
+    if (preview) {
+      preview.innerHTML = latexToReadableHtml(val);
+      typesetMath(preview);
     }
   }
 
@@ -4320,7 +4871,7 @@
 
   function renderPdfStatusHtml() {
     if (!lastPdfResult) {
-      return `<div style="color:var(--muted);font-size:13px;padding:16px;">Compiling full chapter PDF...</div>`;
+      return `<p>No PDF compiled in this session. Choose a scope and Compile PDF. Live Render works without TeX.</p>`;
     }
     if (lastPdfResult.loading) {
       return `<div style="color:var(--accent);font-size:13.5px;font-weight:600;padding:16px;">Compiling ${escapeHtml(lastPdfResult.mode || "chapter")} via <code>pdflatex</code>...</div>`;
@@ -4335,8 +4886,15 @@
     const secTabsHtml = _buildPdfSectionTabs(lastPdfResult);
     const sourceFile = lastPdfResult.source_file || lastPdfResult.file;
     const compileError = lastPdfResult.error_info;
+    const request = lastPdfResult.request;
+    const b = getActiveBlock();
+    const matches = request && request.file === currentFile && request.mode === pdfScope &&
+      request.block === b?.id && request.draft === getEffectiveCurrentTex(b) &&
+      request.version === JSON.stringify(allBlocks.map(block => block.content_hash));
+    const pdfUrl = lastPdfResult.success ? lastPdfResult.pdf_url : null;
 
     return `
+      <p role="status">${matches ? (request.mode === "snippet" ? "Block draft preview." : "Compiled saved source; unsaved edits are not included.") : "Earlier output: file, passage, scope or source changed. Compile again for the selected target."}</p>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 2px;flex-shrink:0;">
         <div style="font-size:12px;font-weight:700;color:${lastPdfResult.success ? 'var(--green)' : 'var(--red)'};display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <span>${lastPdfResult.success ? `✓ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} (${lastPdfResult.elapsed_sec}s)` : `✗ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} Failed (${lastPdfResult.elapsed_sec}s)`}</span>
@@ -4345,13 +4903,13 @@
           ${!lastPdfResult.success ? `<button class="primary" style="font-size:11px;padding:3px 9px;background:var(--red);border-color:#b91c1c;" onclick="openLatexFixInPartner()">🛠 Fix Error in AI Partner →</button>` : ""}
         </div>
         <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
-          ${lastPdfResult.pdf_url && lastPdfResult.mode !== "snippet" ? `
+          ${pdfUrl && matches && lastPdfResult.active_page ? `
             <button class="primary" style="font-size:11px;padding:3px 9px;" onclick="jumpPdfToPage(${activePage}, 'refineractive')" title="Jump PDF directly to your active section/paragraph marker">
-              🎯 Locate Active (${lastPdfResult.active_page ? `p.${activePage}` : 'Jump'})
+              Show in PDF (p.${activePage})
             </button>
           ` : ""}
           <button style="font-size:11px;padding:3px 8px;" onclick="openFullTextMapModal()" title="Highlight current section & block over the entire chapter text">🗺️ Text Map</button>
-          ${lastPdfResult.pdf_url ? `<a href="${lastPdfResult.pdf_url}" target="_blank" style="font-size:11px;font-weight:700;color:var(--accent);text-decoration:none;padding:2px 6px;border:1px solid var(--border);border-radius:6px;">↗ Tab</a>` : ""}
+          ${pdfUrl ? `<a href="${pdfUrl}" target="_blank" style="font-size:11px;font-weight:700;color:var(--accent);text-decoration:none;padding:2px 6px;border:1px solid var(--border);border-radius:6px;">Open compiled PDF in tab</a>` : ""}
         </div>
       </div>
 
@@ -4364,9 +4922,9 @@
 
       ${secTabsHtml}
 
-      ${lastPdfResult.pdf_url ? `
+      ${pdfUrl ? `
         <div class="pdf-viewer-shell">
-          <iframe id="pdfViewerIframe" class="pdf-viewer-frame" src="${lastPdfResult.pdf_url}${initialHash}"></iframe>
+          <iframe id="pdfViewerIframe" title="Compiled manuscript PDF" class="pdf-viewer-frame" src="${pdfUrl}${initialHash}"></iframe>
         </div>
       ` : `
         <div style="flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;border:1.5px dashed var(--border);border-radius:10px;padding:24px;color:var(--muted);">
@@ -4471,43 +5029,22 @@
   }
 
   async function compileAndDiagnoseInPartner(mode = "section") {
-    const b = getActiveBlock();
-    if (!b) return;
-    lastPdfResult = { loading: true, mode };
-    pdfErrorDiagnosis = null;
     partnerSubTab = "latex_fix";
-    setInspector("partner");
-
-    const res = await fetch("/api/compile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: mode,
-        file: b.file,
-        snippet: getEffectiveCurrentTex(b),
-        start_line: b.start_line || 0,
-        end_line: b.end_line || 0,
-        highlight_mode: pdfHighlightMode,
-      })
-    });
-    lastPdfResult = await res.json();
-    if (!lastPdfResult.success) {
-      renderInspector();
-      showToast("Compile issue found. Ask AI for help only when you choose.");
-    } else {
-      renderInspector();
-      showToast(`✓ ${mode} compiled with zero errors (${lastPdfResult.elapsed_sec}s)`);
-    }
+    await compileLatex(mode, "partner");
   }
 
-  async function compileLatex(mode) {
+  async function compileLatex(mode, destination = "pdf") {
     const b = getActiveBlock();
     if (!b) return;
-    lastPdfResult = { loading: true, mode };
+    pdfScope = mode;
+    const serial = ++pdfRequestSerial;
+    const request = {file: b.file, block: b.id, mode, draft: getEffectiveCurrentTex(b),
+      version: JSON.stringify(allBlocks.map(block => block.content_hash))};
+    lastPdfResult = { loading: true, mode, file: b.file, request };
     pdfErrorDiagnosis = null;
-    setInspector("pdf");
-
-    const res = await fetch("/api/compile", {
+    setInspector(destination);
+    try {
+      const res = await fetch("/api/compile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -4519,13 +5056,22 @@
         highlight_mode: pdfHighlightMode,
       })
     });
-    lastPdfResult = await res.json();
-    renderInspector();
-    if (lastPdfResult.success) {
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || `Compile request failed (HTTP ${res.status})`);
+      if (serial !== pdfRequestSerial) return;
+      lastPdfResult = {...result, request};
+      renderInspector();
+      if (lastPdfResult.success) {
       const pgNote = lastPdfResult.active_page ? ` · Active section on p.${lastPdfResult.active_page}` : "";
       showToast(`✓ Compiled ${mode} PDF in ${lastPdfResult.elapsed_sec}s${pgNote}`);
-    } else {
-      showToast(`⚠ LaTeX compilation failed — click "🛠 Fix Error in AI Partner"`);
+      } else {
+        showToast("PDF compilation failed. See the error beside Compile PDF; Live Render remains available.");
+      }
+    } catch (error) {
+      if (serial !== pdfRequestSerial) return;
+      lastPdfResult = {success:false, mode, file:request.file, request, error_info:{message:error.message}, pdf_url:null};
+      renderInspector();
+      showToast("PDF compilation failed: " + error.message);
     }
   }
 
@@ -4597,7 +5143,7 @@
               <span class="badge ${blk.status}">${blk.status === 'verified' ? '✓ Verified' : blk.status}</span>
             </div>
             <div class="rendered-prose" style="font-size:14.5px;line-height:1.65;">
-              ${latexToReadableHtml(blk.content || "", blk.kind === "figure")}
+              ${latexToReadableHtml(blk.content || "", blk.kind === "figure", sec.file)}
             </div>
           </div>
         `;
@@ -4907,7 +5453,7 @@
               ${(plan.evidence_candidates || []).length ? `<details><summary>Known figure scripts (${plan.evidence_candidates.length})</summary>${plan.evidence_candidates.map(r => `<div><code>${escapeHtml(r.figure)}</code> ← <code>${escapeHtml(r.script)}</code></div>`).join("")}</details>` : ""}
             </div>` : ""}
         </div>`;
-    }).join("") || `<div style="color:var(--muted);font-size:12.5px;">No questions ${planState.scopeAll ? "in this file" : "on this block"} yet. Generate some in the Interview tab.</div>`;
+    }).join("") || `<div style="color:var(--muted);font-size:12.5px;">No questions ${planState.scopeAll ? "in this file" : "on this block"} yet. Generate some in AI Review.</div>`;
 
     return `
       <div class="cite-card">
@@ -4943,47 +5489,27 @@
   async function renderInspector() {
     const pane = document.getElementById("inspectorContent");
     const b = getActiveBlock();
-
-    if (inspectorTab === "render") {
+    updateToolNavigation();
+    if (!b && ["source", "partner", "comment", "todo"].includes(inspectorTab)) {
+      pane.innerHTML = "<p>No matching passage. Choose All Chunks in Workspace View or select another file.</p>";
+      return;
+    }
+    if (inspectorTab === "source") {
       if (!b) {
-        pane.innerHTML = `<div style="color:var(--muted);font-size:13px;">Select a block to view its Live Instant Render.</div>`;
+        pane.innerHTML = `<p>Select a passage to view its LaTeX source.</p>`;
         return;
       }
-      const modeTitle = activeMode === "add"
-        ? "✨ New Block — Live Instant Render (KaTeX)"
-        : activeMode === "rewrite"
-          ? "✨ Your Rewrite — Live Instant Render (KaTeX)"
-          : activeMode === "edit"
-            ? "✨ Quick Edit — Live Instant Render (KaTeX)"
-            : "✨ Current Block — Live Instant Render (KaTeX)";
-
       pane.innerHTML = `
-        <div class="live-render-card">
-          <div class="live-render-header">
-            <span>${modeTitle}</span>
-            <span class="badge verified">0ms Live Sync</span>
-          </div>
-          <div id="rightLiveRenderBox" class="rendered-prose" style="font-size:16.5px;line-height:1.8;"></div>
-        </div>
-
-        <div class="cite-card">
-          <div style="font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.3px;">
-            🛡 Citation &amp; Reference Key Check (vs. Original Snapshot)
-          </div>
-          <div id="rightKeyPreservationBox" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
-        </div>
-
-        <div class="cite-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.3px;">
-              ∑ Equations &amp; Notation in Draft
-            </span>
-            <button onclick="compileLatex('snippet')" style="font-size:11px;padding:3px 8px;">▶ Compile Block PDF</button>
-          </div>
-          <div id="rightEquationsCheckBox" style="display:flex;flex-direction:column;gap:6px;"></div>
-        </div>
+        <label for="sourceEditor">Active passage LaTeX</label>
+        <small>Shared draft with Quick Edit. The manuscript previews changes; Save writes to the file.</small>
+        <textarea id="sourceEditor" class="editor-textarea" spellcheck="false"
+          data-block="${escapeHtml(b.id)}" data-file="${escapeHtml(b.file)}"
+          oninput="onSourceInput(this)">${escapeHtml(draftContent)}</textarea>
+        <div class="source-actions"><span id="sourcePaneStatus" role="status"></span>
+          <button onclick="saveCurrentBlock(getActiveBlock()?.status)">Save</button>
+          <button onclick="undoDraftEdit()">Undo</button></div>
       `;
-      updateRightLiveRenderDom();
+      updateSourceStatus();
     } else if (inspectorTab === "partner") {
       await renderPartnerInspector(pane, b);
     } else if (inspectorTab === "cite") {
@@ -5059,12 +5585,18 @@
       `;
     } else if (inspectorTab === "pdf") {
       pane.classList.add("pdf-mode");
-      const curMode = (lastPdfResult && lastPdfResult.mode) || "chapter";
+      const target = pdfScope === "chapter" ? currentCompileTarget : currentFile;
       pane.innerHTML = `
+        <p id="pdfTarget">Editing <code>${escapeHtml(currentFile)}</code> · compiling <code>${escapeHtml(target)}</code>
+          ${pdfScope === "snippet" ? "(active draft block)" : "(saved source)"}</p>
         <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;flex-shrink:0;">
-          <button class="${curMode === 'chapter' ? 'primary' : ''}" style="flex:1.3;font-size:11.5px;padding:5px 10px;" onclick="compileLatex('chapter')" title="Compile full chapter with section tabs and active section highlighted">▶ Full Chapter</button>
-          <button class="${curMode === 'section' ? 'primary' : ''}" style="flex:0.8;font-size:11.5px;padding:5px 8px;" onclick="compileLatex('section')" title="Compile only current section file">▶ Section</button>
-          <button class="${curMode === 'snippet' ? 'primary' : ''}" style="flex:0.8;font-size:11.5px;padding:5px 8px;" onclick="compileLatex('snippet')" title="Fast single-paragraph preview">▶ Block</button>
+          <label>Scope <select id="pdfScope" onchange="pdfScope=this.value;renderInspector()">
+            <option value="chapter" ${pdfScope === "chapter" ? "selected" : ""}>Full document / chapter</option>
+            <option value="section" ${pdfScope === "section" ? "selected" : ""}>Current file</option>
+            <option value="snippet" ${pdfScope === "snippet" ? "selected" : ""}>Active block</option>
+          </select></label>
+          <button class="primary" onclick="compileLatex(pdfScope)">Compile PDF</button>
+          <button onclick="closePdf()">Close PDF</button>
           <select style="font-size:11px;padding:4px 6px;width:auto;" title="Color Highlighting in Section / Chapter PDF" onchange="setPdfHighlightMode(this.value)">
             <option value="both" ${pdfHighlightMode === 'both' ? 'selected' : ''}>🎨 Highlight Sec + Block</option>
             <option value="section" ${pdfHighlightMode === 'section' ? 'selected' : ''}>🔵 Highlight Section</option>
@@ -5089,7 +5621,7 @@
         <div>
           <label style="font-size:12.5px;color:var(--accent);font-weight:700;">Personal Review Note (saved outside .tex):</label>
           <textarea id="userCommentInput" class="editor-textarea" style="min-height:120px;margin-top:6px;" placeholder="Notes on details to refine, experiment numbers to verify...">${(b.comment || "").replace(/</g, "&lt;")}</textarea>
-          <button class="primary" style="margin-top:10px;width:100%;" onclick="saveCurrentBlock(getActiveBlock()?.status, false)">Save Note</button>
+          <button class="primary" style="margin-top:10px;width:100%;" onclick="saveCurrentBlock(getActiveBlock()?.status, false)">${draftContent === b.content ? "Save Note" : "Save Note and current draft"}</button>
         </div>
       `;
     } else if (inspectorTab === "todo") {
@@ -5663,8 +6195,7 @@
         label: `${shortFile} #${curB.index + 1}`
       });
     }
-    const chId = relFile.split("/")[0];
-    const chIdx = chapters.findIndex(c => c.id === chId);
+    const chIdx = chapters.findIndex(c => c.files.includes(relFile));
     if (chIdx >= 0) {
       document.getElementById("chapterSelect").value = chIdx;
       currentChapter = chapters[chIdx];
@@ -5787,11 +6318,11 @@
           <button class="success" style="font-size:11.5px;padding:4px 10px;" onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed', false)">💾 Save Draft</button>
         </div>
       `;
-      const rHtml = highlightSharedTermsInHtml(latexToReadableHtml(rightTex, m.kind === "figure"), activeTerms);
+      const rHtml = highlightSharedTermsInHtml(latexToReadableHtml(rightTex, m.kind === "figure", m.file), activeTerms);
       rightBodyHtml = `<div class="rendered-prose" style="font-size:16px;line-height:1.75;">${rHtml}</div>`;
     } else {
       const lHtml = highlightSharedTermsInHtml(latexToReadableHtml(leftTex, b.kind === "figure"), activeTerms);
-      const rHtml = highlightSharedTermsInHtml(latexToReadableHtml(rightTex, m.kind === "figure"), activeTerms);
+      const rHtml = highlightSharedTermsInHtml(latexToReadableHtml(rightTex, m.kind === "figure", m.file), activeTerms);
       leftBodyHtml = `<div class="rendered-prose" style="font-size:16px;line-height:1.75;">${lHtml}</div>`;
       rightBodyHtml = `<div class="rendered-prose" style="font-size:16px;line-height:1.75;">${rHtml}</div>`;
     }
@@ -6053,12 +6584,12 @@
         <div class="cite-card" style="background:var(--accent-soft);border-color:rgba(28,176,246,0.35);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">1. Multi-Perspective &amp; Holistic Question Options Bank</div>
+              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">Review questions</div>
               <div style="font-size:11.5px;color:var(--muted);">Every generated question is <strong>saved as a persistent option</strong> until you click <strong>✕ Unnecessary</strong>. Hover/click <strong>🎯 Refers to S#</strong> to highlight the sentence in your text!</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="primary" onclick="runPartnerQuestions('all', true)" ${partnerLoading ? "disabled" : ""} title="Generates block + section + thesis questions and saves them to your Question Options bank without deleting existing options">
-                ${partnerLoading ? "⏳ Generating..." : (qs.length ? "➕ Add Multi-View Question Options" : "❓ Generate Question Options (Local + Holistic)")}
+                ${partnerLoading ? "Generating..." : (qs.length ? "Add review questions" : "Review this passage")}
               </button>
               <button class="primary" style="background:var(--purple);border-color:var(--purple-dark);box-shadow:0 3px 0 var(--purple-dark);" onclick="runPartnerQuestions('holistic', true)" ${partnerLoading ? "disabled" : ""} title="Generates 5–6 questions derived from the ENTIRE section flow, chapter architecture, and WHOLE PhD thesis outline + cross-chapter matches">
                 ${partnerLoading ? "⏳ Thinking..." : "🌐 + Overall Section & Thesis View"}
@@ -6183,7 +6714,7 @@
               ? `No saved question options anchored to Sentence <strong>S${activeSentIdx + 1}</strong> under this filter. <button onclick="askPartnerAboutSentence(${activeSentIdx})" style="font-size:11px;padding:2px 8px;margin-left:6px;">💬 Ask Partner About S${activeSentIdx + 1}</button> <button onclick="onSentenceClick(${activeSentIdx}); setQuestionScopeFilter('all');" style="font-size:11px;padding:2px 8px;">Show All Options</button>`
               : (questionScopeFilter !== "all"
                 ? `No saved question options in the <strong>${escapeHtml(questionScopeFilter)}</strong> filter yet. <button onclick="runPartnerQuestions('holistic', true)" style="font-size:11px;padding:2px 8px;margin-left:6px;">🌐 + Generate Section &amp; Thesis Options</button> <button onclick="setQuestionScopeFilter('all')" style="font-size:11px;padding:2px 8px;">Show All (${qs.length})</button>`
-                : `Click <strong>"❓ Generate Question Options"</strong> or <strong>"🌐 + Overall Section &amp; Thesis View"</strong> above. All generated questions are saved persistently as options until you remove unnecessary ones with <strong>✕ Unnecessary</strong>.`)}
+                : `Choose <strong>Review this passage</strong> or <strong>Overall Section &amp; Thesis View</strong> above. Questions remain saved until you dismiss them.`)}
           </div>
         `}
 
@@ -6208,7 +6739,7 @@
 
         <div class="cite-card" style="margin-top:4px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-            <span style="font-weight:800;font-size:12.5px;color:var(--purple);">💬 Partner Dialogue &amp; Outline Scaffolder</span>
+            <span style="font-weight:800;font-size:12.5px;color:var(--text);">Discuss this passage</span>
             <button onclick="sendPartnerChat('scaffold')" style="font-size:11.5px;padding:4px 10px;border-color:var(--purple);color:var(--purple);" ${partnerLoading ? "disabled" : ""} title="Turns your logged answers into % LaTeX comments without writing full sentences">
               🏗 Turn My Answers into % LaTeX Outline
             </button>
@@ -6227,7 +6758,7 @@
           </div>
 
           <div style="display:flex;gap:6px;margin-top:4px;">
-            <input id="partnerChatInput" style="flex:1;" placeholder="Explain what happened or ask a question..." onkeydown="if(event.key==='Enter')sendPartnerChat('discuss')" />
+            <input id="partnerChatInput" aria-label="Discuss this passage" style="flex:1;min-width:0;" placeholder="Explain what happened or ask a question..." onkeydown="if(event.key==='Enter')sendPartnerChat('discuss')" />
             <button class="primary" onclick="sendPartnerChat('discuss')" ${partnerLoading ? "disabled" : ""}>Send</button>
           </div>
         </div>
@@ -6239,15 +6770,15 @@
         <div class="cite-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">2. Cross-Thesis Similarity &amp; Side-by-Side Comparison</div>
+              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">Related passages and comparison</div>
               <div style="font-size:11.5px;color:var(--muted);">Click <strong>⚖️ Compare Side-by-Side</strong> to inspect both blocks simultaneously with shared-term highlighting—without losing your place!</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="primary" onclick="runPartnerSimilarSearch(false)" ${partnerLoading ? "disabled" : ""}>
-                🔍 Scan Whole Thesis
+                Find related passages
               </button>
               <button onclick="runPartnerSimilarSearch(true)" ${partnerLoading ? "disabled" : ""} style="border-color:var(--purple);color:var(--purple);">
-                🧠 Scan + Ask LLM Redundancy Check
+                Compare with AI
               </button>
             </div>
           </div>
@@ -6279,7 +6810,7 @@
                 </div>
               </div>
               ${m.shared_terms && m.shared_terms.length ? `<div style="font-size:11px;color:var(--muted);">Shared terms: <code>${escapeHtml(m.shared_terms.join(", "))}</code></div>` : ""}
-              <div class="rendered-prose" style="background:var(--subtle);padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px;max-height:140px;overflow-y:auto;">${highlightSharedTermsInHtml(latexToReadableHtml(m.snippet || "", false), m.shared_terms || [])}</div>
+              <div class="rendered-prose" style="background:var(--subtle);padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px;max-height:140px;overflow-y:auto;">${highlightSharedTermsInHtml(latexToReadableHtml(m.snippet || "", false, m.file), m.shared_terms || [])}</div>
             </div>
           `;
         }).join("") || `
@@ -6560,7 +7091,7 @@
 
     if (!stillCurrent()) return;
     pane.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+      ${partnerSubTab === "log" ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
           <span class="badge ${isOnline ? 'verified' : 'needs_work'}" title="${escapeHtml((llmStatus && llmStatus.config && llmStatus.config.base_url) || '')}">
             ${badgeLabel}
@@ -6578,38 +7109,17 @@
           </select>
         </div>
         <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check model servers">↻ Ping</button>
-      </div>
-
-      <div class="partner-subtabs">
-        <button class="${partnerSubTab === 'interview' ? 'active' : ''}" onclick="setPartnerSubTab('interview')">
-          ❓ Interview ${qCount ? `(${ansCount}/${qCount})` : ''}
-        </button>
-        <button class="${partnerSubTab === 'similar' ? 'active' : ''}" onclick="setPartnerSubTab('similar')">
-          🔗 Similar ${simCount !== null ? `(${simCount})` : ''}
-        </button>
-        <button class="${partnerSubTab === 'grammar' ? 'active' : ''}" onclick="setPartnerSubTab('grammar')">
-          ✍️ Grammar ${gramCount ? `(${gramCount})` : ''}
-        </button>
-        <button class="${partnerSubTab === 'latex_fix' ? 'active' : ''}" onclick="setPartnerSubTab('latex_fix')" style="${lastPdfResult && !lastPdfResult.loading && !lastPdfResult.success ? 'color:var(--red);font-weight:800;' : ''}">
-          🛠 LaTeX Fix ${lastPdfResult && !lastPdfResult.loading && !lastPdfResult.success ? '(!)' : ''}
-        </button>
-        <button class="${partnerSubTab === 'figure' ? 'active' : ''}" onclick="setPartnerSubTab('figure')">
-          🖼 Figure
-        </button>
-        <button class="${partnerSubTab === 'plan' ? 'active' : ''}" onclick="setPartnerSubTab('plan')" title="Optional: turn questions into a checklist of next steps">
-          🧭 Plan
-        </button>
-        <button class="${partnerSubTab === 'log' ? 'active' : ''}" onclick="setPartnerSubTab('log')">
-          📓 Log &amp; Model
-        </button>
-      </div>
+      </div>` : `<div class="model-status"><span>${escapeHtml(badgeLabel)} · ${escapeHtml(shortModel)}</span>
+        <button onclick="openPartnerTool('log')">Models &amp; Activity</button></div>`}
+      ${partnerSubTab === "interview" ? `<p class="tool-scope">Review the saved passage, with section/thesis context where requested. Save local source edits before asking AI.</p>` : ""}
+      ${partnerSubTab === "similar" ? `<p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
 
       ${bodyHtml}
     `;
     typesetMath(pane);
   }
 
-  // Keyboard shortcuts: Alt+Up / Alt+Down to navigate paragraphs, Alt+Z for Calm Focus Mode, Ctrl+S to save, Esc to close studio/split
+  // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (projectModalOpen) {
@@ -6622,7 +7132,11 @@
         closeSideBySideComparison();
       } else if (inspectorTab === "pdf" && pdfFullWindow) {
         togglePdfFullWindow();
+      } else if (!document.getElementById("inspectorPane").classList.contains("collapsed")) {
+        closeInspector();
       }
+      document.getElementById("toolsMenu").open = false;
+      document.querySelector(".workspace-options").open = false;
       return;
     }
     if (e.altKey && e.key === "ArrowDown") {
@@ -6640,6 +7154,16 @@
     }
   });
 
+  for (const eventName of ["pointerdown", "focusin"]) {
+    document.addEventListener(eventName, event => {
+      for (const menu of document.querySelectorAll("header details[open]")) {
+        if (!menu.contains(event.target)) menu.open = false;
+      }
+      document.addEventListener("scroll", scheduleFigurePreviews, {capture:true, passive:true});
+    });
+  }
+  document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");
+  setFocusTheme(localStorage.getItem("phd_refiner_focus_palette") || "continuity");
   RefinerUX.install();
   initApp().catch(error => showToast("Could not load workspace: " + error.message));
 </script>

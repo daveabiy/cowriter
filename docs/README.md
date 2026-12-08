@@ -23,7 +23,16 @@ This guide covers full installation options, step-by-step AI backend setup, comm
 
 ## Installation Options
 
-Cowriter's core server and LaTeX parser use only the Python standard library (tested on Python 3.12). A TeX Live install (`pdflatex` and `bibtex`) is only needed if you want the live PDF preview.
+Cowriter's core server and LaTeX parser use only the Python standard library (tested on Python 3.12). A TeX Live install (`pdflatex` and `bibtex`) is needed for PDF and compiled figure previews.
+
+Inline procedural/vector figure previews also require Poppler's `pdftoppm`
+(`poppler-utils` on Debian/Ubuntu). They compile locally without an AI request;
+ordinary raster images display directly. Captions sit left of the image when
+space permits and below it on narrow layouts. Source remains unchanged.
+After backend updates, restart Cowriter as well as refreshing the browser.
+If a preview reports that the running server lacks the endpoint, it is an
+outdated server, not a LaTeX compilation error. Install any reported missing
+dependency, then use **Refresh preview**.
 
 ### Option A: Conda / Mamba (includes optional voice tools)
 
@@ -41,11 +50,36 @@ Open **`http://127.0.0.1:8765`** in your browser. This environment also installs
 
 `./run.sh` without `--fg` starts the server in the background; stop it with `./run.sh --stop`. If port `8765` is busy, it tries the next five ports and prints the one it chose.
 
-The [bundled quickstart manuscript](../demo/README.md) starts at `demo/main.tex`. **Run PDF → Block** previews the selected block. **Section** builds the selected source file with its own or inherited preamble. **Full Chapter** builds the selected chapter root and its inputs. To compile the assembled demo, start from the root `main.tex`. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape. This supports up to 16 EPS images per compile.
+The [bundled quickstart manuscript](../demo/README.md) opens on the rendered title
+and abstract in `demo/main.tex`. **Edit title → Done** saves an exact-span edit;
+**Undo** restores the preceding editing session. **PDF** opens controls
+without compiling. Choose **Active block** for a draft preview, **Current file**
+for the saved file with its own or inherited preamble, or **Full document / chapter**
+to follow the include ancestry to its root. Check the editing and compilation
+paths, then choose **Compile PDF**. File/document builds exclude unsaved drafts.
+**Close PDF** restores your passage and scroll position. Failed builds do not
+display an older PDF as their result; the manuscript preview stays usable without TeX.
+Cowriter converts required EPS images in its build cache using Ghostscript
+(`gs` or `libgs`), without enabling LaTeX shell escape (up to 16 images per build).
 
 For documents in a subdirectory, previews and repairs also search beside the selected document for local classes, inputs, figures and bibliography files; the project root remains the first search location.
 
-In AI Partner → LaTeX Fix, review a validated repair's diff before applying it. Cowriter retains per-project backups from before the first and latest approved isolated repairs. The restore controls can restore the latest repair's files or all AI-repaired project files; they refuse to overwrite files edited since the repair or last restore. Quick AI suggestions are placed in the draft for review rather than applied automatically; manually saved drafts do not create these repair restore points.
+In Tools → LaTeX Diagnostics, review a validated repair's diff before applying it. Cowriter retains per-project backups from before the first and latest approved isolated repairs. The restore controls can restore the latest repair's files or all AI-repaired project files; they refuse to overwrite files edited since the repair or last restore. Quick AI suggestions are placed in the draft for review rather than applied automatically; manually saved drafts do not create these repair restore points.
+
+The top bar provides **AI Review**, **Context**, **Citations**, **PDF**, and **Tools**.
+**LaTeX Source** edits the exact active passage, sharing Quick Edit's draft
+and save/recovery behavior. **Workspace View → Appearance** offers Follow Light/Dark,
+White, Black, Forest, Midnight and Parchment; selection persists independently
+of **Workspace View → Layout → Hide/Restore side panels** (Alt+Z).
+
+Tables have **T** indicators and their own filter; figures retain **F**. The reading
+projection supports a single basic `tabular` inside a table float, `l/c/r/p{...}`
+columns, captions, horizontal rules, formatting and inline math. Complex spans,
+custom column types, longtable/tabularx and malformed drafts show a source/PDF
+fallback instead of invented cells. **Show LaTeX** preserves the exact environment.
+The [Tufte CSS](https://edwardtufte.github.io/tufte-css/) inspiration is limited to
+reading typography and integrated evidence; no external stylesheet or fonts are
+required, and optional margin-note infrastructure is not introduced.
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.
 
@@ -121,7 +155,7 @@ Then open **`http://127.0.0.1:8765`** in your local browser.
 
 ## Choose & Set Up an AI Backend
 
-Cowriter works with any OpenAI-compatible chat endpoint. Pick **one** backend below—you can switch any time in **🧠 AI Partner → 📓 Log & Model** (or from the small provider dropdown at the top of the Partner tab).
+Cowriter works with any OpenAI-compatible chat endpoint. Pick **one** backend below—you can switch any time in **Models & Activity**. AI Review also links to that destination.
 
 | Backend | Best for | Cost / Privacy | Setup |
 | :--- | :--- | :--- | :--- |
@@ -134,7 +168,7 @@ Cowriter works with any OpenAI-compatible chat endpoint. Pick **one** backend be
 
 1. Create an account and API key at [openrouter.ai](https://openrouter.ai) (Keys page; add credit for paid models).
 2. Start Cowriter and open the web UI (press `Ctrl+Shift+R` if you just updated Cowriter).
-3. In the right panel, open **🧠 AI Partner → 📓 Log & Model**.
+3. Open **Models & Activity**.
 4. Set *Active LLM Backend* to **OpenRouter**.
 5. Click **Log in with OpenRouter**, or paste your key into the password box and click **Save key**.
 6. Pick a model from the dropdown (for example `anthropic/claude-sonnet-4`, `openai/gpt-4o`, or `openrouter/auto`).
@@ -160,7 +194,7 @@ retention guarantee. This route surfaces authorization and usage-limit errors
 instead of switching to a paid API key.
 
 1. Install `cryptography` so Cowriter can verify the ID-token signature: `pip install cryptography`.
-2. Open **🧠 AI Partner → 📓 Log & Model**, select **Continue with ChatGPT**, click **Continue with ChatGPT**, and allow plan usage.
+2. Open **Models & Activity**, select **Continue with ChatGPT**, click **Continue with ChatGPT**, and allow plan usage.
 3. Pick a model from the list. Headless launch: `./run.sh --provider chatgpt`.
 
 Credentials live in `~/.config/cowriter/chatgpt/` (override with `COWRITER_CHATGPT_DIR`) with `0700` folder / `0600` file permissions, outside your LaTeX project and Git, and are never sent to the browser, logs, or prompts. **Sign out** revokes the refresh token at OpenAI and clears local tokens.
@@ -195,7 +229,7 @@ eligible account to sign in, list models, request a question, and sign out.
    that window and complete sign-in/consent. This command can send a short
    live test prompt to GPT-4o mini; just checking status sends no prompt.
 5. Launch with `./run.sh --fg --copilot`, or choose **GitHub Copilot** in
-   **AI Partner → Log & Model**. Cowriter requests GPT-4o mini by default.
+   **Models & Activity**. Cowriter requests GPT-4o mini by default.
    Model access and usage limits depend on your account. If it is unavailable,
    select a model explicitly after checking your plan.
 
@@ -274,12 +308,12 @@ the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
    COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
    ```
 
-   Open **AI Partner → Log & Model** and select **Local model**. If the
+   Open **Models & Activity** and select **Local model**. If the
    project has older settings saved, set the base URL to
    `http://127.0.0.1:11434/v1` and the model ID to `qwen2.5:1.5b`.
    Leave the API key field blank and click **Save & Probe**. When the local
    model shows **Online**, select a paragraph and request a question in
-   **AI Partner → Interview**.
+   **AI Review**.
 
 #### Connect vLLM or LM Studio
 
@@ -325,7 +359,7 @@ You can also set `MODELS_DIR` or `VLLM_MODELS_DIR` in `.env`. Both Hugging Face 
 MODEL=Qwen/Qwen3-32B TP=2 GPU=0,1 ./serve_llm.sh --share
 ```
 
-`--share` binds `0.0.0.0`, requires an API key, and creates or reuses a `0600` key file at `~/.cowriter/vllm_api_key` (never inside the repo). The key is passed via the `VLLM_API_KEY` environment variable so it stays hidden from `ps`. Colleagues point Cowriter at `http://<gpu-node>:8001/v1` and enter the key in **🧠 AI Partner → 📓 Log & Model** (or in their git-ignored `.env` as `LLM_BASE_URL` and `LLM_API_KEY`). Never commit internal hostnames or API keys to Git.
+`--share` binds `0.0.0.0`, requires an API key, and creates or reuses a `0600` key file at `~/.cowriter/vllm_api_key` (never inside the repo). The key is passed via the `VLLM_API_KEY` environment variable so it stays hidden from `ps`. Colleagues point Cowriter at `http://<gpu-node>:8001/v1` and enter the key in **Models & Activity** (or in their git-ignored `.env` as `LLM_BASE_URL` and `LLM_API_KEY`). Never commit internal hostnames or API keys to Git.
 
 ---
 
@@ -363,11 +397,11 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 
 | Python or environment command fails | Run `python3 --version`. Install a supported interpreter and its venv package, create `.venv`, then run `source .venv/bin/activate` from the repository root. |
 | Outline is empty or shows a different project | Run `python -m cowriter.doctor --project /path/to/your/paper`, check for a root document, and relaunch with that directory in `COWRITER_PROJECT`. |
-| PDF shows the wrong content | Check the selected file and source shown in **Run PDF**. Use **Full Chapter** for a chapter root with inputs, and choose the top-level manuscript for the complete document. |
+| PDF shows earlier content | Check the editing path, compilation path and scope in **PDF**. Save edits before compiling a file/document. Recompile when the output is labelled earlier or the target changes. |
 | BibTeX fails or citations stay unresolved | Check **Build log** for missing BibTeX, database or style files, invalid entries, or mismatched citation keys. |
 | Bubblewrap is missing or installed but blocked | Run Doctor. Install the system package or use a Linux host that permits the required namespaces. Editing is still available. |
 | Figure, class, or package missing | Read the first missing filename in the build log. Check project-relative paths and case. Install the corresponding TeX package or restore the project-local dependency. For EPS also check Ghostscript. |
-| Undefined control sequence | Check the spelling and whether the selected document includes the preamble defining the command. Test **Full Chapter** from the intended root. |
+| Undefined control sequence | Check the spelling and whether the selected document includes the preamble defining the command. Test **Full document / chapter** from the intended root. |
 | ChatGPT authorization rejected | Review the displayed sign-in status and provider eligibility. Use local editing or configure a separate backend explicitly. |
 | WSL project is unreadable or edits fail | Check ownership and write permissions. Reproduce in a copy on the Linux filesystem to distinguish Windows mount behavior from a project error. |
 
@@ -396,7 +430,7 @@ flowchart TB
     subgraph Studio ["🖥️ Cowriter Web App (http://127.0.0.1:8765)"]
         OUTLINE["📑 Outline<br/>(Chapters &amp; Progress)"]
         FOCUS["🎯 Stepping-Stone Editor<br/>(One Card at a Time)"]
-        INSPECTOR["🔍 Right Panel<br/>(KaTeX, PDF, AI Partner, Citations)"]
+        INSPECTOR["Right Panel<br/>(LaTeX Source, PDF, AI Review, Citations)"]
     end
 
     subgraph Intelligence ["🧠 Pluggable AI Backends"]

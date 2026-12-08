@@ -1,16 +1,18 @@
 % SPDX-License-Identifier: AGPL-3.0-or-later
 \section{Navigate and review}
-\subsection{Calm Mode and Full Studio}
-Cowriter starts in Calm Mode with one focused card. The stepping stones
+\subsection{Manuscript and workspace layout}
+Cowriter starts with the rendered manuscript in the center. The stepping stones
 let you move through the manuscript and see review progress.
-Choose a light, parchment, or dark theme to suit your reading environment.
-Use \textbf{Tools} to open Full Studio, shown in Figure~\ref{fig:studio},
-and access the outline, editor, and inspector together.
+Use \textbf{Workspace View} $\rightarrow$ \textbf{Layout} to hide or restore
+side panels while retaining your reading place. Under \textbf{Appearance},
+choose a color palette independently of the layout.
+Use \textbf{Tools} to open a contextual inspector. Figure~\ref{fig:studio}
+shows an earlier workspace layout.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/stepping_stones_view.png}
-  \caption{Calm Mode shows one card, review progress, and a live math preview.}
+  \caption{An earlier workspace with one card, review progress, and a live math preview.}
   \label{fig:calm}
 \end{figure}
 
@@ -22,9 +24,12 @@ and access the outline, editor, and inspector together.
   \item[Zoomed] Focus on an individual block such as an equation, figure,
     or paragraph.
 \end{description}
-Use \textbf{Save Draft} to keep an edit, \textbf{Come Back Later} to mark
-work for another pass, and \textbf{Complete} to mark a reviewed card.
-Open \textbf{Live Render} to inspect equations while you edit their source.
+Use \textbf{Save} to keep an edit, \textbf{Needs work} to mark
+work for another pass, and \textbf{Mark reviewed} to complete a card.
+Open \textbf{LaTeX Source} to edit the active
+passage beside its rendered manuscript. It shares the Quick Edit draft.
+Tables have a \textbf{T} navigation marker and figures have \textbf{F};
+review status is shown separately.
 
 \subsection{Check references and find literature}
 Select a paragraph with a citation and open \textbf{Citations}. Cowriter
@@ -42,7 +47,7 @@ to check whether it supports your claim.
 \end{figure}
 
 \section{Practice with a synthetic example}
-Open \textbf{Live Render} to inspect Equation~\ref{eq:moving-average}
+Use \textbf{Show LaTeX} below Equation~\ref{eq:moving-average}
 and \textbf{Citations} to inspect the citation below. The reference
 describes polynomial smoothing~\cite{savitzky1964}. This exercise uses a
 simpler equal-weight average to show how smoothing changes a narrow peak.
@@ -54,6 +59,7 @@ as evenly spaced. For the three interior samples we compute
 \end{equation}
 We exclude the endpoints from comparisons because the averaging rule
 requires a neighbor on each side.
+At sample 3 the average is $(2+7+3)/3=4$, compared with the raw peak of 7.
 
 \subsection{Results}
 Equation~\ref{eq:moving-average} reduces the peak at sample 3 from 7 to 4.

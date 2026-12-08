@@ -14,6 +14,8 @@ const block = (index, content, status = 'unreviewed') => ({id:`${file}::block_${
 const blocks = [block(0,'The first paragraph explains phase retrieval.','verified'),block(1,'The second paragraph explains absorption.')];
 const calls = [], errors = [];
 let questionRelease = null, lookupRelease = null, delayLookup = false, logRelease = null;
+let failSave = false;
+let figureReply = 'missing';
 let onLogStarted;
 const logStarted = new Promise(resolve => onLogStarted = resolve);
 const server = http.createServer((req,res) => {
@@ -40,11 +42,24 @@ async function main() {
       await new Promise(resolve => questionRelease = resolve);
       data = {questions:structuredClone(blocks[0].questions),new_question_ids:[],source_hash:blocks[0].content_hash};
     } else if (url.pathname === '/api/voice/transcribe') data = {text:'A deliberately rough spoken answer.'};
+    else if (url.pathname === '/api/save_block') {
+      const input = body(), b = blocks.find(b => b.id === input.block_id);
+      assert.equal(input.expected_source_hash, b.content_hash);
+      if (failSave) data = {ok:false,error:'Fixture save refused'};
+      else { b.content = input.content; b.content_hash = hash(input.content); b.status = input.status; data = {ok:true}; }
+    }
     else if (url.pathname === '/api/save_question_answer') {
       const input = body(), b = blocks[input.block_index], q = b.questions.find(q => q.id === input.question_id);
       assert.equal(input.expected_source_hash,b.content_hash); assert.equal(input.expected_revision,q.answer_revision);
       q.answer = input.answer; q.answer_revision++;
       data = {ok:true,updated_revision:q.answer_revision,questions:b.questions};
+    } else if (url.pathname === '/api/figure_preview') {
+      if (figureReply === 'missing') {
+        await route.fulfill({status:404,contentType:'text/html',body:'<!DOCTYPE html><h1>Unknown endpoint</h1>'});
+        return;
+      }
+      assert.equal(body().file,file);
+      data = {ok:true,preview_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6vWQAAAAASUVORK5CYII='};
     } else if (url.pathname === '/api/compile') data = {success:false,file,mode:'section',log:'Fixture compile issue',error_info:{message:'Fixture error'}};
     else if (url.pathname === '/api/qa_log') {await new Promise(resolve => {logRelease = resolve;onLogStarted();}); data = {markdown:'Late log'};}
     else if (url.pathname === '/api/chapter_overview') data = {sections:[{blocks}]};
@@ -174,6 +189,140 @@ async function main() {
     assert.equal(await page.locator('#calmDesktopStatus').textContent(),'Desktop alerts off. In-app reminders work while this page is open.');
     assert.deepEqual(errors,[]);
     console.log('PASS opt-in inactivity reminder, snooze, no notification permission on load');
+    await page.evaluate(() => {
+      document.getElementById('calmPreferences').open = false;
+      setMode('edit');
+      onEditorInput(String.raw`An explanation. \begin{equation}x=1 \label{eq:test}\end{equation} Another sentence.`);
+    });
+    const source = page.locator('#proseContainer details').filter({has:page.getByText('Show LaTeX',{exact:true})});
+    await source.locator('summary').click();
+    assert.ok(await source.getAttribute('open') !== null);
+    assert.ok((await source.locator('pre').textContent()).includes('\\label{eq:test}'));
+    await page.locator('#latexEditor').evaluate(el => {el.focus();el.setSelectionRange(2,7);});
+    const position = () => page.evaluate(() => ({
+      width:document.getElementById('proseContainer').getBoundingClientRect().width,
+      scroll:document.querySelector('.focus-pane').scrollTop,
+      selection:[latexEditor.selectionStart,latexEditor.selectionEnd]
+    }));
+    const originalPosition = await position();
+    await page.keyboard.press('Alt+z');
+    await page.keyboard.press('Alt+z');
+    assert.deepEqual(await position(), originalPosition);
+    assert.deepEqual(errors,[]);
+    console.log('PASS equation source disclosure and panel restoration/caret preservation');
+
+    await page.getByRole('button',{name:'LaTeX Source',exact:true}).click();
+    await page.locator('#sourceEditor').waitFor({state:'visible'});
+    const sourceIndex = await page.evaluate(() => getActiveBlock().index);
+    const sourceBefore = await page.locator('#sourceEditor').inputValue();
+    const changed = sourceBefore + '\n% Exact source draft & preserved spacing  ';
+    await page.locator('#sourceEditor').fill(changed);
+    await page.locator('#sourceEditor').evaluate(el => {el.focus();el.setSelectionRange(4,9);});
+    assert.equal(await page.locator('#latexEditor').count(),0);
+    assert.equal(await page.locator('#sourceSaveStatus').textContent(),'Unsaved draft');
+    for (const palette of ['white','black','forest','midnight','parchment','continuity']) {
+      await page.evaluate(value => setFocusTheme(value), palette);
+      assert.equal(await page.locator('body').getAttribute('data-focus-theme'),palette);
+      assert.equal(await page.locator('#sourceEditor').inputValue(),changed);
+      assert.deepEqual(await page.locator('#sourceEditor').evaluate(el => [el.selectionStart,el.selectionEnd]),[4,9]);
+    }
+    await page.keyboard.press('Alt+z');
+    assert.equal(await page.locator('#inspectorPane').isVisible(),false);
+    await page.keyboard.press('Alt+z');
+    assert.equal(await page.locator('#sourceEditor').isVisible(),true);
+    assert.deepEqual(await page.locator('#sourceEditor').evaluate(el => [el.selectionStart,el.selectionEnd]),[4,9]);
+    const inferenceBefore = calls.filter(p => p.startsWith('/api/llm_') && p !== '/api/llm_status').length;
+    await page.locator('#navReview').click();
+    await page.locator('#partnerChatInput').fill('Keep this discussion draft.');
+    await page.locator('#navContext').click();
+    assert.equal(await page.locator('#inspectorHeading').textContent(),'Context');
+    assert.equal(await page.locator('#toolsBtn').getAttribute('aria-current'),null);
+    await page.locator('#navReview').click();
+    assert.equal(await page.locator('#partnerChatInput').inputValue(),'Keep this discussion draft.');
+    assert.equal(calls.filter(p => p.startsWith('/api/llm_') && p !== '/api/llm_status').length,inferenceBefore);
+    await page.evaluate(() => setInspector('source'));
+    assert.equal(await page.locator('#sourceEditor').inputValue(),changed);
+    await page.evaluate(() => {const delta = activePos === 0 ? 1 : -1; stepBlock(delta); stepBlock(-delta);});
+    assert.equal(await page.locator('#sourceEditor').inputValue(),changed);
+    failSave = true;
+    assert.equal(await page.evaluate(() => saveCurrentBlock('unreviewed')),false);
+    assert.match(await page.locator('#sourceSaveStatus').textContent(),/Save failed/);
+    assert.equal(await page.locator('#sourceEditor').inputValue(),changed);
+    failSave = false;
+    assert.equal(await page.evaluate(() => saveCurrentBlock('unreviewed')),true);
+    assert.equal(blocks[sourceIndex].content,changed);
+    await page.evaluate(() => undoDraftEdit());
+    assert.equal(blocks[sourceIndex].content,changed, 'reopening source starts a new edit checkpoint, not a divergent draft');
+    await page.locator('#sourceEditor').fill(changed + '\nSecond edit.');
+    await page.evaluate(() => undoDraftEdit());
+    assert.equal(blocks[sourceIndex].content,sourceBefore, 'Undo restores the prior shared editing session exactly');
+    await page.evaluate(() => setFocusTheme('parchment'));
+    await page.reload();
+    await page.waitForFunction(() => getActiveBlock());
+    assert.equal(await page.locator('body').getAttribute('data-focus-theme'),'parchment');
+    console.log('PASS source draft identity, explicit save failure, shared Undo, palettes and primary AI navigation');
+
+    await page.getByText('Workspace View',{exact:true}).click();
+    assert.ok(await page.locator('.workspace-options').getAttribute('open') !== null);
+    await page.locator('#navNotes').click();
+    assert.equal(await page.locator('.workspace-options').getAttribute('open'),null);
+    await page.getByText('Tools',{exact:true}).click();
+    await page.locator('#navSource').click();
+    assert.equal(await page.locator('#toolsMenu').getAttribute('open'),null);
+    await page.locator('#navNotes').click();
+    await page.locator('#userCommentInput').fill('Note attached to this passage.');
+    await page.locator('#navReview').click();
+    await page.locator('#navNotes').click();
+    assert.equal(await page.locator('#userCommentInput').inputValue(),'Note attached to this passage.');
+    await page.evaluate(() => {const delta=activePos===0?1:-1;stepBlock(delta);});
+    assert.notEqual(await page.locator('#userCommentInput').inputValue(),'Note attached to this passage.');
+    console.log('PASS outside-click menus and passage-linked Notes action');
+
+    await page.evaluate(() => {
+      const base = allBlocks[0];
+      allBlocks = [
+        {...base,id:'table',index:0,kind:'table',status:'verified',questions:[],
+          content:String.raw`\begin{table}\caption{Sample table}\begin{tabular}{cr}Sample & Value\\2 & $3$\\\end{tabular}\end{table}`},
+        {...base,id:'figure',index:1,kind:'figure',status:'needs_work',questions:[],
+          content:String.raw`\begin{figure}\caption{Sample figure}\end{figure}`},
+      ];
+      setFilter('table');
+    });
+    assert.equal(await page.locator('#steppingStones button').count(),1);
+    assert.equal(await page.locator('#steppingStones button').textContent(),'T✓');
+    assert.match(await page.locator('#steppingStones button').getAttribute('aria-label'),/^Table:/);
+    assert.equal(await page.locator('#proseContainer table tr').count(),2);
+    await page.evaluate(() => setFilter('figure'));
+    assert.equal(await page.locator('#steppingStones button').textContent(),'F!');
+    await page.evaluate(() => closeInspector());
+    await page.waitForFunction(() => document.querySelector('#proseContainer .figure-visual')?.textContent.includes('Restart Cowriter'));
+    assert.doesNotMatch(await page.locator('#proseContainer .figure-visual').textContent(),/Unexpected token|DOCTYPE/);
+    figureReply = 'image';
+    await page.locator('#proseContainer').getByRole('button',{name:'Refresh preview',exact:true}).click();
+    await page.waitForFunction(() => document.querySelector('#proseContainer .figure-visual img')?.naturalWidth > 0);
+    assert.ok(await page.evaluate(() => {
+      const figure = document.querySelector('#proseContainer figure');
+      return figure.querySelector('figcaption').getBoundingClientRect().right <= figure.querySelector('img').getBoundingClientRect().left;
+    }));
+    console.log('PASS stale-backend HTML error, successful preview retry and left caption');
+    await page.evaluate(() => {allBlocks = allBlocks.slice(1); setFilter('table');});
+    assert.equal(await page.locator('#steppingStones button').count(),0);
+    assert.match(await page.locator('#activeBody').textContent(),/No blocks/);
+    assert.ok(await page.locator('.active-footer').getByRole('button',{name:'Save',exact:true}).isDisabled());
+    await page.evaluate(() => setFilter('all'));
+    console.log('PASS distinct T/F, separate review status and honest empty table filter');
+
+    await page.setViewportSize({width:700,height:768});
+    await page.evaluate(() => setInspector('source'));
+    assert.ok(await page.getByRole('button',{name:'Close tool',exact:true}).isVisible());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+    await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    assert.equal(await page.locator('#inspectorPane').isVisible(),false);
+    await page.setViewportSize({width:683,height:384});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+    assert.ok(await page.locator('#navReview').isVisible());
+    assert.deepEqual(errors,[]);
+    console.log('PASS narrow and 200%-equivalent reflow; no browser errors');
     await page.screenshot({path:'/tmp/refiner-ui-test/calm-ui.png',fullPage:true});
     console.log('All calm UI browser regressions passed.');
   } finally {await browser.close();server.close();}

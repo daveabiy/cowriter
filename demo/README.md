@@ -25,31 +25,41 @@ the launcher. Stop the foreground server with Ctrl+C when finished.
 
 ## 2. Open the manuscript and inspect the evidence
 
-1. Open **Main Document** and select the root `main.tex`. This is the file
-   that assembles the title, abstract, chapters, and references.
-2. Use **Tools** to open Full Studio. Select `ch2_Body/main.tex` from the
+1. The root `main.tex` opens automatically on its rendered title and abstract.
+   Choose **Edit title** and change "Worked Example" to "My First Draft".
+   The exact title command appears below its rendered result. **Done** saves
+   through the normal source/backup workflow; **Undo** restores the previous
+   edit in this session. Recovery drafts remain in **Return notes, writing
+   reminders & recovery**. Setup and license text remain inspectable.
+2. Select `ch2_Body/main.tex` from the
    outline and find **Practice with a synthetic example**. Switch between
-   **Eagle** for wider groupings and **Zoomed** to focus on one block.
-3. Open **Live Render** and inspect the equation. At sample 3 the average
+   **Workspace View → Eagle** for wider groupings and **Zoomed** to focus on one block.
+3. Inspect the typeset equation and choose **Show LaTeX** beneath it. At sample 3 the average
    is $(2 + 7 + 3) / 3 = 4$. Compare that with the raw peak of 7 in the
-   results table.
+   results table. Its stepping stone is **T**, distinct from the neighboring **F**
+   figure. **Show LaTeX** beneath the table reveals its exact source.
 4. Choose the paragraph containing `\cite{savitzky1964}` and open
-   **Citations**. The key should resolve to Savitzky and Golay's paper on
+   **Citations** in the top bar, or click the citation in the manuscript.
+   The key should resolve to Savitzky and Golay's paper on
    polynomial smoothing. This exercise uses a simpler moving average.
    Citation details come from `ch4_References/references.bib`.
 
-The screenshots in this guide come from the main README and show an example
-project. Use the filenames above when working with the moving-average demo.
+The screenshots in this guide come from the main README and show an earlier
+layout. Use the current control names and filenames above for this demo.
 
 ![Cowriter Full Studio with the document outline, LaTeX editor, and live math preview](../docs/images/hero_workspace.png)
 
 *Full Studio brings the outline, editor, and inspector together. The
-Interview panel can save your questions, answers, and discussion.*
+AI Review now provides the questions, answers, and discussion shown here.*
 
 ![Cowriter Calm Mode showing one focused card and live math preview](../docs/images/stepping_stones_view.png)
 
-*Calm Mode focuses on one card at a time. Use the stepping stones to move
-between cards and the live preview to inspect mathematical notation.*
+*Historical layout. Now use Workspace View → Layout → Hide/Restore side panels
+(Alt+Z). Workspace View → Appearance restores the color palettes independently.*
+
+Open **LaTeX Source** to edit the active passage beside the rendered
+manuscript. It shares the Quick Edit draft and normal Save/Undo/recovery path.
+**Context** finds related manuscript passages; it is not an external paper search.
 
 ![Cowriter Citations panel showing bibliography details and citation suggestions](../docs/images/citations_panel.png)
 
@@ -63,34 +73,40 @@ paper suggestions and lets you copy a citation command.*
    establish accuracy and what repeated measurements would tell you.
 2. Replace the claim with a statement supported by the example, such as
    “Smoothing reduced the observed peak from 7 to 4. We would need a known
-   reference signal to assess accuracy.” Click **Save Draft** and reopen the
+   reference signal to assess accuracy.” Click **Save** and reopen the
    card to confirm the revision.
-3. Open **Backups** in Full Studio. Find the snapshot for the edited file
+3. Open **Tools → Backups**. Find the snapshot for the edited file
    and check its timestamp before restoring it. Reopen the card and confirm
    that the original claim is back.
    [Backup and restore guide](../docs/README.md#privacy-security--backups)
 
 To try the optional AI workflow, select the same paragraph and open
-**AI Partner → Interview**. Compare the questions with the evidence in
+**AI Review**. Compare the questions with the evidence in
 the manuscript. Use a configured local model if you want to keep inference
 on your machine. [Ollama setup](../docs/README.md#set-up-ollama-on-linux-or-wsl2)
 
 ![Cowriter Log & Model panel showing the AI backend selector](../docs/images/model_setup.png)
 
-*In Log & Model, choose a backend and check that Cowriter can reach it
-before requesting questions.*
+*Historical model panel. Use Models & Activity to choose a backend
+and check that Cowriter can reach it before requesting questions.*
 
 ![Cowriter Interview example showing questions linked to passages and space for author responses](../docs/images/socratic_partner_drawer.png)
 
-*Interview links questions to specific sentences, shows reviewer personas,
+*AI Review links questions to specific sentences, shows reviewer personas,
 and keeps your answers available when you return to the card.*
 
 ## 4. Preview the PDF
 
-Select the root `main.tex` and choose **Run PDF → Full Chapter**.
+Choose **PDF → Full document / chapter → Compile PDF**.
+The control identifies both the editing file and compilation target. For an
+included demo chapter, the full-document target is the root `main.tex`.
+Opening PDF does not start compilation. **Close PDF** returns to the active
+passage and reading position.
 Check that the preview contains the abstract, exercise, discussion, and
-bibliography. Use **Section** for the selected source file or **Block**
-for a short preview of the selected block. If preview fails, open the
+bibliography. Use **Current file** for the selected saved source or **Active block**
+for a short preview of its current draft. File/document builds use saved source,
+so save your edits first. Earlier output is labelled when you change target,
+passage, scope or loaded source. If preview fails, open the
 **Build log** and check the first reported error. A blocked Bubblewrap
 sandbox prevents Cowriter's default PDF build while editing stays
 available. [PDF prerequisites](../docs/README.md#installation-options)
@@ -145,5 +161,5 @@ COWRITER_PROJECT="$PWD/demo/examples/research" ./run.sh --fg
 COWRITER_PROJECT="$PWD/demo/examples/advanced" ./run.sh --fg
 ```
 
-For either example, select the root `main.tex` before choosing
-**Run PDF → Full Chapter**.
+For either example, choose **PDF → Full document / chapter → Compile PDF**.
+Check the full source path displayed beside the control.

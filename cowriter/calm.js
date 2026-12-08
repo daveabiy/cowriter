@@ -27,6 +27,7 @@ window.RefinerUX = (() => {
 
   async function init(repositoryId) {
     repo = repositoryId || location.pathname;
+    saved = {drafts: {}, fields: {}, resume: null, transcript: null, prefs: {}};
     try {
       db = await new Promise((resolve, reject) => {
         const request = indexedDB.open("thesis-refiner-calm", 1);
@@ -49,7 +50,20 @@ window.RefinerUX = (() => {
     } catch (error) {
       storageWarning = "Browser recovery unavailable. Keep this tab open and save/export your work.";
     }
-    resumeCandidate = saved.resume;
+    resumeCandidate = saved.resume?.file && saved.resume?.block ? saved.resume : null;
+    if (resumeCandidate) {
+      try {
+        const response = await fetch("/api/file?path=" + encodeURIComponent(resumeCandidate.file));
+        if (!response.ok) throw new Error("Saved destination is unavailable; recovery copies remain in preferences.");
+        const data = await response.json();
+        const block = data.blocks?.find(b => b.id === resumeCandidate.block && b.content_hash === resumeCandidate.hash);
+        if (!block) throw new Error("Saved passage changed; inspect recovery copies before reattaching it.");
+        resumeCandidate.label = manuscriptLabel(block);
+      } catch (error) {
+        resumeCandidate = null;
+        message(error.message);
+      }
+    }
     applyPreferences(); renderRail(); scheduleReminder();
   }
   function persist() {
@@ -107,7 +121,7 @@ window.RefinerUX = (() => {
     if (!b) return;
     document.querySelectorAll("#inspectorContent textarea[id], #inspectorContent input[id]").forEach(el => {
       if (el.id.startsWith("q_ans_")) captureAnswer(el, b);
-      else if (el.type !== "checkbox" && saved.fields[fieldId(el.id)] !== el.value) { saved.fields[fieldId(el.id)] = el.value; persist(); }
+      else if (el.id !== "sourceEditor" && el.type !== "checkbox" && saved.fields[fieldId(el.id)] !== el.value) { saved.fields[fieldId(el.id)] = el.value; persist(); }
     });
   }
   function setAnswerStatus(id, text) {
@@ -117,7 +131,7 @@ window.RefinerUX = (() => {
   function remember(b = getActiveBlock(), question = null) {
     if (!interaction || !b || !repo) return;
     saved.resume = {...origin(b), question: question || saved.resume?.block === b.id && saved.resume?.question || null,
-      mode: activeMode, updated: Date.now(), note: saved.resume?.note || ""};
+      label: manuscriptLabel(b), mode: activeMode, updated: Date.now(), note: saved.resume?.note || ""};
     persist();
   }
   function captureEditor(value, add = false) {
@@ -128,7 +142,9 @@ window.RefinerUX = (() => {
     remember(b); persist(); renderChecks();
   }
   function renderChecks() {
-    const b = getActiveBlock(); if (!b) return;
+    const b = getActiveBlock(); if (!b) { updateSourceStatus(); return; }
+    const save = tasks.get(`save:${b.id}`);
+    updateSourceStatus(save?.running ? "Saving..." : save?.failed ? "Save failed - draft retained" : undefined);
     const dirty = getEffectiveCurrentTex(b) !== b.content;
     const check = compileState.get(b.file);
     const currentCheck = check?.blocks?.get(b.id) === b.content_hash && !dirty;
@@ -155,7 +171,7 @@ window.RefinerUX = (() => {
     const current = [...tasks.values()].filter(op => op.ctx.block === b?.id && op.ctx.file === currentFile);
     const holder = $("calmTasks");
     holder.replaceChildren();
-    current.forEach(op => {
+    current.filter(op => !(op.task === "save" && !op.running && op.status === "saved to thesis")).forEach(op => {
       const span = document.createElement("span"); span.className = "calm-task";
       span.textContent = `${op.task}: ${op.running ? "working in background" : op.status || "ready"}`;
       if (op.running) {
@@ -543,7 +559,7 @@ window.RefinerUX = (() => {
     $("calmNextNote").value = saved.resume?.note || "";
     const streak = document.querySelector(".streak-pill"); if (streak) streak.hidden = !saved.prefs.goals;
     if (saved.prefs.outlineCollapsed !== undefined) $("outlinePane").classList.toggle("collapsed", saved.prefs.outlineCollapsed);
-    if (saved.prefs.inspectorCollapsed !== undefined) $("inspectorPane").classList.toggle("collapsed", saved.prefs.inspectorCollapsed);
+    if (saved.prefs.inspectorCollapsed !== undefined) $("inspectorPane").classList.toggle("collapsed", saved.prefs.inspectorCollapsed || inspectorTab === "render");
     document.body.classList.toggle("calm-hide-context", Boolean(saved.prefs.hideContext));
     $("calmHideContext").checked = Boolean(saved.prefs.hideContext);
     $("calmDesktopStatus").textContent = saved.prefs.desktop ? "Desktop reminders enabled while this page remains open." : "Desktop alerts off. In-app reminders work while this page is open.";
@@ -630,7 +646,10 @@ window.RefinerUX = (() => {
     if (!$("calmRail")) return;
     $("calmStorage").textContent = storageWarning || "Recovery copies stay in this browser profile; raw recordings are not stored.";
     $("calmResume").hidden = !resumeCandidate;
-    if (resumeCandidate) $("calmResumeText").textContent = `${resumeCandidate.file} · ${resumeCandidate.note || "Return to your last paragraph or question."}`;
+    if (resumeCandidate) {
+      $("calmResumeText").textContent = resumeCandidate.label || resumeCandidate.file;
+      $("calmResumeText").title = `${resumeCandidate.file} · ${resumeCandidate.note || ""}`;
+    }
     renderTranscript(); renderRecovery(); updateTasks(); renderChecks(); renderRing();
   }
 
@@ -656,6 +675,10 @@ window.RefinerUX = (() => {
       <details id="calmRecovery" hidden><summary>Recovery drafts</summary><div class="calm-recovery-list"></div></details>
       <button id="calmForget">Clear local recovery, resume and preferences</button></details>`;
     $("sideBySideDock").before(rail);
+    const progressOptions = $("calmProgressScope").parentElement;
+    progressOptions.before($("calmProgressDetail"));
+    $("calmPreferences").append(progressOptions, $("calmRefreshProgress"), $("calmChecks"));
+    $("calmResume").querySelector("strong").remove();
     $("calmProgressScope").onchange = e => { saved.prefs.progressScope = e.target.value; persist(); renderRing(); };
     $("calmRefreshProgress").onclick = () => renderRing(true);
     $("calmResumeGo").onclick = async () => { try { await goToOrigin(resumeCandidate); resumeCandidate = null; renderRail(); } catch (error) { message(error.message); } };
@@ -742,7 +765,7 @@ window.RefinerUX = (() => {
       if (epoch !== renderEpoch || view !== viewKey()) return;
       rendered = getActiveBlock() ? origin(getActiveBlock()) : null;
       document.querySelectorAll("#inspectorContent input[id], #inspectorContent textarea[id]").forEach(el => {
-        const value = saved.fields[fieldId(el.id)]; if (!el.id.startsWith("q_ans_") && el.type !== "checkbox" && value !== undefined) el.value = value;
+        const value = saved.fields[fieldId(el.id)]; if (el.id !== "sourceEditor" && !el.id.startsWith("q_ans_") && el.type !== "checkbox" && value !== undefined) el.value = value;
       });
       decorateQuestions(); updateTasks(); renderChecks();
     };
@@ -754,7 +777,10 @@ window.RefinerUX = (() => {
       const b = getActiveBlock();
       if (b) {
         const record = saved.drafts[key(origin(b))];
-        if (record && record.ctx.hash === b.content_hash) { draftContent = record.text; activeMode = record.mode === "view" ? "edit" : record.mode || "edit"; }
+        if (record && record.ctx.hash === b.content_hash) {
+          draftContent = record.text;
+          activeMode = sourcePaneVisible() ? "view" : record.mode === "view" ? "edit" : record.mode || "edit";
+        }
         const add = saved.drafts[key({...origin(b), question:"add-editor"})];
         addDraftContent = add?.ctx.hash === b.content_hash ? add.text : "";
         remember(b);
@@ -770,7 +796,12 @@ window.RefinerUX = (() => {
       const response = await fetch("/api/file?path=" + encodeURIComponent(file));
       if (!response.ok) { message("Could not load section. Recovery copies are retained."); return; }
       const data = await response.json(); if (token !== loadingFile || file !== currentFile) return;
-      allBlocks = data.blocks || []; fileCitations = data.citations || {}; applyFilter(index);
+      allBlocks = data.blocks || []; fileCitations = data.citations || {};
+      currentCompileTarget = data.compile_target || file;
+      const titleBlock = allBlocks.find(b => latexCommands(b.content).some(c => c.name === "title"));
+      if (titleBlock && manuscriptFiles[file]) manuscriptFiles[file].label = manuscriptLabel(titleBlock);
+      if (data.grouping) renderGroupingControls(data.grouping);
+      applyFilter(index);
     };
     const originalSectionReader = toggleSectionReader, originalVoice = toggleVoiceRecording;
     const originalVoiceOperation = runVoiceOperation;
@@ -816,6 +847,7 @@ window.RefinerUX = (() => {
     saveCurrentBlock = async function(status, advance = false) {
       const b = getActiveBlock(); if (!b) return;
       const op = beginTask("save", b); if (!op) return;
+      renderChecks();
       const text = getEffectiveCurrentTex(b);
       try {
         const out = await jsonPost("/api/save_block", {file:b.file,start_line:b.start_line,end_line:b.end_line,content:text,status:status || b.status,
@@ -841,15 +873,17 @@ window.RefinerUX = (() => {
           message("Earlier draft saved. Newer local edits remain in recovery; reload before saving again if source positions changed.");
         }
         endTask(op, "saved to thesis");
+        renderChecks();
         verifySectionPdfAfterSave(b.file,b.index,b.start_line,b.end_line,text);
-      } catch (error) { endTask(op,error.message); message("Save failed: " + error.message); }
+        return true;
+      } catch (error) { op.failed = true; endTask(op,error.message); renderChecks(); message("Save failed: " + error.message); return false; }
     };
 
     document.addEventListener("input", event => {
       interaction = true; lastActivity = Date.now();
       const el = event.target;
       if (el.id?.startsWith("q_ans_")) captureAnswer(el, getActiveBlock(), true);
-      else if (el.id && $("inspectorContent").contains(el) && el.type !== "checkbox") { saved.fields[fieldId(el.id)] = el.value; persist(); }
+      else if (el.id && el.id !== "sourceEditor" && $("inspectorContent").contains(el) && el.type !== "checkbox") { saved.fields[fieldId(el.id)] = el.value; persist(); }
     });
     document.addEventListener("pointerdown", () => { interaction = true; }, {passive:true});
     document.addEventListener("keydown", event => { interaction = true; if (event.key === "Escape") stopQuestionSpeech(); });
