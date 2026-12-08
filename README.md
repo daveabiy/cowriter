@@ -54,7 +54,7 @@ COWRITER_PROJECT=$PWD/demo ./run.sh --fg
 ```
 
 Open **[http://127.0.0.1:8765](http://127.0.0.1:8765)** in your browser.
-To open your own thesis or paper, set `COWRITER_PROJECT=/path/to/your/paper` (the folder containing its main `.tex` file). The bundled demo uses `Sage-COE_LaTeX_Guidelines.tex`. Use Section PDF or Full Chapter to compile the entire document; Block PDF compiles only the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape.
+To open your own thesis or paper, set `COWRITER_PROJECT=/path/to/your/paper` (the folder containing its main `.tex` file). The [bundled quickstart manuscript](demo/README.md) starts at `demo/main.tex`. Use Section PDF or Full Chapter to compile the entire document; Block PDF compiles only the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape.
 
 To convert EPS images separately, run `python cowriter/eps_to_pdf.py path/to/image.eps`. The PDF is created alongside the EPS; existing PDFs are not overwritten. Ghostscript and bubblewrap are required.
 

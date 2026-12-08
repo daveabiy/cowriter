@@ -1,0 +1,62 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Navigate and review}
+Open the root \texttt{main.tex} from the outline to see how this guide
+is assembled. Select the chapter containing the exercise, then use the
+cards to move between paragraphs. Cowriter starts in Calm Mode. Use
+\textbf{Tools} to open Full Studio and switch between Eagle, Normal, and
+Zoomed views as needed.
+
+\section{Practice with a synthetic example}
+Open \textbf{Live Render} to inspect Equation~\ref{eq:moving-average}
+and \textbf{Citations} to inspect the citation below. The reference
+describes polynomial smoothing~\cite{savitzky1964}. This exercise uses a
+simpler equal-weight average to show how smoothing changes a narrow peak.
+We use the hand-constructed sequence $y=(0,2,7,3,0)$ and treat its samples
+as evenly spaced. For the three interior samples we compute
+\begin{equation}
+  \widehat{y}_i = \frac{y_{i-1}+y_i+y_{i+1}}{3}, \qquad i=2,3,4.
+  \label{eq:moving-average}
+\end{equation}
+We exclude the endpoints from comparisons because the averaging rule
+requires a neighbor on each side.
+
+\subsection{Results}
+Equation~\ref{eq:moving-average} reduces the peak at sample 3 from 7 to 4.
+Table~\ref{tab:samples} gives the interior values. Figure~\ref{fig:peak}
+shows the same comparison on a common scale.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Interior samples from a synthetic sequence.}
+  \label{tab:samples}
+  \begin{tabular}{crr}
+    \hline
+    Sample & Raw & Smoothed \\
+    \hline
+    2 & 2 & $3$ \\
+    3 & 7 & $4$ \\
+    4 & 3 & $10/3$ \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  % Ten picture units per measurement unit. Each pair is raw then smoothed.
+  \setlength{\unitlength}{0.8pt}
+  \begin{picture}(190,89)
+    \put(10,12){\line(1,0){170}}
+    \put(37,12){\rule{9\unitlength}{20\unitlength}}
+    \put(48,12){\framebox(9,30){}}
+    \put(87,12){\rule{9\unitlength}{70\unitlength}}
+    \put(98,12){\framebox(9,40){}}
+    \put(137,12){\rule{9\unitlength}{30\unitlength}}
+    \put(148,12){\framebox(9,33.33){}}
+    \put(47,1){\makebox(0,0){2}}
+    \put(97,1){\makebox(0,0){3}}
+    \put(147,1){\makebox(0,0){4}}
+  \end{picture}
+  \caption{Raw (solid) and smoothed (outlined) values by sample index.
+    Bar heights use the values from Table~\ref{tab:samples}.}
+  \label{fig:peak}
+\end{figure}

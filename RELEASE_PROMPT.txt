@@ -1,0 +1,1066 @@
+# Cowriter Studio — Public Release, Onboarding, Documentation and Reliability Improvements
+
+## 1. Objective
+Act as a senior research software engineer, open-source maintainer, technical documentation specialist and UX engineer.
+
+Review and improve the Cowriter Studio repository:
+
+[https://github.com/daveabiy/cowriter](https://github.com/daveabiy/cowriter)
+
+The objective is to transform Cowriter from a technically capable research software project into a professionally presented, reproducible, accessible and trustworthy open-source application.
+
+Prioritize:
+
+- First-time user experience.
+- Installation reliability.
+- Demonstration quality.
+- Documentation accuracy and consistency.
+- Academic and commercial adoption.
+- Testing and reproducibility.
+- Licensing transparency.
+- Long-term maintainability.
+Preserve Cowriter's central philosophy:
+
+**Help researchers think and write better without writing their papers for them.**
+
+Do not introduce unnecessary architectural complexity, dependencies, generic AI-generated language or unrelated features.
+
+---
+
+## 2. Repository investigation
+Before making changes, investigate the current repository thoroughly.
+
+Use the local checkout as the source of truth. Run commands from the repository root.
+Activate the existing environment with source .venv/bin/activate and confirm
+the interpreter with python -c "import sys; print(sys.executable)". Use
+python -m pytest for Python tests. Record git status --short before editing.
+
+Open .cowriter/code-knowledge/graph.json for the local code map. Its nodes
+give repository-relative paths and Python symbol line ranges. Its typed edges
+connect Python imports, API route literals, frontend assets, tests, and demo
+inputs. Refresh it locally with python .cowriter/code-knowledge/build_graph.py
+if the generator is available. If absent in a clean checkout, use git ls-files,
+rg --files, and rg -n with the paths and symbols below. Confirm line numbers
+and behavior in source. Keep graph artifacts under the Git-ignored .cowriter/
+directory and out of commits.
+
+| Area | Exact files and starting symbols |
+| --- | --- |
+| Launch and dependencies | run.sh, serve_llm.sh, .env.example, requirements.txt, environment.yml |
+| Server entry and routing | cowriter/server.py — main, RefinerHandler.do_GET, RefinerHandler.do_POST |
+| Project and editing | cowriter/server.py — set_project_root, discover_thesis_structure, parse_tex_into_blocks, update_block_in_file, insert_block_in_file. Follow /api/project, /api/structure, /api/file, /api/save_block, /api/backups, and /api/restore_backup. |
+| Parser and document links | cowriter/parser/cli.py, tokenizer.py, segmenter.py, extractor.py, resolver.py, ast.py, and bib.py (all under cowriter/parser/). Start with resolver.build_document_graph and segmenter.segment_lines. |
+| Compilation and repair | cowriter/server.py — run_pdflatex_isolated and /api/compile. Inspect cowriter/latex_env.py, cowriter/latex_repair.py, cowriter/eps_to_pdf.py. |
+| UI and bridge | cowriter/index.html, cowriter/calm.js, cowriter/calm.css, bridge/package.json, bridge/extension.js |
+| AI and credentials | cowriter/server.py — generate_block_questions, heuristic_fallback_questions, and /api/llm_settings. Inspect cowriter/chatgpt_auth.py, cowriter/chatgpt_login.py, cowriter/llm_diag.py, cowriter/action_layer.py, cowriter/paper_suggest.py, cowriter/journal_blocks.py. |
+| Helper scripts | scripts/get_voice.sh, scripts/open_overleaf.sh |
+| Demo launch and sources | demo/README.md, demo/main.tex, demo/ch1_Intro/main.tex, demo/ch2_Body/main.tex, demo/ch3_Conclusion/main.tex, demo/ch4_References/main.tex, demo/ch4_References/references.bib |
+| Test entry and CI | pytest.ini, tests/conftest.py, .github/workflows/ci.yml, tests/test_parser.py, tests/test_project_api.py, tests/test_latex_env.py, tests/test_latex_repair.py, tests/test_security.py, tests/test_chatgpt_auth.py, tests/test_openrouter.py, tests/test_licensing.py, tests/test_calm.cjs, tests/test_reader.cjs |
+| User documentation | README.md, docs/README.md, docs/images/README.md, CONTRIBUTING.md, SECURITY.md |
+| Licensing | LICENSE, NOTICE, LICENSES/AGPL-3.0-or-later.txt, LICENSES/Apache-2.0.txt, cowriter/parser/LICENSE, CONTRIBUTOR_CLA.md |
+| Release and issue reporting | CHANGELOG.md, CITATION.cff, RELEASE_CHECKLIST.md, .github/ISSUE_TEMPLATE/bug_report.yml, .github/ISSUE_TEMPLATE/parser_misparse.yml |
+
+Inspect the actual implementation rather than assuming that the documentation accurately describes it.
+
+Identify:
+
+- Contradictory documentation.
+- Missing prerequisites.
+- Outdated commands.
+- Broken documentation links.
+- Hardcoded test counts.
+- Unsupported product claims.
+- Undocumented functionality.
+- Unclear platform requirements.
+- Third-party licensing concerns.
+- First-time user obstacles.
+- Differences between documented and actual behavior.
+Produce an implementation plan ordered by risk, user impact and implementation effort.
+
+Treat previous review findings as hypotheses to verify, not automatically established facts.
+
+---
+
+## 3. Preserve existing architectural principles
+The following are non-negotiable unless an existing implementation defect requires a narrowly scoped correction:
+
+- Keep the core Python server and parser free of third-party runtime dependencies.
+- Preserve exact-line LaTeX editing.
+- Preserve comments, whitespace, line endings and custom macros.
+- Maintain stable block identifiers.
+- Preserve semantic block classifications and adaptive card grouping.
+- Retain the local-first architecture.
+- Maintain existing AI backend compatibility.
+- Preserve existing user projects, preferences and review states.
+- Maintain existing security boundaries.
+- Never weaken sandboxing merely to make installation or compilation easier.
+- Do not silently overwrite source files.
+- Keep optional features genuinely optional.
+Avoid introducing large frontend frameworks or unnecessary infrastructure.
+
+---
+
+## 4. Redesign the first-time user journey
+Approach the repository as someone discovering Cowriter for the first time, with no prior knowledge of its architecture.
+
+Design the onboarding process around three milestones:
+
+### Within 15 seconds
+The user understands:
+
+- What Cowriter does.
+- Who it is intended for.
+- How it differs from conventional AI writing assistants.
+- How it fits into an existing LaTeX workflow.
+
+### Within five minutes
+On a prepared, supported environment, the user can:
+
+- Clone the repository.
+- Start Cowriter.
+- Open a demonstration manuscript.
+- Navigate its structure.
+- Edit and save a paragraph.
+
+### Within ten minutes
+With the relevant optional dependencies configured, the user can:
+
+- Inspect equations.
+- Validate citations.
+- Receive scientific questions.
+- Review a scientific argument.
+- Compile the manuscript.
+- Understand how to open their own project.
+Treat these timings as usability targets, not claims to publish without verification.
+
+The user must not require an AI account merely to explore the core functionality.
+
+---
+
+## 5. Improve the main README
+Reorganize the README around the user's journey rather than the internal architecture.
+
+Use the following information hierarchy:
+
+1. Product introduction.
+2. Interface preview.
+3. Quickstart.
+4. Guided first-use tutorial.
+5. Requirements and optional dependencies.
+6. Core capabilities.
+7. AI backends and privacy.
+8. Overleaf, VS Code and existing LaTeX workflows.
+9. Advanced documentation.
+10. Development and contribution.
+11. Releases and roadmap.
+12. Licensing and academic citation.
+
+### Product positioning
+Use the following as a starting point, adapting it to verified functionality:
+
+> Cowriter is a local-first writing and review studio for scientific LaTeX manuscripts. It transforms existing LaTeX projects into navigable, editable blocks, combining context-aware AI feedback, equation rendering, citation validation and PDF compilation.
+> 
+> Unlike conventional AI writing assistants, Cowriter helps researchers examine their arguments, identify gaps and refine their manuscripts while retaining control over their writing and source files.
+> 
+> Use it alongside Overleaf, VS Code or your existing LaTeX workflow.
+Suggested tagline:
+
+**Better scientific thinking. In your own words. In LaTeX.**
+
+Avoid:
+
+- Generic corporate marketing language.
+- Exaggerated AI claims.
+- Absolute guarantees unsupported by testing.
+- Excessive visual decoration.
+- Repetition between the main README and detailed documentation.
+- Describing all functionality as dependency-free.
+- Describing the application as completely private when cloud services are enabled.
+Preserve useful existing screenshots and visual explanations.
+
+Verify all screenshots against the current interface. Replace outdated screenshots only when necessary and only with genuine application captures.
+
+Replace hardcoded test-count badges with dynamic CI status badges.
+
+---
+
+## 6. Make installation reproducible
+Create a clear distinction between:
+
+- Minimal core installation.
+- Full PDF compilation support.
+- AI-assisted functionality.
+- Optional voice functionality.
+- Developer installation.
+Verify the minimum Python version supported by the actual implementation.
+
+Document the following environments separately:
+
+- Linux.
+- Windows through WSL2.
+- Native Windows, if supported.
+- macOS, if supported.
+- Conda/Mamba.
+- HPC environments such as DESY Maxwell.
+- Remote SSH workflows.
+Do not claim platform support that has not been tested.
+
+Provide platform-specific instructions where necessary, and explicitly mark experimental or untested environments.
+
+### Dependency matrix
+Create and maintain a table explaining which functionality requires which dependency.
+
+Include:
+
+Functionality | Dependency
+
+Core application | Supported Python version
+
+Launcher | Bash, where applicable
+
+Virtual environment | Python venv or Conda
+
+LaTeX compilation | TeX Live and supported compilation sandbox
+
+EPS conversion | Ghostscript and applicable sandbox
+
+ChatGPT authentication | Cryptography and eligible authorization
+
+Cloud AI | Provider credentials
+
+Local AI | Compatible inference server
+
+Voice transcription | faster-whisper
+
+Text-to-speech | piper-tts
+
+Testing | pytest and applicable system dependencies
+Verify this table against the implementation.
+
+### Installation documentation
+Ensure that instructions explain:
+
+- How to create a virtual environment.
+- How to activate it correctly.
+- How to verify which Python executable is active.
+- How to install optional dependencies.
+- How to launch the server.
+- Which URL to open.
+- How to stop or restart Cowriter.
+- How to select a project.
+- How to update Cowriter without losing project data.
+- How to install a stable tagged version.
+Avoid requiring installation of large optional packages for basic usage.
+
+Verify every published command against the repository structure.
+
+---
+
+## 7. Implement Cowriter Doctor
+Introduce a lightweight environment diagnostic utility, preferably using only the Python standard library.
+
+Proposed interface:
+
+```
+python -m cowriter.doctor
+```
+Adapt the invocation to the actual Python package structure if necessary.
+
+The diagnostic utility should check:
+
+- Python version.
+- Active Python executable.
+- Virtual environment or Conda environment.
+- Project directory existence.
+- Project directory permissions.
+- LaTeX entry-point detection.
+- Availability of relevant TeX files.
+- pdflatex.
+- bibtex.
+- Optional alternative LaTeX engines.
+- bubblewrap.
+- Ghostscript.
+- Required optional Python packages.
+- AI backend configuration.
+- Local inference server connectivity, when explicitly requested.
+- Port availability.
+- State and backup directories.
+- Whether the compilation sandbox can actually operate in the current environment.
+Distinguish between:
+
+- Ready.
+- Missing optional dependency.
+- Configuration problem.
+- Blocked functionality.
+- Unsupported environment.
+- Untested capability.
+For every failed check, explain:
+
+1. What is missing or incorrect.
+2. Which functionality is affected.
+3. How to resolve it.
+4. Whether Cowriter can continue without it.
+Example:
+
+```
+Cowriter Doctor
+===============
+
+Python 3.12               OK
+Virtual environment       Active
+Project directory         OK
+LaTeX entry point         main.tex
+pdflatex                  OK
+bibtex                    OK
+bubblewrap                MISSING
+Ghostscript               OK
+AI backend                Not configured
+
+Core Studio: READY
+PDF compilation: BLOCKED
+AI assistance: NOT CONFIGURED
+
+PDF compilation requires bubblewrap under the
+default security configuration.
+
+Ubuntu / Debian:
+sudo apt install bubblewrap
+```
+The diagnostic utility must not:
+
+- Install anything automatically.
+- Modify project files.
+- Print API keys.
+- Expose credentials.
+- Transmit manuscript content.
+- Contact external services without an explicit request.
+- Bypass security requirements.
+Add automated tests and documentation.
+
+---
+
+## 8. Redesign the demonstration experience
+Use demo/main.tex as the default Cowriter walkthrough and its four chapter
+directories as editable inputs. It explains the purpose of Cowriter, installation,
+project selection, navigation, scientific review, editing, and preview. Preserve
+the synthetic exercise with its equation, figure, table, cross-references, real
+citation, and intentionally weak claim. Verify the default launch using
+COWRITER_PROJECT="$PWD/demo" ./run.sh --fg and open the root main.tex in Studio.
+
+SAGE/IOS Press template assets have been removed from the working demo and
+replaced in the EPS and local BibTeX-style tests with original fixtures. Keep them
+out of the current demo. Check tests/test_latex_repair.py and the entry-point
+references in README.md and docs/README.md when changing demo paths.
+
+Keep the starter layout stable. For the additional examples below, use
+demo/02_research_workflow/main.tex and demo/03_advanced_latex/main.tex as proposed
+entry points only after checking launcher and outline behavior. Launch each as a
+separate COWRITER_PROJECT. If nesting makes separate projects appear in the default
+outline, put the additional examples outside the default demo project and record
+their exact paths in the demo guide. Keep the starter account-free and verify a
+real build before reporting compilation success.
+
+### Demo 2: Realistic research workflow
+Create a more realistic scientific paper demonstrating Cowriter's strengths.
+
+Prefer a computational science, inverse-problem or imaging topic.
+
+Possible subject:
+
+**Evaluating the robustness of a regularized reconstruction method under varying noise conditions.**
+
+Include:
+
+- A meaningful research question.
+- Mathematical forward and inverse models.
+- Explicit assumptions.
+- Experimental design.
+- Synthetic results.
+- Limitations.
+- Reproducibility considerations.
+- Multiple LaTeX input files.
+- Custom mathematical notation.
+- Figures and tables.
+- A valid bibliography.
+- Deliberately incomplete reasoning that can be improved through scientific questions.
+Examples of deliberate scientific weaknesses:
+
+- Insufficient justification of regularization parameters.
+- Unsupported generalization claims.
+- Missing uncertainty estimates.
+- Insufficient baseline comparisons.
+- Unclear assumptions.
+- Confusion between correlation and causation.
+- Inadequate description of experimental conditions.
+Clearly distinguish illustrative weaknesses from genuine empirical findings.
+
+Do not invent real publications or present synthetic results as actual research.
+
+### Demo 3: Advanced LaTeX compatibility
+Create a stress-test manuscript containing:
+
+- Nested input files.
+- Custom macros.
+- Multiple mathematical environments.
+- Theorems and proofs.
+- Algorithms.
+- Subfigures.
+- Tables.
+- Comments.
+- Bibliography references.
+- Unicode characters.
+- Complex document structure.
+- Long paragraphs.
+- Section headings followed by opening paragraphs.
+- Verbatim environments.
+- Optional EPS examples where appropriate and legally distributable.
+This demonstration should expose parser and compilation edge cases without making the basic onboarding experience unnecessarily difficult.
+
+---
+
+## 9. Create a guided interactive tutorial
+Document a complete first-use workflow in the README and `demo/README.md`.
+
+The tutorial should guide users through:
+
+1. Launching Cowriter.
+2. Opening the beginner demonstration.
+3. Understanding Calm Mode and Full Studio.
+4. Navigating the document outline.
+5. Switching between Eagle, Normal and Zoomed views.
+6. Selecting a paragraph.
+7. Viewing mathematical equations.
+8. Checking a bibliography reference.
+9. Receiving scientific questions.
+10. Editing the manuscript.
+11. Saving changes.
+12. Understanding backup and restore behavior.
+13. Compiling a PDF.
+14. Opening a personal LaTeX project.
+For each step, provide:
+
+- What to click.
+- What the user should see.
+- Why the functionality matters.
+- How to recognize success.
+- How to resolve common failures.
+Evaluate whether a minimal, dismissible first-launch tutorial can be introduced into the UI without adding unnecessary complexity.
+
+Do not interrupt returning users or require tutorial completion.
+
+---
+
+## 10. Improve LaTeX compilation and error reporting
+Investigate the actual PDF compilation workflow.
+
+Ensure that the relationship between the currently selected file, document entry point, preview and compilation target is clear and correct.
+
+### Compilation modes
+Clearly distinguish:
+
+- Block PDF.
+- Section PDF.
+- Current file compilation.
+- Full document compilation.
+Verify which modes currently exist and what they actually compile.
+
+Do not introduce misleading names for modes that compile the same underlying document.
+
+Ensure that compilation:
+
+- Uses the intended LaTeX source.
+- Resolves parent document dependencies correctly.
+- Uses the appropriate document class.
+- Resolves notation and preamble files.
+- Includes bibliography dependencies.
+- Handles referenced figures.
+- Uses the correct working directory.
+- Preserves source files.
+- Maintains sandboxing.
+- Reports the actual compiler error.
+Distinguish between:
+
+- Missing LaTeX engine.
+- Missing system package.
+- Missing LaTeX package.
+- Missing document class.
+- Missing figure.
+- Undefined macro.
+- Invalid bibliography.
+- Sandbox failure.
+- Incorrect document entry point.
+- Incorrect working directory.
+- Genuine LaTeX syntax error.
+Do not describe missing executables or sandbox failures as LaTeX syntax errors.
+
+Provide actionable diagnostic messages before suggesting AI-assisted repair.
+
+AI repair must remain reviewable, reversible and explicitly authorized.
+
+---
+
+## 11. Improve AI backend documentation and trust
+Inspect the implementation of:
+
+- OpenRouter.
+- ChatGPT authentication.
+- GitHub Copilot Bridge.
+- Local vLLM.
+- Ollama.
+- LM Studio.
+- Other supported OpenAI-compatible endpoints.
+For each backend, document:
+
+- Setup requirements.
+- Authentication.
+- Account eligibility.
+- Model availability.
+- Potential costs.
+- Data transmitted.
+- Credential storage.
+- Failure modes.
+- Logout and credential removal.
+- Local versus remote inference.
+Verify all claims concerning provider authentication against current official provider documentation.
+
+In particular, investigate whether the ChatGPT account-based authentication workflow is officially supported for this application.
+
+Do not imply that ChatGPT Plus, Pro or other subscription plans automatically grant access to Cowriter's authentication mechanism unless confirmed.
+
+Mark unverified or experimental functionality explicitly.
+
+Never silently substitute models or silently fall back to paid services.
+
+Explain offline functionality and distinguish genuine AI-generated questions from predefined offline questions.
+
+Clarify that local-first operation does not automatically mean that manuscript content never leaves the machine.
+
+Document exactly when content is transmitted to external services.
+
+---
+
+## 12. Improve testing and continuous integration
+Investigate the existing test suite before adding tests.
+
+Preserve useful existing tests.
+
+Ensure that developer installation requirements match CI requirements.
+
+Investigate:
+
+- Missing system dependencies.
+- Optional tests that are skipped.
+- Authentication coverage.
+- Mocked compilation tests.
+- Actual compilation coverage.
+- Parser regression tests.
+- Browser behavior.
+- Licensing tests.
+Introduce a layered testing strategy.
+
+### Unit tests
+Cover:
+
+- Parser segmentation.
+- Adaptive block grouping.
+- Stable block identifiers.
+- Citation resolution.
+- Cross-reference resolution.
+- Exact-line source preservation.
+- Error classification.
+- Environment diagnostics.
+
+### Security tests
+Cover:
+
+- Filesystem confinement.
+- Symlink handling.
+- Sandbox enforcement.
+- Network restrictions.
+- Credential handling.
+- Unauthorized modifications.
+- Backup restoration.
+- Sensitive information exposure.
+
+### Integration tests
+Cover:
+
+- Actual compilation of the beginner demonstration.
+- Compilation of the research demonstration.
+- Compilation of the currently intended LaTeX entry point.
+- Figure resolution.
+- Bibliography resolution.
+- Optional EPS conversion.
+- Backup creation.
+- Save and restore behavior.
+- Dependency diagnostics.
+
+### Browser smoke tests
+Where practical, verify:
+
+- Server startup.
+- Initial page load.
+- Project navigation.
+- Card selection.
+- Editing.
+- Saving.
+- Rendering.
+- Compilation.
+- Error presentation.
+Any browser testing framework must remain a development-only dependency.
+
+### CI requirements
+CI should:
+
+- Install required testing dependencies explicitly.
+- Run the core test suite.
+- Run optional authentication tests in an appropriate job.
+- Perform at least one real compilation test in an appropriately configured environment.
+- Report skipped tests transparently.
+- Avoid depending on external paid AI services.
+- Avoid requiring secrets for standard pull-request checks.
+- Use pinned third-party actions.
+- Maintain least-privilege permissions.
+Do not use mocked success as evidence that real compilation works.
+
+Report the exact number of passed, failed and skipped tests after execution.
+
+---
+
+## 13. Improve troubleshooting documentation
+Create a structured troubleshooting guide based on actual failure modes.
+
+Include:
+
+- Python executable not found.
+- Incorrect Python version.
+- Virtual environment activation errors.
+- Missing venv support.
+- Server startup failure.
+- Port conflicts.
+- Wrong project directory.
+- LaTeX document not detected.
+- Missing pdflatex.
+- Missing bibtex.
+- Missing Tectonic, if referenced by the implementation.
+- Missing bubblewrap.
+- Sandbox unavailable despite bubblewrap being installed.
+- Missing Ghostscript.
+- Missing LaTeX document class.
+- Missing LaTeX package.
+- Undefined control sequence.
+- Wrong preview document.
+- PDF compilation failure.
+- AI backend offline.
+- Authentication rejected.
+- Model unavailable.
+- Browser cache and stale UI.
+- WSL filesystem and permission problems.
+- Remote SSH port forwarding.
+Each troubleshooting entry should contain the observed symptom, likely cause, diagnostic procedure and safe resolution.
+
+Remove references to commands or files that do not exist.
+
+Do not recommend weakening security controls as the default resolution.
+
+---
+
+## 14. Improve licensing presentation
+Verify licensing across all repository components.
+
+Preserve the intended licensing strategy unless an actual inconsistency requires clarification:
+
+- Standalone LaTeX parser: Apache-2.0.
+- Integrated Cowriter Studio: AGPL-3.0-or-later.
+- Earlier releases: their original applicable licenses.
+- Third-party components: their respective licenses.
+Create a precise directory-level licensing table.
+
+Inspect:
+
+- Root license.
+- Parser license.
+- SPDX headers.
+- JavaScript files.
+- Shell scripts.
+- Bridge package metadata.
+- Documentation.
+- Demo assets.
+- Images.
+- Fonts.
+- Third-party libraries.
+- Historical release notices.
+Resolve ambiguous descriptions in `README.md`, `NOTICE`, `CHANGELOG.md` and `CONTRIBUTING.md`.
+
+Explain accurately:
+
+- Personal use.
+- Academic use.
+- Commercial use.
+- Private modification.
+- Distribution.
+- Modified network-hosted deployments.
+- Standalone parser integration.
+- Contributor rights.
+- Third-party material restrictions.
+Clarify that manuscripts and research data do not become AGPL-licensed merely because they are edited with Cowriter.
+
+### Third-party materials
+Verify the current demo tree and its original replacement files. Use historical Git objects only if needed to identify the removed publisher-specific assets.
+
+Create a third-party attribution and licensing inventory where appropriate.
+
+If redistribution permission cannot be established, flag the material and replace it in the current demonstration with independently authored content.
+
+Do not alter historical Git commits, rewrite history or change published license terms retroactively.
+
+### Contributor agreement
+Make the CLA transparent.
+
+Explain that:
+
+- Contributors retain copyright.
+- The CLA is not a copyright assignment.
+- Substantive contributions grant relicensing rights.
+- Commercial and dual-licensing rights are included.
+- Minor corrections are exempt according to the existing agreement.
+Do not materially change the legal rights granted by the existing CLA without explicit maintainer approval.
+
+Flag unresolved legal questions for professional review.
+
+---
+
+## 15. Improve contribution guidance
+Expand `CONTRIBUTING.md` while keeping it concise.
+
+Create clear entry points for:
+
+- Researchers.
+- PhD students.
+- LaTeX users.
+- Python developers.
+- Frontend developers.
+- AI researchers.
+- Research software engineers.
+- Scientific editors.
+Explain how to:
+
+- Set up a development environment.
+- Run tests.
+- Report a parser defect.
+- Report a compilation defect.
+- Reproduce a UI problem.
+- Propose a feature.
+- Submit a documentation improvement.
+- Prepare a pull request.
+- Follow project architectural principles.
+- Satisfy CLA requirements.
+- Report security vulnerabilities privately.
+Review existing issue and pull-request templates.
+
+Improve them where necessary.
+
+Prepare suggested contribution opportunities and labels, including:
+
+- good first issue
+- help wanted
+- documentation
+- parser
+- scientific writing
+- user experience
+- testing
+- reproducibility
+Do not publish issues or modify repository labels without explicit authorization.
+
+---
+
+## 16. Improve release management
+Investigate the relationship between:
+
+- Git tags.
+- GitHub Releases.
+- Changelog entries.
+- Software versions.
+- Citation metadata.
+- README installation instructions.
+Verify whether existing tags have corresponding published releases.
+
+Prepare release notes organized around user-facing changes rather than an unstructured technical history.
+
+Use categories such as:
+
+- Highlights.
+- New features.
+- Improvements.
+- Bug fixes.
+- Security.
+- Breaking changes.
+- Installation requirements.
+- Licensing changes.
+- Known limitations.
+- Upgrade instructions.
+Update the release checklist to require:
+
+- Clean installation verification.
+- Successful compilation of the default demonstration.
+- CI success.
+- Browser smoke testing.
+- Documentation verification.
+- Dependency verification.
+- Third-party licensing review.
+- Security checks.
+- Accurate version metadata.
+Prepare draft release notes for the next appropriate version.
+
+Determine the proposed version increment from the actual changes and existing versioning policy.
+
+Do not create tags, publish releases, push commits, or alter existing release history without explicit authorization.
+
+---
+
+## 17. Improve academic reproducibility and citation
+Review `CITATION.cff` and the README citation instructions.
+
+Ensure consistency across:
+
+- Software title.
+- Author names or authorized aliases.
+- ORCID identifiers.
+- Repository URL.
+- Version.
+- Release date.
+- Licensing information.
+Validate the CFF format.
+
+Provide an appropriate BibTeX citation example.
+
+Document a potential Zenodo integration and version-specific DOI workflow.
+
+Do not invent DOI identifiers or publish externally without authorization.
+
+Make Cowriter suitable for citation in scientific manuscripts, software papers and research reproducibility statements.
+
+---
+
+## 18. Documentation quality and maintainability
+Avoid maintaining contradictory descriptions of the same feature across multiple documents.
+
+Establish clear canonical documentation locations.
+
+Where appropriate:
+
+- Link rather than duplicate extensive content.
+- Validate documentation links automatically.
+- Validate command examples where practical.
+- Keep screenshots consistent with the interface.
+- Maintain a single source of truth for dependency requirements.
+- Maintain consistent terminology.
+- Separate current functionality from planned functionality.
+- Label experimental features.
+- Explain known limitations.
+Write documentation for technically capable researchers who may not be experienced software developers.
+
+Use direct, natural language.
+
+Avoid generic AI-generated corporate prose.
+
+---
+
+## 19. Explicitly avoid scope creep
+Do not:
+
+- Rewrite the entire application.
+- Replace the frontend framework unnecessarily.
+- Introduce mandatory cloud services.
+- Introduce unnecessary runtime packages.
+- Change the project's philosophical direction.
+- Replace question-driven feedback with automated manuscript rewriting.
+- Add subscriptions or payment systems.
+- Remove working features without justification.
+- Break existing projects.
+- Weaken security boundaries.
+- Change licenses or contributor rights without approval.
+- Artificially inflate test coverage with meaningless assertions.
+- Fabricate screenshots, benchmarks, successful test results or user feedback.
+- Publish anything externally without authorization.
+Favor small, focused, maintainable improvements.
+
+---
+
+## 20. Implementation phases
+Execute the work in the following priority order.
+
+### Phase 1 — Critical reliability and legal concerns
+
+- Verify redistribution terms for current demo sources and assets.
+- Verify the original quickstart manuscript and its entry point.
+- Correct compilation prerequisites.
+- Resolve installation inconsistencies.
+- Correct misleading AI authentication and privacy claims.
+- Clarify licensing boundaries.
+
+### Phase 2 — First-time user experience
+
+- Improve the README.
+- Create guided onboarding.
+- Implement Cowriter Doctor.
+- Improve compilation diagnostics.
+- Improve platform-specific instructions.
+- Add the realistic scientific demonstration.
+
+### Phase 3 — Testing and maintainability
+
+- Align developer and CI dependencies.
+- Add real compilation integration tests.
+- Add browser smoke tests where practical.
+- Expand regression testing.
+- Improve troubleshooting documentation.
+
+### Phase 4 — Public release readiness
+
+- Improve contribution guidance.
+- Prepare release notes.
+- Update release checklist.
+- Standardize citation metadata.
+- Review screenshots and visual presentation.
+- Prepare a prioritized roadmap.
+After each phase, run the relevant tests and review the changes for regressions.
+
+---
+
+## 21. Acceptance criteria
+The work is complete only when the following conditions have been verified or explicitly documented as blocked.
+
+### Installation
+
+- A clean supported environment can launch Cowriter using the documented commands.
+- The core application does not require unnecessary third-party packages.
+- Missing optional dependencies produce actionable messages.
+- The user can distinguish core readiness from PDF or AI readiness.
+
+### Demonstration
+
+- The default demo opens correctly.
+- Its source files are legally distributable.
+- It demonstrates meaningful scientific writing.
+- Editing and saving work.
+- Citations and references resolve as intended.
+- The manuscript compiles under documented conditions.
+- The demo does not require an AI account.
+
+### Documentation
+
+- All documented commands refer to existing files or verified interfaces.
+- Requirements are consistent across documents.
+- Product claims reflect actual implementation.
+- Platform limitations are explicit.
+- Privacy and licensing boundaries are clear.
+
+### Testing
+
+- Existing tests remain functional.
+- New behavior is tested.
+- At least one real LaTeX compilation workflow is verified.
+- Failures and skipped tests are reported accurately.
+- No new security regressions are introduced.
+
+### Maintainability
+
+- Changes are focused.
+- Existing architectural principles are preserved.
+- Optional dependencies remain optional.
+- No unrelated features are introduced.
+- Existing user projects and data remain compatible.
+
+---
+
+## 22. Final deliverables
+After implementation, provide a detailed report containing:
+
+### A. Executive summary
+Explain the main improvements and their expected impact on first-time users.
+
+### B. Findings and resolutions
+For each identified issue, report:
+
+Issue | Original behavior | Implemented resolution | Verification | Remaining limitation
+
+### C. File-by-file change report
+For every changed, added or removed file, explain:
+
+- File path.
+- What changed.
+- Why it changed.
+- Relevant functions or sections.
+- Compatibility implications.
+- Associated tests.
+
+### D. Test and verification report
+Include:
+
+- Commands executed.
+- Python version.
+- Operating environment.
+- Dependencies installed.
+- Tests passed.
+- Tests failed.
+- Tests skipped.
+- Real compilation results.
+- Browser verification results.
+- Installation verification results.
+Distinguish actual results from expected results.
+
+### E. First-time user walkthrough
+Provide the complete updated onboarding sequence using the implemented commands and actual interface.
+
+### F. Licensing report
+Document:
+
+- Verified licensing boundaries.
+- Third-party materials identified.
+- Materials replaced.
+- Unresolved permissions.
+- Decisions requiring maintainer approval.
+
+### G. Release readiness assessment
+Classify remaining issues as:
+
+- Critical.
+- High priority.
+- Medium priority.
+- Low priority.
+Identify whether the repository is ready for a public release, and justify the conclusion.
+
+### H. Proposed release notes
+Prepare release notes based exclusively on completed and verified changes.
+
+### I. Remaining roadmap
+Separate:
+
+- Completed work.
+- Partially completed work.
+- Blocked work.
+- Recommended future improvements.
+
+---
+
+## 23. Execution instructions
+Begin by inspecting the current repository and establishing a baseline.
+
+Then implement the improvements rather than merely describing them.
+
+Make changes in coherent, reviewable groups.
+
+Use the actual repository as the source of truth.
+
+When a decision is uncertain, prefer the solution that preserves source integrity, scientific reproducibility, security, simplicity and backward compatibility.
+
+Where verification is impossible because of missing dependencies, network restrictions, platform limitations or external service eligibility, document the blocker explicitly.
+
+Do not claim success without evidence.
+
+Do not conceal failed tests or incomplete implementation.
+
+Do not push changes, publish releases, rewrite Git history or perform irreversible repository operations without explicit authorization.
+
+The final result should make Cowriter easier to discover, install, understand, trust, use, contribute to and cite, while preserving what makes it fundamentally different from conventional AI writing software.

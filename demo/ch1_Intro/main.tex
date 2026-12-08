@@ -1,0 +1,25 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Purpose}
+Cowriter Studio opens existing LaTeX projects and presents their source in
+editable cards. Use it to review an argument, inspect its equations and
+citations, and make changes in your own words. Cowriter can ask questions
+about a claim while you decide what evidence to add and what to revise.
+You can continue to edit the same LaTeX files in your usual editor.
+
+\section{Installation and first launch}
+From the repository root, use Python 3.12 or later and Bash. Create the
+virtual environment once, then activate it before starting the server.
+\begin{verbatim}
+python3 -m venv .venv
+source .venv/bin/activate
+COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
+\end{verbatim}
+If the repository already has a virtual environment, begin with the
+activation command. Open the local URL printed by the launcher. Press
+Ctrl+C in the terminal to stop the foreground server. To open another
+manuscript, set \verb|COWRITER_PROJECT| to its project directory when
+launching Cowriter.
+
+The core editor works without an AI account. PDF compilation uses TeX
+tools and a supported sandbox. Check the detailed repository guide for
+platform requirements before setting up PDF previews or an AI backend.

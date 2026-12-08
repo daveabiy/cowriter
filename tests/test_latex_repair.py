@@ -13,6 +13,30 @@ import latex_repair
 import server as app
 
 
+# Original minimal EPS graphic for the Ghostscript conversion tests.
+SAMPLE_EPS = """%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 20 20
+newpath 2 2 moveto 18 2 lineto 10 18 lineto closepath fill
+showpage
+%%EOF
+"""
+
+# The nested-project test needs a local style that emits the citation key.
+SAMPLE_BST = r"""
+ENTRY {} {} {}
+FUNCTION {article} {
+  "\bibitem{" cite$ * "}" * write$ newline$
+  "Sample reference." write$ newline$
+}
+READ
+FUNCTION {begin.bib} { "\begin{thebibliography}{1}" write$ newline$ }
+FUNCTION {end.bib} { "\end{thebibliography}" write$ newline$ }
+EXECUTE {begin.bib}
+ITERATE {call.type$}
+EXECUTE {end.bib}
+"""
+
+
 class LatexRepairTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -149,7 +173,7 @@ class LatexRepairTests(unittest.TestCase):
                          (shutil.which("gs") or latex_repair.ctypes.util.find_library("gs")),
                          "requires pdflatex, bwrap and Ghostscript")
     def test_real_standalone_repair_build_converts_eps_and_uses_preamble(self):
-        shutil.copy2(Path(__file__).resolve().parents[1] / "demo" / "Sage-IOSP_logo_CMYK_colour.eps", self.root / "logo.eps")
+        (self.root / "logo.eps").write_text(SAMPLE_EPS, encoding="ascii")
         (self.root / "paper.tex").write_text(
             "\\documentclass{article}\n\\usepackage{graphicx}\n"
             "\\newcommand{\\myphrase}{Hello}\n\\begin{document}\n"
@@ -171,9 +195,8 @@ class LatexRepairTests(unittest.TestCase):
     def test_nested_document_finds_local_dependencies_in_repair_and_previews(self):
         project = self.root / "paper"
         project.mkdir()
-        demo = Path(__file__).resolve().parents[1] / "demo"
-        shutil.copy2(demo / "Sage-IOSP_logo_CMYK_colour.eps", project / "logo.eps")
-        shutil.copy2(demo / "SageV.bst", project / "localstyle.bst")
+        (project / "logo.eps").write_text(SAMPLE_EPS, encoding="ascii")
+        (project / "localstyle.bst").write_text(SAMPLE_BST, encoding="ascii")
         (project / "local.cls").write_text("\\ProvidesClass{local}\n\\LoadClass{article}\n")
         (project / "part.tex").write_text("Local input.\\cite{sample}\n")
         (project / "references.bib").write_text(

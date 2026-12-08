@@ -41,7 +41,7 @@ Open **`http://127.0.0.1:8765`** in your browser. This environment also installs
 
 `./run.sh` without `--fg` starts the server in the background; stop it with `./run.sh --stop`. If port `8765` is busy, it tries the next five ports and prints the one it chose.
 
-The demo's entry point is `Sage-COE_LaTeX_Guidelines.tex`. Select Section PDF or Full Chapter to compile the entire document; Block PDF only compiles the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape. This supports up to 16 EPS images per compile.
+The [bundled quickstart manuscript](../demo/README.md) starts at `demo/main.tex`. Select Section PDF or Full Chapter to compile the entire document; Block PDF only compiles the selected block. Cowriter converts required EPS images in its build cache using Ghostscript (`gs` or `libgs`), without enabling LaTeX shell escape. This supports up to 16 EPS images per compile.
 
 For documents in a subdirectory, previews and repairs also search beside the selected document for local classes, inputs, figures and bibliography files; the project root remains the first search location.
 
