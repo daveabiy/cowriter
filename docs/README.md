@@ -68,13 +68,13 @@ The same panel can install a named Python package with pip after explicit confir
 
 ### Option B: Pure Python Standard Library (`venv`)
 
-Run with zero third-party packages:
+Use Python 3.12 or newer. The example uses `python3.12`; substitute `python3`
+only if `python3 --version` reports a supported version.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-
-export COWRITER_PROJECT=/path/to/your/thesis
+python3.12 -m venv .venv &&
+source .venv/bin/activate &&
+export COWRITER_PROJECT=/path/to/your/thesis &&
 PYTHONPATH=cowriter python3 cowriter/server.py --port 8765
 ```
 
@@ -105,6 +105,7 @@ module load maxwell mamba
 module load maxwell texlive
 mamba activate refiner
 
+python --version   # Must be 3.12 or newer before launching Cowriter.
 COWRITER_PROJECT=/path/to/your/thesis ./run.sh --fg
 ```
 
@@ -229,6 +230,13 @@ It can run on a CPU and uses no paid API calls. If you run Cowriter in WSL2,
 run these commands in the same WSL distribution.
 
 #### Set up Ollama on Linux or WSL2
+
+On a shared cluster such as Maxwell, skip the installer below unless an
+administrator has approved a system-wide install. It writes to `/usr/local`
+and may request `sudo`, even inside a Python virtual environment. Check
+`module avail ollama` and `command -v ollama` first. If neither finds Ollama,
+ask the cluster team for a supported module or inference endpoint, or select
+the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
 
 1. Install Ollama with the [official Linux installer](https://docs.ollama.com/linux).
 

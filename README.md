@@ -48,14 +48,16 @@ Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
 
 ## Quickstart
 
-From a Bash shell with Python 3.12 or later, clone the repository and create an environment.
+Cowriter requires Python 3.12 or newer. A virtual environment uses the interpreter
+that creates it; it does not upgrade Python. The example uses `python3.12`.
+If `python3 --version` already reports 3.12 or newer, you can use `python3` instead.
 
 ```bash
-git clone https://github.com/daveabiy/cowriter.git
-cd cowriter
-python3 -m venv .venv
-source .venv/bin/activate
-python -m cowriter.doctor --project demo
+git clone https://github.com/daveabiy/cowriter.git &&
+cd cowriter &&
+python3.12 -m venv .venv &&
+source .venv/bin/activate &&
+python -m cowriter.doctor --project demo &&
 COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
 ```
 
