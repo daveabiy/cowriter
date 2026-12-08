@@ -30,6 +30,7 @@ vm.runInContext(`
 vm.runInContext(script.slice(script.indexOf('  function latexCommands('), script.indexOf('  function setPartnerSubTab(')), context);
 vm.runInContext(script.slice(script.indexOf('  function renderSectionHeadings('), script.indexOf('  function renderAll(')), context);
 vm.runInContext(script.slice(script.indexOf('  function splitLatexIntoSentences('), script.indexOf('  function onSentenceClick(')), context);
+vm.runInContext(script.slice(script.indexOf('  function getQuestionScope('), script.indexOf('  function getScopeBadgeHtml(')), context);
 vm.runInContext(script.slice(script.indexOf('  async function compileLatex('), script.indexOf('  // ============================================================================', script.indexOf('  async function compileLatex('))), context);
 vm.runInContext(script.slice(script.indexOf('  function renderPdfStatusHtml('), script.indexOf('  async function requestPdfErrorDiagnosis(')), context);
 
@@ -124,6 +125,19 @@ const groupedFigureHtml = context.renderInteractiveProseHtml(figureParagraph, {f
 assert.equal((groupedFigureHtml.match(/<figure /g) || []).length,1);
 assert.match(groupedFigureHtml, new RegExp(`id="prose_sent_${figureIndex}"[^>]*>[\\s\\S]*?The final claim`));
 console.log('PASS inline and grouped figure projection, source identity and captions');
+assert.deepEqual(Array.from(context.figurePanelDescriptions(String.raw`\subfloat[Spider-hair sample]{\includegraphics{a}}\subfloat[Human tooth sample]{\includegraphics{b}}`)),
+  ['Spider-hair sample','Human tooth sample']);
+
+const anchoredQuestion = {scope:'local',target_quote:'A stable target'};
+assert.equal(context.exactQuestionSentence(anchoredQuestion,['Inserted sentence.','A stable target remains.']),1);
+assert.equal(context.exactQuestionSentence(anchoredQuestion,['A stable target.','A stable target.']),null);
+assert.equal(context.exactQuestionSentence(anchoredQuestion,['A changed target.']),null);
+assert.equal(context.exactQuestionSentence({...anchoredQuestion,scope:'thesis'},['A stable target.']),null);
+const exampleSentence = 'The stepping stones let you move through the manuscript and see review progress.';
+assert.equal(context.demoQuestionSentence({file:'ch2_Body/main.tex'},[exampleSentence]),0);
+assert.equal(context.demoQuestionSentence({file:'other.tex'},[exampleSentence]),-1);
+assert.equal(context.demoQuestionSentence({file:'ch2_Body/main.tex',removed_questions:[{category:'Example question'}]},[exampleSentence]),-1);
+console.log('PASS quote-based anchors survive insertion and reject ambiguous, missing and thesis-wide targets');
 
 (async () => {
   const pending = [];

@@ -117,6 +117,10 @@ window.RefinerUX = (() => {
     persist();
   }
   function captureInputs() {
+    document.querySelectorAll("#readingMargin textarea[id^=q_ans_]").forEach(el => {
+      const b = allBlocks.find(b => b.id === el.dataset.block && b.file === el.dataset.file);
+      if (b) captureAnswer(el, b);
+    });
     const b = rendered && allBlocks.find(b => b.id === rendered.block && b.file === rendered.file);
     if (!b) return;
     document.querySelectorAll("#inspectorContent textarea[id], #inspectorContent input[id]").forEach(el => {
@@ -127,6 +131,19 @@ window.RefinerUX = (() => {
   function setAnswerStatus(id, text) {
     const el = $("q_ans_" + id)?.closest(".q-card")?.querySelector(".calm-answer-status");
     if (el) el.textContent = text;
+  }
+  function prepareReadingAnswers() {
+    const b = getActiveBlock();
+    document.querySelectorAll("#readingMargin textarea[id^=q_ans_]").forEach(el => {
+      const q = b?.questions?.find(q => "q_ans_" + q.id === el.id);
+      if (!q) return;
+      const record = answerRecord(b, q);
+      el.dataset.draftKey = key(record.ctx); el.dataset.block = b.id; el.dataset.file = b.file;
+      el.value = record.text;
+      el.setAttribute("aria-label", "Your answer: " + q.question);
+      setAnswerStatus(q.id, record.state === "conflict" ? "Conflict - draft retained" :
+        record.state === "saved" ? "Save logs the answer, not thesis prose." : "Unsaved answer - recovery copy retained");
+    });
   }
   function remember(b = getActiveBlock(), question = null) {
     if (!interaction || !b || !repo) return;
@@ -211,6 +228,7 @@ window.RefinerUX = (() => {
       // Generation persists at its origin, but stale analysis must not be presented as current.
       if (!sameInput(op)) { endTask(op, "Finished for earlier input. Return/reload its saved results."); return; }
       consume(out, b, op);
+      if (task === "questions" && !activeInput()) renderActiveCard();
       endTask(op, out.cached ? "cached · no AI request" : "ready"); markReady(op);
     } catch (error) {
       if (!op.controller.signal.aborted) endTask(op, error.message);
@@ -240,6 +258,7 @@ window.RefinerUX = (() => {
       if (live) { live.answer = text; live.answer_revision = revision; }
       setAnswerStatus(qid, record.state === "saved" ? "Answer saved" : "Newer answer draft · save again");
       if (!silent) message("Answer saved. Your thesis text was not changed.");
+      return record.state === "saved";
     } catch (error) {
       record.state = error.status === 409 ? "conflict" : "local";
       record.conflict = error.result || null;
@@ -813,7 +832,7 @@ window.RefinerUX = (() => {
     toggleVoiceRecording = function() { if (recording || recorderPending || tasks.get("transcription")?.running) { message("Use Stop & transcribe in the question recording bar first."); return; } stopQuestionSpeech(); return originalVoice(); };
     for (const [fn, getter, pref] of [["outline", () => $("outlinePane"), "outlineCollapsed"], ["inspector", () => $("inspectorPane"), "inspectorCollapsed"]]) {
       const original = fn === "outline" ? toggleOutline : toggleInspector;
-      const wrap = () => { original(); saved.prefs[pref] = getter().classList.contains("collapsed"); persist(); };
+      const wrap = (...args) => { original(...args); saved.prefs[pref] = getter().classList.contains("collapsed"); persist(); };
       if (fn === "outline") toggleOutline = wrap; else toggleInspector = wrap;
     }
     const originalIncrement = incrementDailyCount;
@@ -897,7 +916,7 @@ window.RefinerUX = (() => {
     renderRail();
   }
   return {install, init, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
-    applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence,
+    applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers,
     // Testable state, never contains raw audio. No telemetry or automatic inference.
     debug: () => ({saved,tasks,recording,compileState,storageWarning,writeChain})};
 })();

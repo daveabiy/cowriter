@@ -4457,6 +4457,17 @@ def render_figure_preview(rel_file: str, source: str) -> Dict[str, Any]:
     if not match:
         raise ValueError("Select one complete figure environment to preview")
     images = resolve_figure_files(source, rel_file)
+    graphics = list(GRAPHICS_REGEX.finditer(source))
+    if 1 < len(images) <= 16 and len(images) == len(graphics) and not re.search(
+        r"\\begin\{(?:picture|tikzpicture|pspicture)\}|\\(?:input|include)\b", source
+    ):
+        panels = []
+        for image, graphic in zip(images, graphics):
+            preview = render_figure_preview(rel_file, r"\begin{figure}" + graphic.group(0) + r"\end{figure}")
+            if not preview["ok"]:
+                return preview
+            panels.append({"path": image, "url": preview["preview_url"], "isVectorRaw": False})
+        return {"ok": True, "preview_url": panels[0]["url"], "panels": panels, "kind": "panels"}
     if len(images) == 1 and len(GRAPHICS_REGEX.findall(source)) == 1 and Path(images[0]).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".svg") and not re.search(
         r"\\begin\{(?:picture|tikzpicture|pspicture|subfigure)\}|\\(?:input|include)\b", source
     ):

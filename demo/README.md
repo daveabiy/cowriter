@@ -61,6 +61,23 @@ Open **LaTeX Source** to edit the active passage beside the rendered
 manuscript. It shares the Quick Edit draft and normal Save/Undo/recovery path.
 **Context** finds related manuscript passages; it is not an external paper search.
 
+### Try a question beside the manuscript
+
+In `ch2_Body/main.tex`, select **Example question** beside the sentence about
+stepping stones. This explicitly saves a labelled teaching question without
+calling an AI model. Choose **Answer**, type a response, and **Save answer**.
+The response folds under the question; the manuscript is unchanged.
+
+Select another sentence for **Ask about this sentence**, or use **AI Review**
+to generate questions with a chosen lens. Click the marker again or **Close**
+to release the question margin. On narrow screens, the note opens inline
+beneath its anchor.
+
+Figures remain in the main column, with captions underneath. The **Inspect a
+figure** lesson supplies two existing screenshots for practising panel selection,
+**200%**, dragging or arrow-key panning, and **Fit**. **Open Figure Studio**
+provides a larger view; Escape returns to the same figure and panel.
+
 ![Cowriter Citations panel showing bibliography details and citation suggestions](../docs/images/citations_panel.png)
 
 *Citations checks keys against your BibTeX file. The panel also shows

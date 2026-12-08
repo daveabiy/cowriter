@@ -1381,21 +1381,21 @@
   <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
   <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
   <nav class="primary-tools" aria-label="Writing tools">
-    <button id="navSource" onclick="setInspector('source')">LaTeX Source</button>
-    <button id="navReview" onclick="openPartnerTool('interview')">AI Review</button>
-    <button id="navModels" onclick="openPartnerTool('log')">Models &amp; Activity</button>
-    <button id="navContext" onclick="openPartnerTool('similar')">Context</button>
-    <button id="navCitations" onclick="setInspector('cite')">Citations <span id="citeCount">0</span></button>
-    <button id="navPdf" onclick="setInspector('pdf')">PDF</button>
+    <button id="navSource" onclick="toggleInspector('source')">LaTeX Source</button>
+    <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
+    <button id="navModels" onclick="toggleInspector('partner','log')">Models &amp; Activity</button>
+    <button id="navContext" onclick="toggleInspector('partner','similar')">Context</button>
+    <button id="navCitations" onclick="toggleInspector('cite')">Citations <span id="citeCount">0</span></button>
+    <button id="navPdf" onclick="toggleInspector('pdf')">PDF</button>
     <details id="toolsMenu" class="tools-menu">
       <summary id="toolsBtn">Tools</summary>
       <div class="tools-menu-body">
-        <button onclick="openPartnerTool('figure')">Figures</button>
-        <button onclick="openPartnerTool('plan')">Revision Plan</button>
-        <button onclick="openPartnerTool('grammar')">Grammar</button>
-        <button onclick="openPartnerTool('latex_fix')">LaTeX Diagnostics</button>
-        <button onclick="setInspector('todo')">Tasks <span id="todoCount">0</span></button>
-        <button onclick="setInspector('git')">Backups</button>
+        <button onclick="toggleInspector('partner','figure')">Figures</button>
+        <button onclick="toggleInspector('partner','plan')">Revision Plan</button>
+        <button onclick="toggleInspector('partner','grammar')">Grammar</button>
+        <button onclick="toggleInspector('partner','latex_fix')">LaTeX Diagnostics</button>
+        <button onclick="toggleInspector('todo')">Tasks <span id="todoCount">0</span></button>
+        <button onclick="toggleInspector('git')">Backups</button>
       </div>
     </details>
   </nav>
@@ -1532,7 +1532,7 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
           <span id="sourceSaveStatus" role="status">Saved</span>
-          <button id="navNotes" onclick="setInspector('comment')" title="Notes linked to the active passage">Notes</button>
+          <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage">Notes</button>
           <button onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
           <button onclick="saveCurrentBlock('needs_work')">Needs work</button>
           <button class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
@@ -1947,6 +1947,7 @@
 
   // Interactive Question-to-Sentence Anchor & Highlighting State
   let activeSentIdx = null;        // 0-based sentence index currently highlighted/filtered (or null)
+  let readingSelection = null, readingAnswerId = null, readingOpener = null, readingResizeObserver = null;
   let activeQuestionIdx = null;    // 0-based question index currently hovered/pinned (or null)
   let activeHighlightQuote = "";   // exact quote string to highlight inside prose
   let questionScopeFilter = "all"; // all | holistic | local | pinned
@@ -1959,6 +1960,8 @@
 
   // Interactive Figure Studio State (Zoom/Pan & Subpanel X-Ray)
   let figZoomState = { scale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0, activeImgIdx: 0 };
+  const inlineFigureStates = new WeakMap();
+  let activeInlineFigure = null, figureStudioReturn = null;
   let activeSubpanelFilter = null; // e.g. "a", "b", "c" or null for all
   let figLightboxOpen = false;
 
@@ -2014,10 +2017,17 @@
     document.getElementById("outlinePane").classList.toggle("collapsed");
   }
 
-  function toggleInspector() {
+  function toggleInspector(tab = inspectorTab, sub = partnerSubTab) {
     const insp = document.getElementById("inspectorPane");
-    if (insp.classList.contains("collapsed")) setInspector(inspectorTab);
-    else closeInspector();
+    const sameTool = tab === inspectorTab && (tab !== "partner" || sub === partnerSubTab);
+    if (!insp.classList.contains("collapsed") && sameTool) {
+      window.RefinerUX?.captureInputs();
+      document.getElementById("toolsMenu").open = false;
+      closeInspector();
+    } else {
+      if (tab === "partner") partnerSubTab = sub;
+      setInspector(tab);
+    }
   }
 
   function toggleBrowserFullscreen() {
@@ -2660,6 +2670,8 @@
     draftContent = b ? b.content : "";
     titleEdit = null;
     activeSentIdx = null;
+    readingSelection = null;
+    readingAnswerId = null;
     activeQuestionIdx = null;
     activeHighlightQuote = "";
     activeSubpanelFilter = null;
@@ -2728,6 +2740,24 @@
     return bestIdx;
   }
 
+  function exactQuestionSentence(q, sentences) {
+    if (getQuestionScope(q) !== "local" || !q.target_quote?.trim()) return null;
+    const normalize = text => text.toLowerCase().replace(/\s+/g, " ").trim();
+    const quote = normalize(q.target_quote);
+    const matches = sentences.flatMap((text, index) => {
+      const count = normalize(text).split(quote).length - 1;
+      return Array(count).fill(index);
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  function demoQuestionSentence(block, sentences) {
+    if (block?.file !== "ch2_Body/main.tex" ||
+        [...(block.questions || []), ...(block.removed_questions || [])].some(q => q.category === "Example question")) return -1;
+    return sentences.findIndex(s => s.replace(/\s+/g, " ").includes(
+      "The stepping stones let you move through the manuscript and see review progress."));
+  }
+
   function renderInteractiveProseHtml(tex, block, enableInteractiveSentences = true) {
     if (!tex) return "";
     const isFig = block && block.kind === "figure";
@@ -2735,28 +2765,25 @@
       return latexToReadableHtml(tex, isFig, block?.file || currentFile);
     }
     const sentences = splitLatexIntoSentences(tex);
-    if (sentences.length <= 1 && !(block && block.questions && block.questions.length)) {
-      return latexToReadableHtml(tex, false, block?.file || currentFile);
-    }
     const qs = (block && block.questions) || [];
+    const exampleIndex = demoQuestionSentence(block, sentences);
     const sentQCounts = sentences.map(() => 0);
     qs.forEach(q => {
-      const sIdx = matchQuestionToSentenceIdx(q, sentences);
-      if (sIdx >= 0 && sIdx < sentQCounts.length) sentQCounts[sIdx]++;
+      const sIdx = exactQuestionSentence(q, sentences);
+      if (sIdx !== null) sentQCounts[sIdx]++;
     });
 
     const usedAnchors = new Set();
     const renderSentence = (sent, si, tag = "span") => {
       const qCount = sentQCounts[si] || 0;
       const isHighlighted = (activeSentIdx === si);
-      const showBadge = qs.length > 0;
-      const badgeHtml = showBadge
-        ? `<span class="sent-tag ${qCount > 0 ? 'has-q' : ''}" title="${qCount > 0 ? `${qCount} question(s) refer to Sentence S${si + 1}` : `Sentence S${si + 1} (Click to inspect or ask AI Partner)`}">S${si + 1}${qCount > 0 ? `·${qCount}❓` : ''}</span>`
-        : "";
+      const badgeHtml = qCount
+        ? `<button class="review-marker" data-review-sentence="${si}" aria-label="${qCount} question${qCount === 1 ? '' : 's'} about sentence ${si + 1}" aria-expanded="false" onclick="event.stopPropagation();openReadingQuestions(${si}, this)">${si + 1}${qCount > 1 ? ` · ${qCount} questions` : ""}</button>`
+        : si === exampleIndex ? `<button class="review-marker" onclick="event.stopPropagation();openDemoQuestion(${si}, this)">Example question</button>` : "";
       const reading = readerFile === currentFile && readerQueue[readerIndex]?.blockIndex === block.index && readerQueue[readerIndex]?.sentenceIndex === si;
       const id = usedAnchors.has(si) ? "" : `id="prose_sent_${si}"`;
       usedAnchors.add(si);
-      return `<${tag} ${id} data-reader-sentence="${si}" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onclick="onSentenceClick(${si}, event)" title="Click to highlight/filter questions for Sentence S${si + 1}">${badgeHtml}${latexToReadableHtml(sent, false, block?.file || currentFile)}</${tag}>`;
+      return `<${tag} ${id} data-reader-sentence="${si}" tabindex="0" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onkeydown="if(event.target===this && (event.key==='Enter'||event.key===' ')){event.preventDefault();onSentenceClick(${si}, event)}" onclick="onSentenceClick(${si}, event)">${latexToReadableHtml(sent, false, block?.file || currentFile)}${badgeHtml}</${tag}>`;
     };
     const tables = evidenceSourceSpans(tex);
     if (!tables.length) return sentences.map((sent, si) => renderSentence(sent, si)).join(" ");
@@ -2784,27 +2811,148 @@
   }
 
   function onSentenceClick(sentIdx, event) {
+    if (event?.target.closest("button,a,summary,details,input,textarea,#readingMargin")) return;
     if (event) event.stopPropagation();
-    if (activeSentIdx === sentIdx) {
-      activeSentIdx = null;
-      activeQuestionIdx = null;
-    } else {
-      activeSentIdx = sentIdx;
-      activeQuestionIdx = null;
-      if (inspectorTab !== "partner" || partnerSubTab !== "interview") {
-        inspectorTab = "partner";
-        partnerSubTab = "interview";
-        ["render", "partner", "cite", "pdf", "comment", "todo", "git"].forEach(k => {
-          const el = document.getElementById("insp_" + k);
-          if (el) el.classList.toggle("active", k === "partner");
-        });
-      }
+    if (sentIdx === null) { closeReadingMargin(); return; }
+    openReadingQuestions(sentIdx, event?.target);
+  }
+
+  function openReadingArea(selection, opener) {
+    window.RefinerUX?.captureInputs();
+    closeInspector();
+    document.getElementById("inspectorContent").replaceChildren();
+    readingSelection = selection;
+    readingAnswerId = null;
+    readingOpener = opener;
+    renderReadingMargin();
+    document.getElementById("readingMarginHeading")?.focus({
+      preventScroll:!document.getElementById("readingLayout")?.classList.contains("inline-review")
+    });
+  }
+
+  function openReadingQuestions(index, opener) {
+    if (readingSelection?.kind === "questions" && activeSentIdx === index) { closeReadingMargin(); return; }
+    const b = getActiveBlock();
+    const sentences = splitLatexIntoSentences(getEffectiveCurrentTex(b));
+    activeSentIdx = index;
+    activeQuestionIdx = null;
+    openReadingArea({kind:"questions", quote:sentences[index], ids:(b.questions || [])
+      .filter(q => exactQuestionSentence(q, sentences) === index).map(q => q.id)},
+      opener?.closest(".review-marker,.interactive-sent") || document.getElementById("prose_sent_" + index));
+  }
+
+  function closeReadingMargin(restoreFocus = true) {
+    window.RefinerUX?.captureInputs();
+    readingSelection = null;
+    readingAnswerId = null;
+    activeSentIdx = null;
+    renderReadingMargin();
+    if (restoreFocus && readingOpener?.isConnected) readingOpener.focus({preventScroll:true});
+  }
+
+  function layoutReadingMargin() {
+    const layout = document.getElementById("readingLayout"), margin = document.getElementById("readingMargin");
+    if (!layout || !margin) return;
+    const prose = document.getElementById("proseContainer");
+    const anchor = document.getElementById("prose_sent_" + activeSentIdx);
+    const inline = document.getElementById("activeBody").clientWidth < 850 || document.body.classList.contains("calm-mode");
+    layout.classList.toggle("inline-review", inline);
+    if (inline && anchor) (anchor.closest(".manuscript-figure") || anchor).after(margin);
+    else if (margin.parentElement !== layout) layout.append(margin);
+    margin.style.marginTop = !inline && anchor
+      ? Math.max(0, anchor.getBoundingClientRect().top - layout.getBoundingClientRect().top) + "px" : "0px";
+  }
+
+  function renderReadingMargin() {
+    window.RefinerUX?.captureInputs();
+    const scrollPane = document.querySelector(".focus-pane");
+    const anchor = readingOpener?.isConnected ? readingOpener : document.getElementById("prose_sent_" + activeSentIdx);
+    const anchorTop = anchor?.getBoundingClientRect().top;
+    const retainPosition = () => { if (anchor?.isConnected) scrollPane.scrollTop += anchor.getBoundingClientRect().top - anchorTop; };
+    document.getElementById("readingMargin")?.remove();
+    let layout = document.getElementById("readingLayout");
+    const prose = document.getElementById("proseContainer"), b = getActiveBlock();
+    const open = Boolean(readingSelection && prose && b);
+    document.getElementById("activeCardEl").classList.toggle("has-reading-margin", open);
+    document.querySelectorAll(".review-marker[data-review-sentence]").forEach(el =>
+      el.setAttribute("aria-expanded", String(open && readingSelection.kind === "questions" && Number(el.dataset.reviewSentence) === activeSentIdx)));
+    if (!open) {
+      if (layout && prose) layout.replaceWith(prose);
+      document.querySelectorAll(".active-anchor-sent").forEach(el => el.classList.remove("active-anchor-sent"));
+      retainPosition();
+      return;
     }
-    renderActiveCard();
-    updateRightLiveRenderDom();
-    if (inspectorTab === "partner") {
-      setInspector("partner");
+    if (!layout) {
+      layout = document.createElement("div"); layout.id = "readingLayout";
+      prose.replaceWith(layout); layout.append(prose);
     }
+    const margin = document.createElement("aside");
+    margin.id = "readingMargin"; margin.setAttribute("aria-label", "Reading margin");
+    let content;
+    {
+      const sentences = splitLatexIntoSentences(getEffectiveCurrentTex(b));
+      const qs = (b.questions || []).filter(q => readingSelection.ids.includes(q.id));
+      activeSentIdx = qs.length ? exactQuestionSentence(qs[0], sentences) : sentences.indexOf(readingSelection.quote);
+      content = qs.map(q => {
+        const index = exactQuestionSentence(q, sentences), changed = index === null;
+        const editing = readingAnswerId === q.id;
+        return `<section class="q-card reading-question" data-question="${escapeHtml(q.id)}">
+          <div class="reading-question-text">${escapeHtml(q.question)}</div>
+          <small>${changed ? "Passage changed - review the original target in AI Review" : `${index + 1} · ${escapeHtml(q.category || "Reader question")}`}</small>
+          ${q.answer && !editing ? `<details class="saved-reading-answer"><summary>Saved answer</summary><p>${escapeHtml(q.answer)}</p></details>` : ""}
+          ${editing ? `<label>Your answer<textarea id="q_ans_${escapeHtml(q.id)}" rows="3"></textarea></label>
+            <span class="calm-answer-status" role="status"></span>
+            <button data-question="${escapeHtml(q.id)}" onclick="saveReadingAnswer(this.dataset.question)">Save answer</button>`
+            : `<button id="reading-answer-${escapeHtml(q.id)}" data-question="${escapeHtml(q.id)}" onclick="editReadingAnswer(this.dataset.question)">${q.answer ? "Edit answer" : "Answer"}</button>`}
+          <button data-question="${escapeHtml(q.id)}" onclick="manageQuestionOption('remove', this.dataset.question)">Dismiss</button>
+        </section>`;
+      }).join("") || (activeSentIdx >= 0 ? `<button onclick="askPartnerAboutSentence(${activeSentIdx})">Ask about this sentence</button>` : "<p>Passage changed. Select the wording again.</p>");
+    }
+    margin.innerHTML = `<div class="reading-margin-heading"><span id="readingMarginHeading" tabindex="-1">Review margin</span><button aria-label="Close reading margin" onclick="closeReadingMargin()">Close</button></div>${content}`;
+    layout.append(margin);
+    document.querySelectorAll(".interactive-sent").forEach(el => el.classList.toggle("active-anchor-sent",
+      readingSelection.kind === "questions" && Number(el.dataset.readerSentence) === activeSentIdx));
+    document.querySelectorAll(".review-marker[data-review-sentence]").forEach(el =>
+      el.setAttribute("aria-expanded", String(readingSelection.kind === "questions" && Number(el.dataset.reviewSentence) === activeSentIdx)));
+    window.RefinerUX?.prepareReadingAnswers();
+    layoutReadingMargin();
+    retainPosition();
+    if (!readingResizeObserver) {
+      readingResizeObserver = new ResizeObserver(() => requestAnimationFrame(layoutReadingMargin));
+      readingResizeObserver.observe(document.getElementById("activeBody"));
+    }
+    typesetMath(margin);
+  }
+
+  function editReadingAnswer(id) {
+    readingAnswerId = id;
+    renderReadingMargin();
+    document.getElementById("q_ans_" + id)?.focus({preventScroll:true});
+  }
+
+  async function saveReadingAnswer(id) {
+    const b = getActiveBlock(), selection = readingSelection;
+    if (await saveQuestionAnswer(id, false) && b === getActiveBlock() && readingSelection === selection) {
+      readingAnswerId = null; renderReadingMargin();
+      document.getElementById("reading-answer-" + id)?.focus({preventScroll:true});
+    }
+  }
+
+  async function openDemoQuestion(index, button) {
+    const b = getActiveBlock(), draft = getEffectiveCurrentTex(b);
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/manage_question", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({block_id:b.id, action:"add_custom", category:"Example question", scope:"local",
+          question:"What does a stepping stone represent here: a section, a paragraph, or a review step?",
+          target_quote:"The stepping stones let you move through the manuscript and see review progress.", draft})});
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "Could not save the example question");
+      b.questions = result.questions;
+      if (b !== getActiveBlock() || draft !== getEffectiveCurrentTex(b)) return;
+      renderActiveCard(); openReadingQuestions(index, document.querySelector(`[data-review-sentence="${index}"]`));
+    } catch (error) { showToast(error.message); }
+    finally { button.disabled = false; }
   }
 
   function previewQuestionAnchor(qIdx, sentIdx) {
@@ -2927,6 +3075,7 @@
       ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes"}[inspectorTab] || "toolsBtn");
     for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","toolsBtn"]) {
       const el = document.getElementById(id);
+      if (id !== "toolsBtn") el.setAttribute("aria-expanded", String(open && id === primary));
       el.classList.toggle("active-tab", open && id === primary);
       if (open && id === primary) el.setAttribute("aria-current", "true");
       else el.removeAttribute("aria-current");
@@ -2936,6 +3085,7 @@
   }
 
   function setInspector(tab) {
+    closeReadingMargin(false);
     if (tab === "render") tab = "source";
     const invoker = document.activeElement;
     if (!document.getElementById("inspectorPane").contains(invoker)) {
@@ -3008,10 +3158,11 @@
       const match = /^\\([a-zA-Z]+)\*?/.exec(text.slice(i));
       if (!match) { i += 2; continue; }
       const start = i, name = match[1];
-      let end = i + match[0].length, pos = skip(end), value = null;
+      let end = i + match[0].length, pos = skip(end), value = null, optional = null;
       if (text[pos] === "[") {
         const next = group(pos, "[", "]");
         if (next < 0) { i = end; continue; }
+        optional = text.slice(pos + 1, next - 1);
         end = next; pos = skip(end);
       }
       if (text[pos] === "{") {
@@ -3023,7 +3174,7 @@
         const closing = `\\end{${value}}`, next = text.indexOf(closing, end);
         end = next < 0 ? text.length : next + closing.length;
         commands.push({name: "verbatim", value: text.slice(start, end), start, end});
-      } else commands.push({name, value, start, end});
+      } else commands.push({name, value, optional, start, end});
       i = end;
     }
     return commands;
@@ -3202,14 +3353,95 @@
 
   function renderFigureProjection(source, file) {
     const captions = latexCommands(source).filter(c => c.name === "caption" && c.value !== null);
+    const label = latexCommands(source).find(c => c.name === "label")?.value;
     return `<figure class="manuscript-figure" onclick="event.stopPropagation()">
       <div class="figure-visual" data-figure-source="${escapeHtml(source)}" data-figure-file="${escapeHtml(file)}">
         <p role="status">Preparing local figure preview...</p>
       </div>
-      <figcaption>${captions.map(c => `<div>${latexToReadableHtml(c.value, false, file)}</div>`).join("") || "Figure"}
+      <figcaption><strong>Figure${label ? ` <small>${escapeHtml(label)}</small>` : ""}</strong>
+        <div class="figure-caption-text">${captions.map(c => `<div>${latexToReadableHtml(c.value, false, file)}</div>`).join("") || "No caption provided."}</div>
+        <div class="figure-panel-list" aria-label="Figure panels"></div>
         <details class="source-disclosure"><summary>Show LaTeX</summary><pre>${escapeHtml(source)}</pre></details>
         <button onclick="retryFigurePreview(this.closest('figure'))">Refresh preview</button>
       </figcaption></figure>`;
+  }
+
+  function figurePanelDescriptions(source) {
+    const subfigures = latexEnvironmentSpans(source, /^subfigure$/);
+    if (subfigures.length) return subfigures.map(span =>
+      latexCommands(source.slice(span.start, span.end)).find(c => /^(caption|subcaption)$/.test(c.name))?.value || "");
+    const subcaptions = latexCommands(source).filter(c => /^(subfloat|subcaptionbox)$/.test(c.name));
+    if (subcaptions.length) return subcaptions.map(c => c.name === "subfloat" ? c.optional || "" : c.value || "");
+    const captions = latexCommands(source).filter(c => /^(caption|subcaption)$/.test(c.name)).map(c => c.value || "").join(" ");
+    return [...captions.matchAll(/\(([a-z])\)\s*([\s\S]*?)(?=\([a-z]\)|$)/g)].map(m => m[2].trim());
+  }
+
+  function activateInlineFigure(figure) {
+    if (!figure || !inlineFigureStates.has(figure)) return;
+    activeInlineFigure = figure;
+    figZoomState = inlineFigureStates.get(figure);
+  }
+
+  function inspectInlineFigure(figure) {
+    activateInlineFigure(figure);
+    if (activeInlineFigure !== figure) return;
+    figZoomState.inspecting = true;
+    figure.classList.add("inspecting");
+    const stage = figure.querySelector(".fig-interactive-stage");
+    stage.focus({preventScroll:true});
+    applyFigTransformToDom();
+  }
+
+  function selectInlineFigurePanel(button, index) {
+    activateInlineFigure(button.closest(".manuscript-figure"));
+    selectFigureImageIdx(index);
+  }
+
+  function fitInlineFigure(figure) {
+    const stage = figure.querySelector(".fig-interactive-stage"), image = stage?.querySelector("img");
+    if (!image?.naturalWidth) return;
+    stage.style.height = Math.min(stage.clientWidth * image.naturalHeight / image.naturalWidth, innerHeight * 0.65) + "px";
+    layoutReadingMargin();
+  }
+
+  function initializeInlineFigure(figure, result) {
+    figure.classList.remove("inspecting");
+    const visual = figure.querySelector(".figure-visual");
+    const descriptions = figurePanelDescriptions(visual.dataset.figureSource);
+    const panels = (result.panels || [{path:"Figure", url:result.preview_url, isVectorRaw:false}]).map((panel, index) =>
+      ({...panel, label:descriptions[index] ? `(${String.fromCharCode(97+index)}) ${descriptions[index]}` : panel.path.split("/").pop()}));
+    const state = {scale:1, x:0, y:0, activeImgIdx:0, inspecting:false, images:panels};
+    inlineFigureStates.set(figure, state);
+    const caption = figure.querySelector(".figure-caption-text").textContent.trim();
+    visual.innerHTML = `<div class="fig-interactive-stage inline-figure-stage" tabindex="0" role="group" aria-label="Figure viewer. Enter to inspect; arrow keys to pan; plus or minus to zoom; zero to fit."
+      onclick="inspectInlineFigure(this.closest('figure'))" onkeydown="onFigStageKey(event)"
+      onwheel="onFigStageWheel(event)" onpointerdown="onFigStageMouseDown(event)"
+      onpointermove="onFigStageMouseMove(event)" onpointerup="onFigStageMouseUp()" onpointercancel="onFigStageMouseUp()">
+        <img class="fig-zoom-target" alt="${escapeHtml(caption || panels[0].label)}" draggable="false">
+      </div>
+      <div class="inline-figure-toolbar">
+        <button class="inspect-figure" onclick="inspectInlineFigure(this.closest('figure'))">Inspect figure</button>
+        <div class="inspection-controls">
+          <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(-0.25)">Zoom out</button>
+          <output class="fig-zoom-label" aria-live="polite">100%</output>
+          <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0.25)">Zoom in</button>
+          <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0,2)">200%</button>
+          <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0,1)">Fit</button>
+          <button onclick="activateInlineFigure(this.closest('figure'));openFigureLightbox()">Open Figure Studio</button>
+        </div>
+      </div>`;
+    const image = visual.querySelector("img");
+    image.onload = () => fitInlineFigure(figure);
+    image.onerror = () => {visual.innerHTML = '<p role="status">Figure image could not be loaded. Use Refresh preview or inspect the source.</p>';};
+    image.src = panels[0].url;
+    const list = figure.querySelector(".figure-panel-list");
+    if (panels.length > 1) list.innerHTML = panels.map((panel,index) =>
+      `<button data-panel="${index}" aria-pressed="${index===0}" onclick="selectInlineFigurePanel(this,${index})">${latexToReadableHtml(panel.label, false, visual.dataset.figureFile)}</button>`).join("");
+    const resize = new ResizeObserver(() => {
+      if (!figure.isConnected) {resize.disconnect();return;}
+      fitInlineFigure(figure);
+    });
+    resize.observe(visual);
   }
 
   function scheduleFigurePreviews() {
@@ -3253,22 +3485,7 @@
         target.innerHTML = `<p role="status">Figure preview unavailable: ${escapeHtml(result.error)}</p><p>Use Refresh preview after resolving the error. Show LaTeX and PDF remain available.</p>`;
         continue;
       }
-      const image = document.createElement("img");
-      image.src = result.preview_url;
-      image.alt = target.closest("figure").querySelector("figcaption > div")?.textContent || "Manuscript figure";
-      image.onerror = () => { target.textContent = "Figure image could not be loaded. Use Refresh preview or inspect the source."; };
-      target.replaceChildren(image);
-      const link = document.createElement("a");
-      link.href = result.preview_url; link.target = "_blank"; link.rel = "noopener";
-      link.textContent = "Open image";
-      target.append(link);
-      const b = getActiveBlock();
-      if (b?.kind === "figure" && b.file === file && draftContent.includes(source)) {
-        b.local_figure_preview = {source, url:result.preview_url};
-        const studio = document.createElement("button");
-        studio.textContent = "Figure studio"; studio.onclick = openFigureLightbox;
-        target.append(studio);
-      }
+      initializeInlineFigure(target.closest("figure"), result);
     }
   }
 
@@ -3600,7 +3817,10 @@
   function setSubpanelFilter(letter) {
     activeSubpanelFilter = (activeSubpanelFilter === letter) ? null : letter;
     renderActiveCard();
-    if (figLightboxOpen) renderFigureLightbox();
+    if (figLightboxOpen) {
+      renderFigureLightbox();
+      document.querySelector("#figureLightboxModal .fig-interactive-stage")?.focus({preventScroll:true});
+    }
     if (inspectorTab === "partner" && partnerSubTab === "figure") renderInspector();
   }
 
@@ -3624,15 +3844,17 @@
 
   function applyFigTransformToDom() {
     const transformStr = `translate(${figZoomState.x}px, ${figZoomState.y}px) scale(${figZoomState.scale})`;
-    document.querySelectorAll(".fig-zoom-target").forEach(img => {
+    const roots = [activeInlineFigure, figLightboxOpen ? document.getElementById("figureLightboxModal") : null].filter(Boolean);
+    roots.flatMap(root => [...root.querySelectorAll(".fig-zoom-target")]).forEach(img => {
       img.style.transform = transformStr;
     });
-    document.querySelectorAll(".fig-zoom-label").forEach(lbl => {
+    roots.flatMap(root => [...root.querySelectorAll(".fig-zoom-label")]).forEach(lbl => {
       lbl.textContent = `${Math.round(figZoomState.scale * 100)}%`;
     });
   }
 
-  function adjustFigZoom(delta, exactScale = null) {
+  function adjustFigZoom(delta, exactScale = null, pointer = null) {
+    const old = figZoomState.scale;
     if (exactScale !== null) {
       figZoomState.scale = exactScale;
       if (exactScale === 1) {
@@ -3642,6 +3864,11 @@
     } else {
       figZoomState.scale = Math.min(4.5, Math.max(0.6, +(figZoomState.scale + delta).toFixed(2)));
     }
+    if (exactScale !== 1) {
+      const ratio = figZoomState.scale / old, x = pointer?.x || 0, y = pointer?.y || 0;
+      figZoomState.x = x - (x - figZoomState.x) * ratio;
+      figZoomState.y = y - (y - figZoomState.y) * ratio;
+    }
     applyFigTransformToDom();
   }
 
@@ -3650,18 +3877,38 @@
     figZoomState.scale = 1;
     figZoomState.x = 0;
     figZoomState.y = 0;
-    renderActiveCard();
-    if (figLightboxOpen) renderFigureLightbox();
+    if (activeInlineFigure?.isConnected) {
+      const panel = figZoomState.images[idx], image = activeInlineFigure.querySelector("img");
+      if (!panel || !image) return;
+      image.src = panel.url;
+      image.alt = panel.label;
+      activeInlineFigure.querySelectorAll("[data-panel]").forEach(button =>
+        button.setAttribute("aria-pressed", String(Number(button.dataset.panel) === idx)));
+      applyFigTransformToDom();
+    }
+    if (figLightboxOpen) {
+      renderFigureLightbox();
+      document.querySelector("#figureLightboxModal .fig-interactive-stage")?.focus({preventScroll:true});
+    }
   }
 
   function onFigStageWheel(event) {
+    const figure = event.currentTarget.closest(".manuscript-figure");
+    if (figure) activateInlineFigure(figure);
+    if ((!figLightboxOpen && !figZoomState.inspecting) || (!event.ctrlKey && !event.metaKey)) return;
     event.preventDefault();
     const delta = event.deltaY < 0 ? 0.2 : -0.2;
-    adjustFigZoom(delta, null);
+    const box = event.currentTarget.getBoundingClientRect();
+    adjustFigZoom(delta, null, {x:event.clientX-box.left-box.width/2, y:event.clientY-box.top-box.height/2});
   }
 
   function onFigStageMouseDown(event) {
+    const figure = event.currentTarget.closest(".manuscript-figure");
+    if (figure) activateInlineFigure(figure);
+    if (!figLightboxOpen && !figZoomState.inspecting) return;
     if (event.button !== 0) return;
+    event.preventDefault();
+    if (event.pointerId !== undefined) event.currentTarget.setPointerCapture?.(event.pointerId);
     figZoomState.dragging = true;
     figZoomState.startX = event.clientX - figZoomState.x;
     figZoomState.startY = event.clientY - figZoomState.y;
@@ -3678,28 +3925,56 @@
     figZoomState.dragging = false;
   }
 
+  function onFigStageKey(event) {
+    const figure = event.currentTarget.closest(".manuscript-figure");
+    if (figure) activateInlineFigure(figure);
+    if (event.key === "Enter" && figure) { event.preventDefault(); inspectInlineFigure(figure); return; }
+    if (!figLightboxOpen && !figZoomState.inspecting) return;
+    const direction = {ArrowLeft:[32,0],ArrowRight:[-32,0],ArrowUp:[0,32],ArrowDown:[0,-32]}[event.key];
+    if (direction) {
+      event.preventDefault(); event.stopPropagation();
+      figZoomState.x += direction[0]; figZoomState.y += direction[1]; applyFigTransformToDom();
+    } else if (["+", "=", "-", "0"].includes(event.key)) {
+      event.preventDefault(); adjustFigZoom(event.key === "-" ? -0.25 : 0.25, event.key === "0" ? 1 : null);
+    } else if (event.key === "Escape" && !figLightboxOpen && figure) {
+      event.preventDefault(); event.stopPropagation(); figZoomState.inspecting = false;
+      figure.classList.remove("inspecting");
+      figure.querySelector(".inspect-figure").focus({preventScroll:true});
+    }
+  }
+
   function openFigureLightbox() {
+    if (!activeInlineFigure?.isConnected) activeInlineFigure = null;
+    figureStudioReturn = {opener:document.activeElement, scroll:document.querySelector(".focus-pane").scrollTop};
     figLightboxOpen = true;
     const modal = document.getElementById("figureLightboxModal");
     if (modal) modal.classList.add("open");
     renderFigureLightbox();
+    modal?.querySelector(".fig-interactive-stage")?.focus({preventScroll:true});
   }
 
   function closeFigureLightbox() {
     figLightboxOpen = false;
     const modal = document.getElementById("figureLightboxModal");
     if (modal) modal.classList.remove("open");
+    if (figureStudioReturn) {
+      document.querySelector(".focus-pane").scrollTop = figureStudioReturn.scroll;
+      if (figureStudioReturn.opener?.isConnected) figureStudioReturn.opener.focus({preventScroll:true});
+      figureStudioReturn = null;
+    }
   }
 
   function renderFigureLightbox() {
     const modal = document.getElementById("figureLightboxModal");
     const b = getActiveBlock();
     if (!modal || !b || !figLightboxOpen) return;
-    const imgList = getFigureImageUrlList(b);
+    const imgList = activeInlineFigure ? figZoomState.images : getFigureImageUrlList(b);
     const curImg = imgList[figZoomState.activeImgIdx] || imgList[0];
     const subpanels = extractSubpanelsInfo(b);
-    let capHtml = latexCommands(draftContent || b.content).filter(c => c.name === "caption")
-      .map(c => latexToReadableHtml(c.value || "", false, b.file)).join("<br>");
+    let capHtml = activeInlineFigure
+      ? activeInlineFigure.querySelector(".figure-caption-text").innerHTML
+      : latexCommands(draftContent || b.content).filter(c => c.name === "caption")
+        .map(c => latexToReadableHtml(c.value || "", false, b.file)).join("<br>");
     if (activeSubpanelFilter) {
       capHtml = highlightSubpanelInHtml(capHtml, activeSubpanelFilter);
     }
@@ -3722,36 +3997,38 @@
     }).join("");
 
     modal.innerHTML = `
-      <div class="fig-lightbox-dialog">
+      <div class="fig-lightbox-dialog" role="dialog" aria-modal="true" aria-label="Figure Studio">
         <div style="display:flex;flex-direction:column;background:#0f172a;padding:16px;overflow:hidden;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;color:#fff;flex-wrap:wrap;">
             <div style="font-weight:800;font-size:13.5px;">🖼 Interactive Figure Studio · ${escapeHtml(curImg ? curImg.path : b.file)}</div>
             <div style="display:flex;gap:6px;align-items:center;">
-              <button onclick="adjustFigZoom(-0.25)" style="padding:3px 9px;font-size:12px;">🔍−</button>
+              <button onclick="adjustFigZoom(-0.25)" style="padding:3px 9px;font-size:12px;">Zoom out</button>
               <span class="fig-zoom-label" style="font-size:12px;font-weight:800;min-width:46px;text-align:center;">${Math.round(figZoomState.scale * 100)}%</span>
-              <button onclick="adjustFigZoom(0.25)" style="padding:3px 9px;font-size:12px;">🔍+</button>
+              <button onclick="adjustFigZoom(0.25)" style="padding:3px 9px;font-size:12px;">Zoom in</button>
               <button onclick="adjustFigZoom(0, 2)" style="padding:3px 9px;font-size:12px;">200%</button>
-              <button onclick="adjustFigZoom(0, 1)" style="padding:3px 9px;font-size:12px;">↺ Reset</button>
+              <button onclick="adjustFigZoom(0, 1)" style="padding:3px 9px;font-size:12px;">Fit</button>
             </div>
           </div>
           <div
             class="fig-interactive-stage"
+            tabindex="0" role="group" aria-label="Figure Studio viewer"
             style="flex:1;max-height:none;background:#fff;"
             onwheel="onFigStageWheel(event)"
-            onmousedown="onFigStageMouseDown(event)"
-            onmousemove="onFigStageMouseMove(event)"
-            onmouseup="onFigStageMouseUp()"
-            onmouseleave="onFigStageMouseUp()"
+            onkeydown="onFigStageKey(event)"
+            onpointerdown="onFigStageMouseDown(event)"
+            onpointermove="onFigStageMouseMove(event)"
+            onpointerup="onFigStageMouseUp()"
+            onpointercancel="onFigStageMouseUp()"
           >
             ${curImg ? (curImg.isVectorRaw ? `
               <div style="text-align:center;padding:24px;">
                 <div style="margin-bottom:10px;font-weight:700;color:#334155;">Vector PDF/EPS Figure (${escapeHtml(curImg.path)})</div>
-                <button class="primary" onclick="runPartnerFigureAnalysis()">🖼 Render High-Res PNG Preview Now</button>
+                <button onclick="closeFigureLightbox();scheduleFigurePreviews()">Load local manuscript preview</button>
               </div>
-            ` : `<img class="fig-zoom-target" src="${curImg.url}" style="max-height:76vh;transform:translate(${figZoomState.x}px, ${figZoomState.y}px) scale(${figZoomState.scale});" />`) : ""}
+            ` : `<img class="fig-zoom-target" src="${escapeHtml(curImg.url)}" alt="${escapeHtml(curImg.label || curImg.path)}" draggable="false" style="transform:translate(${figZoomState.x}px, ${figZoomState.y}px) scale(${figZoomState.scale});" />`) : ""}
           </div>
           <div style="font-size:11.5px;color:#94a3b8;margin-top:8px;text-align:center;">
-            💡 Tip: Use mouse wheel to zoom (up to 450%) and click-drag to pan across subpanels, axes, and scale bars.
+            Ctrl + wheel to zoom; drag or use arrow keys to pan. Fit restores the whole image.
           </div>
         </div>
 
@@ -3761,7 +4038,9 @@
             <button onclick="closeFigureLightbox()" style="padding:4px 10px;font-size:12px;">✕ Close Studio (Esc)</button>
           </div>
 
-          ${subpanels.length > 0 ? `
+          ${imgList.length > 1 ? `<div class="figure-panel-list">${imgList.map((image,index) =>
+            `<button data-panel="${index}" aria-pressed="${index===figZoomState.activeImgIdx}" onclick="selectFigureImageIdx(${index})">${latexToReadableHtml(image.label || image.path)}</button>`).join("")}</div>` : ""}
+          ${!activeInlineFigure && subpanels.length > 0 ? `
             <div class="sent-map-bar">
               <span style="font-size:11px;font-weight:800;color:var(--muted);">Subpanels:</span>
               <span class="sent-map-chip ${!activeSubpanelFilter ? 'active' : ''}" onclick="setSubpanelFilter(null)">All (${subpanels.length})</span>
@@ -4051,6 +4330,7 @@
   }
 
   function renderActiveCard() {
+    window.RefinerUX?.captureInputs();
     const b = getActiveBlock();
     const body = document.getElementById("activeBody");
     const meta = document.getElementById("activeMeta");
@@ -4241,6 +4521,7 @@
       `;
       typesetMath(body);
     }
+    renderReadingMargin();
   }
 
   async function revertToOriginalSnapshot() {
@@ -4370,6 +4651,7 @@
       }
     }
     updateSourceStatus();
+    if (readingSelection) renderReadingMargin();
   }
 
   function updateSourceStatus(message) {
@@ -5488,6 +5770,9 @@
 
   async function renderInspector() {
     const pane = document.getElementById("inspectorContent");
+    if (readingSelection && document.getElementById("inspectorPane").classList.contains("collapsed")) {
+      pane.replaceChildren(); return;
+    }
     const b = getActiveBlock();
     updateToolNavigation();
     if (!b && ["source", "partner", "comment", "todo"].includes(inspectorTab)) {
@@ -6031,6 +6316,8 @@
   async function manageQuestionOption(action, qId = "") {
     const b = getActiveBlock();
     if (!b) return;
+    window.RefinerUX?.captureInputs();
+    try {
     const res = await fetch("/api/manage_question", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -6041,9 +6328,11 @@
       })
     });
     const out = await res.json();
+    if (!res.ok || !out.ok) throw new Error(out.error || "Could not update the question");
     if (out.ok) {
       b.questions = out.questions || [];
       b.removed_questions = out.removed_questions || [];
+      if (b !== getActiveBlock()) return;
       renderActiveCard();
       renderInspector();
       if (action === "remove") {
@@ -6056,6 +6345,7 @@
         showToast("Emptied removed questions list.");
       }
     }
+    } catch (error) { showToast(error.message); }
   }
 
   async function addCustomQuestionOption() {
@@ -6545,10 +6835,10 @@
       const removedQs = b.removed_questions || [];
       const chats = b.chat_history || [];
       const sentences = splitLatexIntoSentences(getEffectiveCurrentTex(b));
-      const qSentIndices = qs.map(q => matchQuestionToSentenceIdx(q, sentences));
+      const qSentIndices = qs.map(q => exactQuestionSentence(q, sentences));
       const sentCounts = sentences.map(() => 0);
       qSentIndices.forEach(sIdx => {
-        if (sIdx >= 0 && sIdx < sentCounts.length) sentCounts[sIdx]++;
+        if (sIdx !== null) sentCounts[sIdx]++;
       });
 
       const holisticCount = qs.filter(q => {
@@ -6559,7 +6849,7 @@
       const pinnedOrAnsCount = qs.filter(q => q.pinned || (q.answer && q.answer.trim())).length;
 
       const sentenceMapBarHtml = sentences.length > 0 ? `
-        <div class="sent-map-bar">
+        <details><summary>Sentence index</summary><div class="sent-map-bar">
           <span style="font-size:11px;font-weight:800;color:var(--muted);">🎯 Sentence X-Ray (Click sentence in text or chip below):</span>
           <span class="sent-map-chip ${activeSentIdx === null ? 'active' : ''}" onclick="onSentenceClick(activeSentIdx, event)">All Sentences (${qs.length})</span>
           ${sentences.map((_, si) => {
@@ -6567,7 +6857,7 @@
             return `<span class="sent-map-chip ${activeSentIdx === si ? 'active' : (c > 0 ? 'has-q' : '')}" onclick="onSentenceClick(${si}, event)" title="Click to highlight Sentence S${si + 1} in paragraph & filter questions">S${si + 1}${c > 0 ? ` · ${c}❓` : ''}</span>`;
           }).join("")}
           ${activeSentIdx !== null ? `<button style="font-size:10.5px;padding:2px 8px;margin-left:auto;" onclick="askPartnerAboutSentence(${activeSentIdx})">💬 Ask Partner About S${activeSentIdx + 1}</button>` : ""}
-        </div>
+        </div></details>
       ` : "";
 
       const optionsBankBarHtml = `
@@ -6624,7 +6914,7 @@
         </div>
 
         ${qs.map((q, qi) => {
-          const sIdx = qSentIndices[qi] || 0;
+          const sIdx = qSentIndices[qi];
           const qScope = getQuestionScope(q);
           const hasAns = Boolean(q.answer && q.answer.trim());
           const isStarred = Boolean(q.pinned);
@@ -6644,7 +6934,7 @@
           const scopeBadge = getScopeBadgeHtml(q);
           const rawQuote = (q.target_quote || sentences[sIdx] || "").trim().replace(/\s+/g, " ");
           const shortQuote = rawQuote.length > 92 ? rawQuote.slice(0, 89) + "..." : rawQuote;
-          const isPinned = (activeQuestionIdx === qi || activeSentIdx === sIdx);
+          const isPinned = (activeQuestionIdx === qi || (sIdx !== null && activeSentIdx === sIdx));
           return `
             <div
               class="q-card ${hasAns ? 'answered' : ''} ${isPinned ? 'active-q' : ''}"
@@ -6678,7 +6968,7 @@
                 </div>
               ` : ""}
 
-              ${shortQuote ? `
+              ${shortQuote && sIdx !== null ? `
                 <div
                   class="q-anchor-pill"
                   onclick='focusQuestionAnchor(${qi}, ${sIdx}, ${JSON.stringify(rawQuote.slice(0, 80))})'
@@ -6687,7 +6977,7 @@
                   <span>🎯 Refers to <strong>S${sIdx + 1}</strong>:</span>
                   <span style="font-weight:600;font-style:italic;">"${escapeHtml(shortQuote)}"</span>
                 </div>
-              ` : ""}
+              ` : qScope === "local" ? `<p>Passage changed - original target: ${escapeHtml(q.target_quote || "Not recorded")}</p>` : ""}
 
               <div class="rendered-prose" style="font-weight:700;font-size:14px;line-height:1.5;">${latexToReadableHtml(q.question || "", false)}</div>
               ${q.why_it_matters ? `<div class="rendered-prose" style="font-size:12px;color:var(--muted);font-style:italic;">Why: ${latexToReadableHtml(q.why_it_matters, false)}</div>` : ""}
@@ -6699,7 +6989,7 @@
               >${escapeHtml(q.answer || "")}</textarea>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                 <div style="display:flex;gap:5px;align-items:center;">
-                  <button style="font-size:11px;padding:3px 8px;" onclick='focusQuestionAnchor(${qi}, ${sIdx}, ${JSON.stringify(rawQuote.slice(0, 80))})'>🎯 Highlight S${sIdx + 1}</button>
+                  ${sIdx !== null ? `<button style="font-size:11px;padding:3px 8px;" onclick="openReadingQuestions(${sIdx}, this)">Read beside manuscript</button>` : ""}
                   <span style="font-size:11px;color:var(--muted);">${hasAns ? "✓ Answered & Saved" : "📌 Kept as Option"}</span>
                 </div>
                 <button class="${hasAns ? '' : 'primary'}" style="font-size:11.5px;padding:4px 10px;" onclick="saveQuestionAnswer('${escapeHtml(q.id)}', false)">
@@ -7121,6 +7411,13 @@
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
+    if (figLightboxOpen && e.key === "Tab") {
+      const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
+      const first = focusable[0], last = focusable.at(-1);
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+      return;
+    }
     if (e.key === "Escape") {
       if (projectModalOpen) {
         closeProjectModal();

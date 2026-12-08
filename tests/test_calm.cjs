@@ -13,8 +13,8 @@ const block = (index, content, status = 'unreviewed') => ({id:`${file}::block_${
   removed_questions:[],chat_history:[],grammar_suggestions:[]});
 const blocks = [block(0,'The first paragraph explains phase retrieval.','verified'),block(1,'The second paragraph explains absorption.')];
 const calls = [], errors = [];
-let questionRelease = null, lookupRelease = null, delayLookup = false, logRelease = null;
-let failSave = false;
+let questionRelease = null, lookupRelease = null, delayLookup = false, logRelease = null, delayLog = true;
+let failSave = false, failAnswer = false;
 let figureReply = 'missing';
 let onLogStarted;
 const logStarted = new Promise(resolve => onLogStarted = resolve);
@@ -27,7 +27,7 @@ const server = http.createServer((req,res) => {
 async function main() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   const browser = await chromium.launch({headless:true,args:['--no-sandbox']});
-  const context = await browser.newContext({viewport:{width:1600,height:1100}});
+  const context = await browser.newContext({viewport:{width:1600,height:1100},reducedMotion:'reduce'});
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url()), body = route.request().postDataJSON?.bind(route.request());
     calls.push(url.pathname);
@@ -49,19 +49,35 @@ async function main() {
       else { b.content = input.content; b.content_hash = hash(input.content); b.status = input.status; data = {ok:true}; }
     }
     else if (url.pathname === '/api/save_question_answer') {
+      if (failAnswer) {await route.fulfill({status:409,json:{error:'Answer revision changed'}});return;}
       const input = body(), b = blocks[input.block_index], q = b.questions.find(q => q.id === input.question_id);
       assert.equal(input.expected_source_hash,b.content_hash); assert.equal(input.expected_revision,q.answer_revision);
       q.answer = input.answer; q.answer_revision++;
       data = {ok:true,updated_revision:q.answer_revision,questions:b.questions};
+    } else if (url.pathname === '/api/manage_question') {
+      const input = body(), b = blocks.find(b => b.id === input.block_id);
+      if (input.action === 'remove') {
+        b.removed_questions.push(b.questions.find(q => q.id === input.question_id));
+        b.questions = b.questions.filter(q => q.id !== input.question_id);
+      } else if (input.action === 'add_custom') {
+        b.questions.push({id:'demo-example',question:input.question,target_quote:input.target_quote,category:input.category,scope:input.scope,answer:'',answer_revision:0});
+      }
+      data = {ok:true,questions:b.questions,removed_questions:b.removed_questions};
+    } else if (url.pathname.startsWith('/api/mock-image/')) {
+      await route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../demo/figures',
+        url.pathname.endsWith('/a') ? 'stepping_stones_view.png' : 'citations_panel.png'))}); return;
     } else if (url.pathname === '/api/figure_preview') {
       if (figureReply === 'missing') {
         await route.fulfill({status:404,contentType:'text/html',body:'<!DOCTYPE html><h1>Unknown endpoint</h1>'});
         return;
       }
       assert.equal(body().file,file);
-      data = {ok:true,preview_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6vWQAAAAASUVORK5CYII='};
+      data = {ok:true,preview_url:'/api/mock-image/a',panels:[
+        {path:'stepping_stones_view.png',url:'/api/mock-image/a'},
+        {path:'citations_panel.png',url:'/api/mock-image/b'},
+      ]};
     } else if (url.pathname === '/api/compile') data = {success:false,file,mode:'section',log:'Fixture compile issue',error_info:{message:'Fixture error'}};
-    else if (url.pathname === '/api/qa_log') {await new Promise(resolve => {logRelease = resolve;onLogStarted();}); data = {markdown:'Late log'};}
+    else if (url.pathname === '/api/qa_log') {if (delayLog) {await new Promise(resolve => {logRelease = resolve;onLogStarted();});delayLog=false;} data = {markdown:'Late log'};}
     else if (url.pathname === '/api/chapter_overview') data = {sections:[{blocks}]};
     else if (url.pathname === '/api/daily_progress') data = {count:0,goal:5};
     else if (url.pathname.includes('llm_')) throw new Error('Unexpected inference: '+url.pathname);
@@ -278,13 +294,91 @@ async function main() {
     assert.notEqual(await page.locator('#userCommentInput').inputValue(),'Note attached to this passage.');
     console.log('PASS outside-click menus and passage-linked Notes action');
 
+    blocks[0] = block(0,'The stepping stone represents a paragraph. The next sentence continues the argument.');
+    blocks[0].questions = [
+      {id:'margin-one',question:'What does a stepping stone represent?',target_quote:'stepping stone represents',scope:'local',answer:'',answer_revision:0},
+      {id:'margin-two',question:'How does that help navigation?',target_quote:'stepping stone represents',scope:'local',answer:'',answer_revision:0},
+      {id:'margin-thesis',question:'What is the thesis contribution?',target_quote:'stepping stone represents',scope:'thesis',answer:'',answer_revision:0},
+    ];
+    await page.evaluate(async () => {await reloadCurrentFile(0);setMode('view');closeInspector();});
+    const marker = page.locator('#proseContainer .review-marker');
+    assert.equal(await marker.count(),1);
+    await marker.focus(); await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#readingMargin .reading-question').count(),2);
+    assert.equal(await page.locator('#inspectorPane').isVisible(),false);
+    const geometry = () => page.evaluate(() => ({
+      prose:proseContainer.getBoundingClientRect().width,
+      note:document.querySelector('.reading-question-text').getBoundingClientRect().top,
+      sentence:document.getElementById('prose_sent_0').getBoundingClientRect().top,
+      right:readingMargin.getBoundingClientRect().left >= proseContainer.getBoundingClientRect().right,
+      scroll:document.querySelector('.focus-pane').scrollTop,
+    }));
+    const initialGeometry = await geometry();
+    assert.ok(initialGeometry.right);
+    const stackAligned = () => page.evaluate(() => {
+      const card = document.getElementById('activeCardEl').getBoundingClientRect();
+      return [...document.querySelectorAll('.quest-bar,#calmRail,.active-footer,.context-card')]
+        .filter(el => el.getClientRects().length).every(el => {
+          const box=el.getBoundingClientRect();
+          return Math.abs(box.left-card.left)<1 && Math.abs(box.right-card.right)<1;
+        });
+    });
+    assert.ok(await stackAligned(),'Reading controls and neighboring passages align with the expanded manuscript');
+    assert.ok(Math.abs(initialGeometry.note-initialGeometry.sentence)<8,JSON.stringify(initialGeometry));
+    await page.locator('#reading-answer-margin-one').click();
+    await page.locator('#q_ans_margin-one').fill('It represents a paragraph, not a review task.');
+    await page.locator('#reading-answer-margin-two').click();
+    assert.equal(await page.locator('#readingMargin textarea').count(),1);
+    await page.locator('#reading-answer-margin-one').click();
+    assert.equal(await page.locator('#q_ans_margin-one').inputValue(),'It represents a paragraph, not a review task.');
+    failAnswer = true;
+    await page.locator('#readingMargin').getByRole('button',{name:'Save answer',exact:true}).click();
+    await page.waitForFunction(() => document.querySelector('#readingMargin .calm-answer-status')?.textContent.includes('Conflict'));
+    assert.ok(await page.locator('#q_ans_margin-one').isVisible());
+    failAnswer = false;
+    await page.locator('#readingMargin').getByRole('button',{name:'Save answer',exact:true}).click();
+    await page.locator('#readingMargin .saved-reading-answer').waitFor();
+    assert.equal(await page.locator('#readingMargin textarea').count(),0);
+    assert.equal(blocks[0].questions[0].answer,'It represents a paragraph, not a review task.');
+    assert.equal(blocks[0].content,'The stepping stone represents a paragraph. The next sentence continues the argument.');
+    assert.equal((await geometry()).prose, initialGeometry.prose);
+    assert.equal((await geometry()).scroll, initialGeometry.scroll);
+    await page.locator('#navReview').click();
+    assert.equal(await page.locator('#readingMargin').count(),0);
+    assert.ok(await stackAligned(),'Reading controls remain aligned when a tool replaces the margin');
+    assert.equal(await page.locator('#q_ans_margin-one').inputValue(),blocks[0].questions[0].answer);
+    await page.evaluate(() => closeInspector());
+    await marker.click();
+    await page.setViewportSize({width:700,height:768});
+    await page.waitForFunction(() => document.getElementById('prose_sent_0').nextElementSibling?.id === 'readingMargin');
+    await page.locator('#reading-answer-margin-two').click();
+    await page.locator('#q_ans_margin-two').fill('A draft that survives switching tools.');
+    await page.locator('#navSource').click();
+    assert.equal(await page.locator('#readingMargin').count(),0);
+    await page.evaluate(() => closeInspector());
+    await marker.click();
+    await page.locator('#reading-answer-margin-two').click();
+    assert.equal(await page.locator('#q_ans_margin-two').inputValue(),'A draft that survives switching tools.');
+    await page.setViewportSize({width:1600,height:1100});
+    await page.evaluate(() => onEditorInput(getActiveBlock().content + '\n\n' + String.raw`\begin{figure}\caption{Shared margin test}\end{figure}`));
+    assert.equal(await page.locator('#readingMargin').count(),1);
+    assert.equal(await page.locator('#q_ans_margin-two').inputValue(),'A draft that survives switching tools.');
+    await page.locator('#readingMargin [data-question="margin-two"]').getByRole('button',{name:'Dismiss',exact:true}).click();
+    await page.waitForFunction(() => !getActiveBlock().questions.some(q => q.id === 'margin-two'));
+    assert.ok(blocks[0].removed_questions.some(q => q.id === 'margin-two'));
+    await page.evaluate(() => onEditorInput('The revised paragraph no longer contains that wording.'));
+    assert.match(await page.locator('#readingMargin').textContent(),/Passage changed/);
+    assert.equal(await page.locator('.review-marker').count(),0);
+    await page.evaluate(() => {onEditorInput(getActiveBlock().content);closeReadingMargin();});
+    console.log('PASS shared-scroll anchored questions, one answer editor, conflict retention, saved answers, narrow fallback and changed passage');
+
     await page.evaluate(() => {
       const base = allBlocks[0];
       allBlocks = [
         {...base,id:'table',index:0,kind:'table',status:'verified',questions:[],
           content:String.raw`\begin{table}\caption{Sample table}\begin{tabular}{cr}Sample & Value\\2 & $3$\\\end{tabular}\end{table}`},
         {...base,id:'figure',index:1,kind:'figure',status:'needs_work',questions:[],
-          content:String.raw`\begin{figure}\caption{Sample figure}\end{figure}`},
+          content:String.raw`\begin{figure}\includegraphics{figures/stepping_stones_view.png}\includegraphics{figures/citations_panel.png}\caption{(a) Manuscript navigation. (b) Citation details.}\label{fig:inspection}\end{figure}`},
       ];
       setFilter('table');
     });
@@ -298,13 +392,43 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#proseContainer .figure-visual')?.textContent.includes('Restart Cowriter'));
     assert.doesNotMatch(await page.locator('#proseContainer .figure-visual').textContent(),/Unexpected token|DOCTYPE/);
     figureReply = 'image';
-    await page.locator('#proseContainer').getByRole('button',{name:'Refresh preview',exact:true}).click();
+    const figure = page.locator('#proseContainer .manuscript-figure'), stage = figure.locator('.fig-interactive-stage');
+    await figure.getByRole('button',{name:'Refresh preview',exact:true}).click();
     await page.waitForFunction(() => document.querySelector('#proseContainer .figure-visual img')?.naturalWidth > 0);
-    assert.ok(await page.evaluate(() => {
-      const figure = document.querySelector('#proseContainer figure');
-      return figure.querySelector('figcaption').getBoundingClientRect().right <= figure.querySelector('img').getBoundingClientRect().left;
-    }));
-    console.log('PASS stale-backend HTML error, successful preview retry and left caption');
+    const captionBox = await figure.locator('figcaption').boundingBox(), stageBox = await stage.boundingBox();
+    assert.ok(captionBox.y >= stageBox.y + stageBox.height);
+    assert.ok(Math.abs(captionBox.x-stageBox.x)<2);
+    await figure.getByRole('button',{name:'Inspect figure',exact:true}).click();
+    await figure.getByRole('button',{name:'200%',exact:true}).click();
+    const transform = () => figure.evaluate(el => {const s=inlineFigureStates.get(el);return {scale:s.scale,x:s.x,y:s.y,panel:s.activeImgIdx};});
+    assert.equal((await transform()).scale,2);
+    assert.deepEqual(await figure.locator('figcaption').boundingBox(),captionBox);
+    const beforeZoom = await transform();
+    const box = await stage.boundingBox(), point = {x:Math.round(box.x+box.width*.7),y:Math.round(box.y+box.height*.4)};
+    await stage.dispatchEvent('wheel',{clientX:point.x,clientY:point.y,deltaY:-100,ctrlKey:true});
+    const afterZoom = await transform();
+    const pointerX = point.x-box.x-box.width/2;
+    assert.ok(Math.abs((pointerX-beforeZoom.x)/beforeZoom.scale-(pointerX-afterZoom.x)/afterZoom.scale)<0.01,
+      JSON.stringify({box,point,beforeZoom,afterZoom}));
+    await stage.focus(); await page.keyboard.press('ArrowRight');
+    assert.equal((await transform()).x,afterZoom.x-32);
+    await figure.getByRole('button',{name:'(b) Citation details.',exact:true}).click();
+    await figure.getByRole('button',{name:'Fit',exact:true}).click();
+    assert.deepEqual(await transform(),{scale:1,x:0,y:0,panel:1});
+    const studioButton = figure.getByRole('button',{name:'Open Figure Studio',exact:true});
+    await studioButton.click();
+    const beforeStudioScroll = await page.evaluate(()=>document.querySelector('.focus-pane').scrollTop);
+    await page.locator('#figureLightboxModal [aria-pressed=true]').waitFor();
+    assert.match(await page.locator('#figureLightboxModal img').getAttribute('src'),/mock-image\/b/);
+    await page.keyboard.press('Escape');
+    assert.ok(await studioButton.evaluate(el=>el===document.activeElement));
+    assert.equal(await page.evaluate(()=>document.querySelector('.focus-pane').scrollTop),beforeStudioScroll);
+    await page.setViewportSize({width:700,height:768});
+    await page.waitForFunction(()=>{const f=document.querySelector('#proseContainer figure');return f.querySelector('figcaption').getBoundingClientRect().top>=f.querySelector('.figure-visual').getBoundingClientRect().bottom;});
+    await stage.focus();await page.keyboard.press('+');await page.keyboard.press('ArrowDown');await page.keyboard.press('0');
+    assert.deepEqual(await transform(),{scale:1,x:0,y:0,panel:1});
+    await page.setViewportSize({width:1600,height:1100});
+    console.log('PASS main-column image, caption below, pointer-centred zoom, keyboard pan/Fit, panel selection, studio return and narrow stacking');
     await page.evaluate(() => {allBlocks = allBlocks.slice(1); setFilter('table');});
     assert.equal(await page.locator('#steppingStones button').count(),0);
     assert.match(await page.locator('#activeBody').textContent(),/No blocks/);
@@ -323,6 +447,37 @@ async function main() {
     assert.ok(await page.locator('#navReview').isVisible());
     assert.deepEqual(errors,[]);
     console.log('PASS narrow and 200%-equivalent reflow; no browser errors');
+    await page.setViewportSize({width:1600,height:1100});
+    await page.evaluate(() => closeInspector());
+    for (const id of ['navSource','navReview','navModels','navContext','navCitations','navPdf','navNotes']) {
+      await page.locator('#'+id).click();
+      assert.equal(await page.locator('#inspectorPane').isVisible(),true,id);
+      assert.equal(await page.locator('#'+id).getAttribute('aria-expanded'),'true',id);
+      await page.locator('#'+id).click();
+      assert.equal(await page.locator('#inspectorPane').isVisible(),false,id);
+      assert.equal(await page.locator('#'+id).getAttribute('aria-expanded'),'false',id);
+    }
+    for (const name of ['Figures','Revision Plan','Grammar','LaTeX Diagnostics','Tasks 0','Backups']) {
+      await page.locator('#toolsBtn').click();
+      await page.locator('#toolsMenu').getByRole('button',{name,exact:true}).click();
+      assert.equal(await page.locator('#inspectorPane').isVisible(),true,name);
+      await page.locator('#toolsBtn').click();
+      await page.locator('#toolsMenu').getByRole('button',{name,exact:true}).click();
+      assert.equal(await page.locator('#inspectorPane').isVisible(),false,name);
+    }
+    await page.locator('#navSource').click();
+    const sourceToggleDraft = await page.locator('#sourceEditor').inputValue();
+    await page.locator('#sourceEditor').fill(sourceToggleDraft+'\n% retained after toggling');
+    await page.locator('#navSource').click();await page.locator('#navSource').click();
+    assert.equal(await page.locator('#sourceEditor').inputValue(),sourceToggleDraft+'\n% retained after toggling');
+    await page.locator('#sourceEditor').fill(sourceToggleDraft);
+    await page.locator('#navReview').click();
+    assert.equal(await page.locator('#inspectorPane').isVisible(),true);
+    assert.equal(await page.locator('#inspectorHeading').textContent(),'AI Review');
+    assert.equal(await page.locator('#navSource').getAttribute('aria-expanded'),'false');
+    await page.locator('#navReview').click();
+    assert.deepEqual(errors,[]);
+    console.log('PASS all primary/menu tool choices toggle, different tools switch, source drafts survive');
     await page.screenshot({path:'/tmp/refiner-ui-test/calm-ui.png',fullPage:true});
     console.log('All calm UI browser regressions passed.');
   } finally {await browser.close();server.close();}

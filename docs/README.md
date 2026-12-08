@@ -27,8 +27,15 @@ Cowriter's core server and LaTeX parser use only the Python standard library (te
 
 Inline procedural/vector figure previews also require Poppler's `pdftoppm`
 (`poppler-utils` on Debian/Ubuntu). They compile locally without an AI request;
-ordinary raster images display directly. Captions sit left of the image when
-space permits and below it on narrow layouts. Source remains unchanged.
+ordinary raster images display directly. Images fill the main reading column,
+with captions directly below at every screen size. No caption gutter is reserved.
+**Inspect figure** or clicking the image enables zoom and pan without moving
+the caption. Use **Zoom out**, **Zoom in**, **200%**, and **Fit**; drag or use
+arrow keys to pan, and Ctrl+wheel to zoom about the pointer. Ordinary wheel
+scrolling still scrolls the manuscript. **Open Figure Studio** opens the larger
+split view; Escape returns focus and reading position to the same figure and panel.
+Panel buttons use manuscript descriptions when available, otherwise filenames.
+These controls do not depend on AI analysis. Source remains unchanged.
 After backend updates, restart Cowriter as well as refreshing the browser.
 If a preview reports that the running server lacks the endpoint, it is an
 outdated server, not a LaTeX compilation error. Install any reported missing
@@ -67,6 +74,9 @@ For documents in a subdirectory, previews and repairs also search beside the sel
 In Tools → LaTeX Diagnostics, review a validated repair's diff before applying it. Cowriter retains per-project backups from before the first and latest approved isolated repairs. The restore controls can restore the latest repair's files or all AI-repaired project files; they refuse to overwrite files edited since the repair or last restore. Quick AI suggestions are placed in the draft for review rather than applied automatically; manually saved drafts do not create these repair restore points.
 
 The top bar provides **AI Review**, **Context**, **Citations**, **PDF**, and **Tools**.
+Click an active tool again to close its right-hand panel; click a different tool
+to switch directly. This also applies to **Notes** and the choices inside **Tools**.
+Closing a panel retains unsaved drafts.
 **LaTeX Source** edits the exact active passage, sharing Quick Edit's draft
 and save/recovery behavior. **Workspace View → Appearance** offers Follow Light/Dark,
 White, Black, Forest, Midnight and Parchment; selection persists independently
@@ -79,7 +89,25 @@ custom column types, longtable/tabularx and malformed drafts show a source/PDF
 fallback instead of invented cells. **Show LaTeX** preserves the exact environment.
 The [Tufte CSS](https://edwardtufte.github.io/tufte-css/) inspiration is limited to
 reading typography and integrated evidence; no external stylesheet or fonts are
-required, and optional margin-note infrastructure is not introduced.
+required.
+
+Sentence question markers open a right-hand reading margin sharing the manuscript's
+scroll. Figures and captions stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
+the saved answer folds under the question without changing the manuscript.
+Only one answer editor opens at a time; switching tools retains its recovery draft.
+Opening **AI Review** replaces the margin with generation, lens and saved-answer
+controls. Its sentence index is available in a disclosure, not a row of always-visible
+chips. Select an unmarked sentence for **Ask about this sentence**.
+
+This prototype places local questions only when their saved quote matches uniquely.
+Insertions before the quote do not change its identity. Missing or ambiguous targets
+are labelled **Passage changed**, rather than attached by guessed sentence numbers.
+Reattachment controls and section-heading/document-overview placement are deferred;
+section and thesis questions remain explicitly scoped in AI Review.
+On narrow screens or with side panels hidden, the active note appears directly
+after its sentence. Clicking the same marker or **Close** hides it.
+The stepping stones, progress area, neighboring passages and bottom action bar
+share the manuscript's width and alignment as the reading area shifts.
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.
 
@@ -91,6 +119,7 @@ The same panel can install a named Python package with pip after explicit confir
 | Launcher | Bash | Prints the active local URL |
 | PDF and isolated repair | TeX Live, BibTeX, and functioning Linux bubblewrap namespaces | Install XeLaTeX, LuaLaTeX, or Biber when the manuscript needs them |
 | EPS conversion | Ghostscript (executable or library) and bubblewrap | PDF figures need no EPS conversion |
+| Procedural/vector figure previews | PDF prerequisites plus Poppler (`pdftoppm`) | Compiled locally for visible manuscript figures |
 | Experimental ChatGPT sign-in | `cryptography` and provider authorization | Check eligibility separately |
 | Other AI backends | A provider credential, authorized VS Code bridge, or compatible inference endpoint | Core editing can continue without AI |
 | Voice transcription | `faster-whisper` and a transcription model | Optional |

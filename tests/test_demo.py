@@ -23,6 +23,10 @@ def test_local_figure_resolves_beside_source_without_ai_or_tex(monkeypatch, tmp_
     monkeypatch.setattr(server, "run_pdflatex_isolated", lambda *args, **kwargs: pytest.fail("Raster image must not compile"))
     result = server.render_figure_preview("chapter/main.tex", r"\begin{figure}\includegraphics{plot}\caption{Local}\end{figure}")
     assert result["preview_url"] == "/api/figure/chapter/plot.png"
+    (tmp_path / "chapter/second.png").write_bytes(b"fixture")
+    result = server.render_figure_preview("chapter/main.tex", r"\begin{figure}\includegraphics{plot}\includegraphics{second}\caption{Two panels}\end{figure}")
+    assert [panel["path"] for panel in result["panels"]] == ["chapter/plot.png", "chapter/second.png"]
+    assert result["preview_url"] == result["panels"][0]["url"]
     with pytest.raises(ValueError, match="complete figure"):
         server.render_figure_preview("chapter/main.tex", r"\begin{figure}Unfinished")
 

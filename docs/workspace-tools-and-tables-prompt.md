@@ -1,5 +1,81 @@
 # Implementation prompt: clearer tools, restored appearance, and real tables
 
+## Current figure and review-note specification
+
+This section supersedes earlier proposals for figures in a right-hand drawer or
+captions in either margin. **Images stay in the main manuscript column; captions
+are directly underneath at every viewport size.** Only review questions use
+the right margin, with the same manuscript scroll and an inline narrow-screen
+fallback. Do not reserve empty horizontal space for captions.
+When the manuscript shifts left or changes width, move its stepping stones,
+progress/recovery area, neighboring passages and bottom action bar with it.
+Use one shared reading-stack width/alignment rather than centering these parts
+independently.
+
+### Illustrated first-user guide
+
+Write connected prose under short descriptive headings. Begin each lesson with
+an actual interface control, one action, and its visible result. Keep the main
+text understandable with question notes closed. Preserve scientific meaning,
+LaTeX commands, citations, labels, and cross-references.
+
+Use only supplied/project assets, near their meaningful prose references.
+Reuse the image and caption from each LaTeX figure, retaining their semantic
+`figure`/`figcaption` association and useful alt text. Fit the image without
+distorting its aspect ratio; allow enlargement for fine detail. Keep captions
+smaller but readable, explaining what to notice rather than repeating the prose.
+Retain an existing number when available; do not invent document-wide figure
+numbers from local block order. Preserve source labels and PDF numbering.
+An unavailable image leaves a compact error and the original caption.
+
+### Interactive figure inspection
+
+Reconnect existing Figure Studio and zoom/pan logic rather than adding an
+independent viewer. The normal view exposes **Inspect figure**; clicking the
+image or using Enter also enables inspection in place. Provide **Zoom out**,
+percentage, **Zoom in**, **200%**, **Fit**, and **Open Figure Studio**.
+Zoom only the image, never its caption or surrounding text. Ctrl+wheel keeps the
+point under the pointer fixed; ordinary scrolling remains available. Dragging
+and arrow keys pan; Fit restores the complete image. Keep selected panels
+and controls independent of AI figure analysis.
+
+Use panel descriptions from manuscript captions, with filenames as fallback.
+Selecting a panel updates its image and selected caption control. A composite
+image without separate panel assets must not acquire invented crops.
+Studio reuses the active figure/panel. Escape or Close returns keyboard focus
+and the manuscript scroll position. Keep the studio usable at narrow widths.
+
+### Exact implementation entry points
+
+- `cowriter/index.html`: `renderFigureProjection`, `loadVisibleFigurePreviews`,
+  `initializeInlineFigure`, and `figurePanelDescriptions` project LaTeX figures.
+  `adjustFigZoom`, `onFigStageWheel`, `onFigStageMouseDown`,
+  `onFigStageMouseMove`, `onFigStageKey`, `selectFigureImageIdx`, and
+  `renderFigureLightbox` implement shared inspection controls.
+- `cowriter/server.py`: `resolve_figure_files` and `render_figure_preview`
+  resolve source-relative assets and compile local vector/procedural previews.
+  Multiple supplied image assets are returned as selectable panels, without AI.
+- `cowriter/calm.css`: manuscript figure, inspection toolbar, question margin,
+  and responsive studio styles.
+- `cowriter/index.html`: `exactQuestionSentence` and `renderReadingMargin`
+  anchor local questions conservatively. `cowriter/calm.js` owns answer recovery
+  and revision-checked saving; do not introduce a second answer store.
+- `demo/ch2_Body/main.tex`: the stepping-stones example question and two
+  supplied screenshots in `fig:inspection-demo` teach these interactions.
+- `tests/test_calm.cjs`, `tests/test_manuscript.cjs`, and `tests/test_demo.py`:
+  browser geometry/interactions, source projection, and real local compilation.
+
+### Acceptance
+
+With the normal demo launcher, open the two supplied screenshot panels.
+Select (a), inspect at 200%, and pan with pointer and keyboard. Confirm that
+the caption stays underneath at its original font size and position. Select
+(b), choose Fit, and verify the whole image. Open Studio and close with Escape;
+verify panel, focus, and reading-position preservation. Repeat at narrow width.
+Test a missing asset, caption retention, and zero implicit AI calls.
+The spider-hair/human-tooth assets are not present in this checkout; validate
+those specific scientific images separately when they are supplied.
+
 ## Objective
 
 Refine the current manuscript-first Cowriter implementation, rather than replacing
@@ -138,6 +214,11 @@ Keep a compact primary action group near **Tools**:
 
 Keep Outline and project/document navigation available on the other side.
 Do not reproduce all these destinations as another row of inspector tabs.
+All tool choices toggle: clicking the active choice closes the right-hand panel;
+clicking another switches to it. Apply this to primary tools, Notes, and Tools
+menu items. Retain drafts and expose expanded state on the primary buttons.
+Use `toggleInspector` for these user choices, keeping `setInspector` as an
+explicit open operation for contextual/programmatic actions.
 At 1366px, AI Review, Citations and Tools must be visible without opening a menu.
 Use text labels with restrained icons; an AI icon alone is not sufficient.
 
@@ -174,8 +255,8 @@ focus, or Escape; keep their own controls usable.
 Render figures inline, including figures inside grouped passages. Display
 ordinary images directly and compile procedural/vector figures locally using
 the project preamble and existing sandbox, then convert with Poppler. Never
-invoke AI automatically. Place captions left of the image when space permits,
-otherwise below it. Preserve exact source and show actionable dependency,
+invoke AI automatically. Place captions underneath at all widths.
+Preserve exact source and show actionable dependency,
 server-version, and compiler errors with an explicit retry.
 
 Models & Activity must retain model/provider selection, connection diagnostics,
