@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Read-only local readiness checks for Cowriter Studio."""
 
+from __future__ import annotations
+
 import argparse
 import ctypes.util
 import errno
