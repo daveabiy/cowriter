@@ -15,10 +15,10 @@ their own prerequisites.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/hero_workspace.png}
-  \caption{Full Studio workspace showing the document outline, LaTeX editor,
-    and inspector. The screenshots in this guide show an example project.
-    Use the filenames in this guide when following the bundled demo.}
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/current-workspace.png}
+  \caption{The bundled demo in Read mode, with the document outline, passage
+    controls, and Project review. Some captures predate the latest toolbar
+    labels; follow the control names in the text.}
   \label{fig:studio}
 \end{figure}
 
@@ -45,3 +45,17 @@ COWRITER_PROJECT="$practice_dir" ./run.sh --fg
 \end{verbatim}
 The editor and local bibliography work without AI credentials. PDF preview
 uses TeX Live, BibTeX for this manuscript, and a supported sandbox.
+
+\subsection{Turn a Jupyter notebook into a LaTeX project}
+Open the folder containing the notebook, then choose
+\textbf{Convert notebook to LaTeX} in the project dialog. Cowriter opens the
+generated project for editing and PDF compilation. From the repository root,
+the same conversion is available on the command line:
+\begin{verbatim}
+python notebook_to_latex.py analysis.ipynb \
+  --output analysis_latex --code appendix --tables latex
+\end{verbatim}
+The exporter uses saved notebook content without running cells or sending
+the notebook to a model. It writes editable LaTeX, saved figures and tables,
+code files, and a manifest. Use an empty folder or an existing Cowriter
+export. Re-export preserves hand edits by writing new drafts alongside them.

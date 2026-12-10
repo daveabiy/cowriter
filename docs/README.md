@@ -78,9 +78,25 @@ Click an active tool again to close its right-hand panel; click a different tool
 to switch directly. This also applies to **Notes** and the choices inside **Tools**.
 Closing a panel retains unsaved drafts.
 **LaTeX Source** edits the exact active passage, sharing **Edit**'s draft
-and save/recovery behavior. **Workspace View → Appearance** offers Follow Light/Dark,
+and save/recovery behavior. **Show in Live Render** highlights the sentence at
+the source caret. In Live Render, select text and choose **Go to LaTeX**, or
+focus a sentence and press **Alt+Enter**, to select its source.
+**Show passage in PDF** compiles the saved file or, for unsaved edits, a PDF
+preview of just the draft block. Return from PDF with **Go to LaTeX** or
+**Go to Live Render**. These buttons link the active passage, not arbitrary
+positions clicked inside the PDF.
+
+**View → Appearance** offers Follow Light/Dark,
 White, Black, Forest, Midnight and Parchment; selection persists independently
-of **Workspace View → Layout → Hide/Restore side panels** (Alt+Z).
+of **View → Layout → Hide/Restore side panels** (Alt+Z).
+
+**View → Reading size** offers **Section**, **Passage**, and **Single block**.
+Independently, **View → Layout → Two-pane** puts the next block alongside the
+active block. Use **Choose block** to pin a read-only reference from any project
+file, or **Follow next block** to resume sequential reading. The left pane
+retains its normal edit and save controls. On narrow workspaces, the reference
+stacks underneath it. Pins are kept while navigating in the current project,
+not across project switches or reloads. **Restart** is a separate toolbar button.
 
 Tables have **T** indicators and their own filter; figures retain **F**. The reading
 projection supports a single basic `tabular` inside a table float, `l/c/r/p{...}`
@@ -173,8 +189,9 @@ public remote. Disabling auto-export leaves the existing file in place.
 This one-way snapshot does not import questions from Git, sync review state,
 or serve as input to the Phase 4 evaluator.
 
-For a Figure block, **Figure review** below the caption opens **Tools → Figures**
-without calling a model. Select **Analyze Figure & Caption** to get clarifying
+For a Figure block, choose **Inspect figure → Figure & caption review**, or
+**Figure review** below the caption, to open **Tools → Figures** without
+calling a model. Select **Analyze Figure & Caption** to get clarifying
 questions, caption checks, and suggestions for connecting the figure to the
 prose. Cowriter labels text-only results when the image was not sent.
 
@@ -188,17 +205,22 @@ after its sentence. Clicking the same marker or **Close** hides it.
 Use **Previous** or **Next** above the manuscript, or open **Block N of M**
 for a direct jump. **Passage details** shows the reading estimate and opens
 neighboring previews on request. To suppress previews entirely, use
-**Workspace View → Layout**. The upper navigation and bottom action bar stay
+**View → Layout**. The upper navigation and bottom action bar stay
 aligned with the manuscript as it shifts.
 
 The passage toolbar offers **Read**, **Edit**, **AI Review**, **Grammar**,
 **Tasks**, and **Context**. **Add passage** is in the bottom action bar.
 Opening Context looks up related passages locally; **Compare with AI** is
-separate. The block navigation row shows the running or paused timer and
-**Reviewed today**. Click the review count to change its default target of
-five blocks.
+separate. The block navigation row shows **Reviewed today** and **Focus
+session** beside **Project review**. Click the review count to change its
+default target of five blocks.
 
-Open **Writing session** beside **Workspace View** to choose a small list in
+At the last block, **Next section** becomes available once all blocks in the
+current file are marked reviewed. It opens the next file in outline order.
+The **<** and **>** buttons beside the **File** selector move between sections
+in outline order at any time, without waiting for review completion.
+
+Open **Writing session** in the top bar to choose a small list in
 **My Day**. **Planned** (also **Tools → Tasks**) shows all project tasks, with
 dated and undated work separate. The **Tasks** and **Planned** badges count
 all open project tasks; **My Day** counts open tasks selected for today.
@@ -228,9 +250,11 @@ again to close it without losing your draft. Review counts show marked content
 blocks, not writing completeness. Desktop alerts require browser permission
 and enabled reminders; Cowriter must remain open.
 
-Open **Writing session → Focus** for an unassigned timer, or choose **Focus on
-task** from My Day or Planned. Set writing and break lengths, then start
-explicitly. Pause and resume work across reloads in the same browser profile.
+Open **Focus session** from the manuscript (or **Writing session → Focus**)
+for an unassigned timer, or choose **Focus on task** from My Day or Planned.
+Set writing and break lengths, then start explicitly. The manuscript button
+shows the countdown and reopens the timer controls. Pause and resume work
+across reloads in the same browser profile.
 When writing time ends, choose a break, enter an extension, or finish. The
 timer never completes a task for you. If you switch projects, you can keep the
 timer with the original project, pause it, or cancel the switch. Timer-end

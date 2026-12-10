@@ -7,11 +7,15 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const hash = text => crypto.createHash('sha1').update(text.trim()).digest('hex').slice(0,10);
 const file = 'chapter_test/sections/test.tex';
+const referenceFile = 'chapter_test/sections/reference.tex';
 const block = (index, content, status = 'unreviewed') => ({id:`${file}::block_${index}`,index,file,content,content_hash:hash(content),
   start_line:index*3+1,end_line:index*3+1,kind:'paragraph',status,comment:'',prof_comment:'',todos:[],citations:[],labels:[],refs:[],
   questions:[{id:`q${index}`,question:`Why does paragraph ${index+1} matter?`,answer:'',answer_revision:0,scope:'local',category:'Reader'}],
   removed_questions:[],chat_history:[],grammar_suggestions:[]});
 const blocks = [block(0,'The first paragraph explains phase retrieval.','verified'),block(1,'The second paragraph explains absorption.')];
+const referenceBlocks = [Object.assign(block(0,'The reference file contains independent evidence.'), {
+  id:`${referenceFile}::block_0`, file:referenceFile,
+})];
 const calls = [], errors = [];
 let questionRelease = null, lookupRelease = null, delayLookup = false, logRelease = null, delayLog = true;
 let modelSettingsSaved = null;
@@ -20,6 +24,8 @@ let failTaskSave = false, projectTasks = [], projectId = 'isolated-browser-test'
 let contextResult = 'matches';
 const contextRequests = [];
 let figureReply = 'missing';
+let linkedPdfRequest = null;
+let linkPdfFixture = false;
 let thesisQuestions = [];
 let autoExportQuestions = false;
 let thesisProvider = 'local_vllm';
@@ -41,7 +47,7 @@ async function main() {
     const url = new URL(route.request().url()), body = route.request().postDataJSON?.bind(route.request());
     calls.push(url.pathname);
     let data = {};
-    if (url.pathname === '/api/structure') data = {repository_id:projectId,chapters:[{id:'chapter_test',files:[file],todo_md:'A read-only chapter checklist.'}]};
+    if (url.pathname === '/api/structure') data = {repository_id:projectId,chapters:[{id:'chapter_test',files:[file,referenceFile],todo_md:'A read-only chapter checklist.'}]};
     else if (url.pathname === '/api/project') data = {project_name:'Fixture manuscript'};
     else if (url.pathname === '/api/project/open') projectId = body().path === 'return-project' ? 'isolated-browser-test' : 'other-browser-project';
     else if (url.pathname === '/api/llm_status') data = {online:true,available_models:['fixture'],config:{model:'fixture'}};
@@ -87,7 +93,7 @@ async function main() {
     }
     else if (url.pathname === '/api/file') {
       if (delayLookup) {delayLookup = false;await new Promise(resolve => lookupRelease = resolve);}
-      data = {blocks:structuredClone(blocks),citations:{}};
+      data = {blocks:structuredClone(url.searchParams.get('path') === referenceFile ? referenceBlocks : blocks),citations:{}};
     } else if (url.pathname === '/api/llm_questions') {
       assert.equal(body().lens_focus,'personalized');
       assert.equal(body().custom_prompt,'Ask for the evidence behind my claim.');
@@ -183,7 +189,13 @@ async function main() {
         {path:'stepping_stones_view.png',url:'/api/mock-image/a'},
         {path:'citations_panel.png',url:'/api/mock-image/b'},
       ]};
-    } else if (url.pathname === '/api/compile') data = {success:false,file,mode:'section',log:'Fixture compile issue',error_info:{message:'Fixture error'}};
+    } else if (url.pathname === '/api/compile') {
+      if (linkPdfFixture) {
+        linkedPdfRequest = body();
+        data = {success:true,file,mode:linkedPdfRequest.mode,pdf_url:'/fixture.pdf',elapsed_sec:1,
+          ...(linkedPdfRequest.mode === 'section' ? {active_page:3,total_pages:4} : {})};
+      } else data = {success:false,file,mode:'section',log:'Fixture compile issue',error_info:{message:'Fixture error'}};
+    }
     else if (url.pathname === '/api/qa_log') {if (delayLog) {await new Promise(resolve => {logRelease = resolve;onLogStarted();});delayLog=false;} data = {markdown:'Late log'};}
     else if (url.pathname === '/api/chapter_overview') data = {sections:[{blocks}]};
     else if (url.pathname === '/api/daily_progress') data = {count:0,goal:5};
@@ -226,6 +238,16 @@ async function main() {
       assert.equal(await page.locator('#inspectorPane').isVisible(),false);
     }
     const thesisButton = page.locator('#wholeThesisReview');
+    const focusButton = page.getByRole('button',{name:'Focus session',exact:true});
+    const focusCountdown = focusButton.locator('#writingTimerTime');
+    assert.equal(await thesisButton.evaluate(el => el.nextElementSibling.id),'writingTimerBadge');
+    assert.equal(await focusCountdown.isVisible(),false);
+    await focusButton.click();
+    await page.getByRole('button',{name:'Start focus session'}).waitFor();
+    assert.equal(await focusButton.getAttribute('aria-expanded'),'true');
+    assert.equal(await focusCountdown.isVisible(),false);
+    await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    assert.equal(await focusButton.getAttribute('aria-expanded'),'false');
     await thesisButton.getByText('Project review · 0',{exact:true}).waitFor();
     await thesisButton.click();
     await page.getByRole('heading',{name:'Project review',exact:true}).waitFor();
@@ -256,11 +278,51 @@ async function main() {
     await page.setViewportSize({width:390,height:768});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
     assert.ok(await page.locator('#dailyReviewTarget').isVisible());
+    assert.ok(await focusButton.isVisible());
     await page.getByRole('button',{name:'Unnecessary',exact:true}).click();
     await thesisButton.getByText('Project review · 0',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Close tool',exact:true}).click();
     await page.setViewportSize({width:1600,height:1100});
-    await page.getByText('Workspace View',{exact:true}).click();
+    const viewMenu = page.locator('.workspace-options > summary');
+    const reference = page.locator('#referencePane');
+    const referenceContent = reference.locator('#referenceContent');
+    assert.equal(await viewMenu.textContent(),'View');
+    assert.equal(await viewMenu.evaluate(el => el.parentElement.nextElementSibling.id),'navSource');
+    assert.ok(await page.locator('header > #restartServerBtn').isVisible());
+    await viewMenu.click();
+    assert.deepEqual(await page.locator('#viewModeGroup button').allTextContents(),['Section','Passage','Single block']);
+    await page.getByRole('button',{name:'Two-pane',exact:true}).click();
+    await referenceContent.getByText(blocks[1].content).waitFor();
+    const activeCard = page.locator('#activeCardEl');
+    assert.ok((await reference.boundingBox()).x >= (await activeCard.boundingBox()).x + (await activeCard.boundingBox()).width - 1);
+    await reference.getByText('Choose block',{exact:true}).click();
+    await reference.getByLabel('File',{exact:true}).selectOption(referenceFile);
+    await reference.getByRole('button',{name:'Pin block',exact:true}).click();
+    await referenceContent.getByText(referenceBlocks[0].content).waitFor();
+    assert.equal(await page.locator('#fileSelect').inputValue(),file);
+    await page.locator('#fileSelect').selectOption(referenceFile);
+    await activeCard.getByText(referenceBlocks[0].content).waitFor();
+    await reference.getByRole('heading',{name:'Pinned block'}).waitFor();
+    await page.locator('#fileSelect').selectOption(file);
+    await activeCard.getByText(blocks[0].content).waitFor();
+    await page.locator('#nextBlock').click();
+    await referenceContent.getByText(referenceBlocks[0].content).waitFor();
+    await activeCard.getByRole('button',{name:'Edit',exact:true}).click();
+    assert.equal(await page.locator('#latexEditor').inputValue(),blocks[1].content);
+    assert.equal(await reference.locator('textarea,[contenteditable=true]').count(),0);
+    await activeCard.getByRole('button',{name:'Read',exact:true}).click();
+    await page.setViewportSize({width:700,height:768});
+    assert.ok((await reference.boundingBox()).y >= (await activeCard.boundingBox()).y + (await activeCard.boundingBox()).height - 1);
+    await reference.getByRole('button',{name:'Follow next block',exact:true}).click();
+    await referenceContent.getByText(/No next block/).waitFor();
+    await page.locator('#prevBlock').click();
+    await referenceContent.getByText(blocks[1].content).waitFor();
+    await page.setViewportSize({width:1600,height:1100});
+    await viewMenu.click();
+    await page.getByRole('button',{name:'Single pane',exact:true}).click();
+    assert.equal(await reference.isVisible(),false);
+    console.log('PASS View placement, standalone Restart, next block, cross-file pin, single editor and stacked reading');
+    await viewMenu.click();
     await page.getByRole('button',{name:'Σ Questions',exact:true}).click();
     await page.getByRole('heading',{name:'Where is the evidence?'}).waitFor();
     assert.equal(await page.locator('#inspectorContent').getByLabel('Scope',{exact:true}).inputValue(),'passage');
@@ -489,7 +551,7 @@ async function main() {
     assert.equal(await page.locator('body').getAttribute('data-focus-theme'),'parchment');
     console.log('PASS source draft identity, explicit save failure, shared Undo, palettes and primary AI navigation');
 
-    await page.getByText('Workspace View',{exact:true}).click();
+    await page.locator('.workspace-options > summary').click();
     assert.ok(await page.locator('.workspace-options').getAttribute('open') !== null);
     await page.locator('#navNotes').click();
     assert.equal(await page.locator('.workspace-options').getAttribute('open'),null);
@@ -686,7 +748,10 @@ async function main() {
     const captionBox = await figure.locator('figcaption').boundingBox(), stageBox = await stage.boundingBox();
     assert.ok(captionBox.y >= stageBox.y + stageBox.height);
     assert.ok(Math.abs(captionBox.x-stageBox.x)<2);
+    const captionReview = figure.getByRole('button',{name:'Figure & caption review',exact:true});
+    assert.equal(await captionReview.isVisible(),false);
     await figure.getByRole('button',{name:'Inspect figure',exact:true}).click();
+    await captionReview.waitFor();
     await figure.getByRole('button',{name:'200%',exact:true}).click();
     const transform = () => figure.evaluate(el => {const s=inlineFigureStates.get(el);return {scale:s.scale,x:s.x,y:s.y,panel:s.activeImgIdx};});
     assert.equal((await transform()).scale,2);
@@ -718,8 +783,9 @@ async function main() {
     await page.setViewportSize({width:1600,height:1100});
     console.log('PASS main-column image, caption below, pointer-centred zoom, keyboard pan/Fit, panel selection, studio return and narrow stacking');
     const priorFigureCalls = calls.filter(call => call === '/api/llm_analyze_figure').length;
-    await figure.getByRole('button',{name:'Figure review',exact:true}).click();
+    await captionReview.click();
     await page.getByRole('heading',{name:'Figures',exact:true}).waitFor();
+    await page.locator('#inspectorPane').getByText('Figure & caption review',{exact:true}).waitFor();
     assert.equal(calls.filter(call => call === '/api/llm_analyze_figure').length,priorFigureCalls);
     await page.getByRole('button',{name:/Analyze Figure & Caption/}).click();
     const feedback = page.getByRole('region',{name:'Figure feedback'});
@@ -808,11 +874,11 @@ async function main() {
     await page.locator('#nextBlock').click();
     assert.equal(await page.locator('#prevCard').isVisible(),false);
     assert.equal(await page.locator('#blockPosIndicator').textContent(),'Block 4 of 32');
-    await page.getByText('Workspace View',{exact:true}).click();
+    await page.locator('.workspace-options > summary').click();
     await page.locator('#calmHideContext').check();
     assert.equal(await page.locator('#nextPreview').isVisible(),false);
     await page.locator('#calmHideContext').uncheck();
-    await page.getByText('Workspace View',{exact:true}).click();
+    await page.locator('.workspace-options > summary').click();
     await page.evaluate(()=>setMode('edit'));
     const editor = page.locator('#latexEditor');
     await editor.fill('An unsaved manuscript draft.');
@@ -993,25 +1059,30 @@ async function main() {
     });
     await focus.getByRole('button',{name:'Start focus session'}).click();
     await focus.getByRole('alert').filter({hasText:'Could not save the timer in browser storage.'}).waitFor();
-    assert.equal(await page.locator('#writingTimerBadge').isVisible(),false);
+    assert.equal(await focusCountdown.isVisible(),false);
     assert.equal(await focus.locator('#writingFocusMinutes').inputValue(),'1');
     await page.evaluate(() => { Storage.prototype.setItem = window.fixtureSetItem; });
     await focus.getByRole('button',{name:'Start focus session'}).press('Enter');
     await focus.getByText('Focusing',{exact:true}).waitFor();
-    assert.match(await page.locator('#nextBlock + #writingTimerBadge').textContent(),/^Focus 0[01]:/);
+    await focusCountdown.waitFor();
+    assert.match(await focusCountdown.textContent(),/^0[01]:/);
+    assert.ok(await focusCountdown.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 18));
+    assert.ok(await focus.getByRole('timer').evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 40));
     await page.clock.fastForward(15000);
     await focus.getByRole('button',{name:'Pause',exact:true}).click();
     await focus.getByText('Paused',{exact:true}).waitFor();
     const remaining = await focus.getByRole('timer').textContent();
+    assert.equal(await focusCountdown.textContent(),remaining);
+    await focusButton.getByText('Paused',{exact:true}).waitFor();
     await page.clock.fastForward(3600000);
     assert.equal(await focus.getByRole('timer').textContent(),remaining);
     await page.locator('#navWriting').click();
-    await page.locator('#writingTimerBadge').click();
+    await focusButton.click();
     assert.equal(await focus.getByRole('timer').textContent(),remaining);
     await focus.getByRole('button',{name:'Resume timer'}).click();
     await focus.getByText('Focusing',{exact:true}).waitFor();
     await page.reload();
-    await page.waitForFunction(() => getActiveBlock() && !document.getElementById('writingTimerBadge').hidden);
+    await page.waitForFunction(() => getActiveBlock() && !document.getElementById('writingTimerTime').hidden);
     await page.locator('#navWriting').click();
     await focus.getByText('Focusing',{exact:true}).waitFor();
 
@@ -1020,7 +1091,7 @@ async function main() {
     const now = await page.evaluate(()=>Date.now());
     await twin.clock.install({time:now});
     await twin.goto(url);
-    await twin.waitForFunction(() => getActiveBlock() && !document.getElementById('writingTimerBadge').hidden);
+    await twin.waitForFunction(() => getActiveBlock() && !document.getElementById('writingTimerTime').hidden);
     await twin.locator('#navWriting').click();
     const twinFocus = twin.getByRole('region',{name:'Focus',exact:true});
     await twinFocus.getByText('Focusing',{exact:true}).waitFor();
@@ -1060,7 +1131,8 @@ async function main() {
     await switchDialog.getByRole('button',{name:'Keep running for Fixture manuscript'}).click();
     await page.evaluate(() => window.fixtureProjectSwitch);
     assert.equal(await focus.locator('#writingFocusState').textContent(),'Ready');
-    assert.equal(await page.locator('#writingTimerBadge').isVisible(),false);
+    assert.ok(await focusButton.isVisible());
+    assert.equal(await focusCountdown.isVisible(),false);
     await page.evaluate(() => submitLocalProject('return-project'));
     await focus.getByText('Focusing',{exact:true}).waitFor();
     await page.clock.fastForward(121000);
@@ -1078,8 +1150,68 @@ async function main() {
       await saveCurrentBlock('verified');
     });
     assert.equal(await page.locator('#dailyReviewTarget').textContent(),'Reviewed today: 1 / 5');
-    assert.deepEqual(errors,[]);
     console.log('PASS deadline timer, reload, pause/resume, explicit extensions and breaks, single expiry across tabs, and project switching');
+    await page.locator('#navSource').click();
+    const linkedEditor = page.locator('#sourceEditor');
+    const savedTex = await page.evaluate(() => getActiveBlock().content);
+    const linkedTex = 'Repeated sentence.\nRepeated sentence. A final sentence.';
+    const secondStart = linkedTex.lastIndexOf('Repeated sentence.');
+    await linkedEditor.fill(linkedTex);
+    await linkedEditor.evaluate((el, offset) => el.setSelectionRange(offset + 2,offset + 2), secondStart);
+    await page.getByRole('button',{name:'Show in Live Render'}).click();
+    const linkedSentence = page.locator('#prose_sent_1');
+    assert.ok(await linkedSentence.evaluate(el => el.classList.contains('linked-source-location')));
+    await linkedSentence.press('Alt+Enter');
+    await page.waitForFunction(([start,end]) => {
+      const el = document.getElementById('sourceEditor');
+      return el === document.activeElement && el.selectionStart === start && el.selectionEnd === end;
+    }, [secondStart, secondStart + 'Repeated sentence.'.length]);
+    linkPdfFixture = true;
+    await page.locator('.live-render-links').getByRole('button',{name:'Show passage in PDF'}).click();
+    await page.getByText('Block draft preview.',{exact:true}).waitFor();
+    assert.equal(linkedPdfRequest.mode,'snippet');
+    assert.equal(linkedPdfRequest.snippet,linkedTex);
+    await page.getByRole('button',{name:'Go to Live Render',exact:true}).click();
+    await page.waitForFunction(() => document.getElementById('prose_sent_1')?.classList.contains('linked-source-location'));
+    assert.equal(await linkedEditor.inputValue(),linkedTex);
+    await linkedEditor.fill(savedTex);
+    await page.locator('#inspectorContent').getByRole('button',{name:'Show passage in PDF'}).click();
+    await page.locator('#pdfViewerIframe[src$="#page=3&view=FitH"]').waitFor();
+    assert.equal(linkedPdfRequest.mode,'section');
+    await page.locator('#inspectorContent').getByRole('button',{name:'Go to LaTeX',exact:true}).click();
+    await linkedEditor.waitFor();
+    assert.equal(await linkedEditor.inputValue(),savedTex);
+    assert.deepEqual(errors,[]);
+    console.log('PASS bidirectional Live Render and LaTeX jumps, draft PDF and saved PDF page navigation');
+    await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    blocks[0].status = 'needs_work';
+    const lastBlock = blocks.at(-1);
+    lastBlock.status = 'verified';
+    await page.evaluate(index => reloadCurrentFile(index), lastBlock.index);
+    const nextBlock = page.locator('#nextBlock');
+    const previousSection = page.getByRole('button',{name:'Previous section',exact:true});
+    const followingSection = page.locator('.section-navigation').getByRole('button',{name:'Next section',exact:true});
+    assert.ok(await nextBlock.isDisabled());
+    assert.ok(await previousSection.isDisabled());
+    await page.keyboard.press('Alt+ArrowDown');
+    assert.equal(await page.locator('#fileSelect').inputValue(),file);
+    await followingSection.click();
+    await page.locator('#activeCardEl').getByText(referenceBlocks[0].content).waitFor();
+    assert.ok(await followingSection.isDisabled());
+    await previousSection.click();
+    await page.waitForFunction(path => getActiveBlock()?.file === path && activePos === 0, file);
+    assert.equal(await page.locator('#fileSelect').inputValue(),file);
+    blocks[0].status = 'verified';
+    lastBlock.status = 'unreviewed';
+    await page.evaluate(index => reloadCurrentFile(index), lastBlock.index);
+    await page.getByRole('button',{name:'Mark reviewed →',exact:true}).click();
+    await nextBlock.filter({hasText:/^Next section$/}).waitFor();
+    assert.equal(await page.locator('#fileSelect').inputValue(),file);
+    await nextBlock.click();
+    await page.locator('#activeCardEl').getByText(referenceBlocks[0].content).waitFor();
+    assert.equal(await page.locator('#fileSelect').inputValue(),referenceFile);
+    assert.ok(await nextBlock.isDisabled());
+    console.log('PASS Next section requires all blocks reviewed, waits for an explicit click, and stops at the end');
     await page.screenshot({path:'/tmp/refiner-ui-test/calm-ui.png',fullPage:true});
     console.log('All calm UI browser regressions passed.');
   } finally {await browser.close();server.close();}

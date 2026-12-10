@@ -115,6 +115,7 @@ window.WritingPlanner = (() => {
 
   function sync(open) {
     if (!$("writingPlanner")) return;
+    $("writingTimerBadge").setAttribute("aria-expanded", String(open && tab === "focus"));
     if (open && !visible) refresh();
     visible = open;
     if (open) renderChapterTodo();

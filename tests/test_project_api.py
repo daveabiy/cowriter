@@ -1,4 +1,5 @@
 import json
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,6 +54,37 @@ Hello from flat document.
             self.assertEqual(len(structure), 1)
             self.assertEqual(structure[0]["id"], "ch1_intro")
             self.assertIn("ch1_intro/sections/01_intro.tex", structure[0]["files"])
+
+    def test_notebook_conversion_api_uses_shared_converter_and_switches_root(self):
+        original_root = app.THESIS_ROOT
+        self.addCleanup(lambda: app.set_project_root(original_root))
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(app, "_DATA_BASE", Path(tmpdir) / "cowriter-data"):
+            project = Path(tmpdir) / "source"
+            project.mkdir()
+            (project / "fixture.ipynb").write_text(json.dumps({
+                "cells": [{"cell_type": "markdown", "id": "intro", "source": "# Fixture title\n\nText."}],
+                "metadata": {},
+            }), encoding="utf-8")
+            app.set_project_root(project)
+            body = json.dumps({"notebook": "fixture.ipynb", "output": "fixture_latex", "code": "hidden", "tables": "auto"}).encode()
+            handler = object.__new__(app.RefinerHandler)
+            handler.server = object()
+            handler.path = "/api/notebook_to_latex"
+            handler.headers = {"Host": "127.0.0.1:8765", "Content-Length": str(len(body)), "Content-Type": "application/json"}
+            handler.rfile = io.BytesIO(body)
+            handler.wfile = io.BytesIO()
+            status = {}
+            handler.send_response = lambda code, *args: status.update(code=code)
+            handler.send_header = lambda *args: None
+            handler.end_headers = lambda: None
+            handler.do_POST()
+            result = json.loads(handler.wfile.getvalue())
+            self.assertEqual(status["code"], 200, result)
+            self.assertEqual(app.THESIS_ROOT, project / "fixture_latex")
+            self.assertEqual(result["main_file"], "main.tex")
+            self.assertTrue((app.THESIS_ROOT / "main.tex").is_file())
+            self.assertEqual(app.document_compile_target("main.tex"), "main.tex")
 
 
 class TestWritingTasks(unittest.TestCase):

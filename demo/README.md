@@ -33,7 +33,7 @@ the launcher. Stop the foreground server with Ctrl+C when finished.
    reminders & recovery**. Setup and license text remain inspectable.
 2. Select `ch2_Body/main.tex` from the
    outline and find **Practice with a synthetic example**. Switch between
-   **Workspace View → Eagle** for wider groupings and **Zoomed** to focus on one block.
+   **View → Reading size → Section** for wider groupings and **Single block** to focus on one block.
 3. Inspect the typeset equation and choose **Show LaTeX** beneath it. At sample 3 the average
    is $(2 + 7 + 3) / 3 = 4$. Compare that with the raw peak of 7 in the
    results table. Its stepping stone is **T**, distinct from the neighboring **F**
@@ -46,8 +46,8 @@ the launcher. Stop the foreground server with Ctrl+C when finished.
 
 ![Read view with the outline, manuscript navigation, and Project review](../docs/images/current-workspace.png)
 
-Select **Edit** to work on the current passage. **Workspace View → Layout**
-can hide the side panels; **Workspace View → Appearance** changes the palette.
+Select **Edit** to work on the current passage. **View → Layout**
+can hide the side panels or show **Two-pane**; **View → Appearance** changes the palette.
 
 ![Edit view with the current passage source and its navigation](../docs/images/current-passage.png)
 
@@ -168,16 +168,16 @@ pdfLaTeX and BibTeX, run the following in a terminal where
 
 The resulting `main.pdf` is in the practice directory.
 It assembles the LaTeX chapters into an illustrated user guide with a
-table of contents. The same five screenshots used in the repository
-README are bundled in [figures/](figures/) so the PDF can be built from
-the practice copy.
+table of contents. The screenshots used by the guide are bundled in
+[figures/](figures/) so the PDF can be built from the practice copy without
+access to the repository's documentation directory.
 
 ## Find the source file
 
 | File | Role |
 | --- | --- |
 | [main.tex](main.tex) | Document entry point, title, abstract, and inputs |
-| [ch1_Intro/main.tex](ch1_Intro/main.tex) | Purpose, installation, and launch |
+| [ch1_Intro/main.tex](ch1_Intro/main.tex) | Installation, launch, and notebook conversion |
 | [ch2_Body/main.tex](ch2_Body/main.tex) | Navigation, equation, citation, table, and figure |
 | [ch3_Conclusion/main.tex](ch3_Conclusion/main.tex) | Review, editing, and PDF preview |
 | [ch4_References/main.tex](ch4_References/main.tex) | Bibliography configuration |

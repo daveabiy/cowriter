@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Quiet, keyboard-accessible continuity tools. Existing studio layout is retained. */
 #calmRail { margin: 0 0 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 13px; }
-#calmRail [hidden], #writingSession [hidden], .inspector-content[hidden], .context-card[hidden], #writingTimerBadge[hidden] { display: none !important; }
+#calmRail [hidden], #writingSession [hidden], .inspector-content[hidden], .context-card[hidden] { display: none !important; }
 .calm-topline, .calm-actions, .calm-statusline, #calmRecording { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #calmRing { --progress: 0%; background: conic-gradient(var(--accent) var(--progress), var(--border) 0); width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 64px; }
 #calmRing > span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--card); color: var(--text); font-weight: 800; }
@@ -27,7 +27,11 @@
 #writingChapterText { white-space: pre-wrap; margin: 6px 0 0; }
 .writing-focus, #writingTaskPane { display: grid; gap: 10px; min-width: 0; }
 #writingFocusNotice:empty, .writing-focus .calm-actions:not(:has(button:not([hidden]))) { display: none; }
-#writingFocusClock { font: 650 2rem/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#writingFocusClock:not([hidden]) {
+  display: block; padding: 10px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--accent-soft); color: var(--accent-dark); text-align: center;
+  font: 650 2.75rem/1.15 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
 #writingFocusAnnouncement:not(:empty) { padding: 6px 0; }
 #writingFocusSwitch, #writingScheduleDialog {
   width: min(30rem, calc(100% - 2rem)); max-height: 85dvh; overflow-y: auto;
@@ -78,6 +82,29 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .focus-pane { --reading-stack-width: 860px; padding: 12px 24px 0; gap: 12px; scroll-behavior: auto; overflow-anchor: none; min-width: 0; }
 .manuscript-first .focus-pane:has(.has-reading-margin) { --reading-stack-width: 1180px; align-items: flex-start; }
 .manuscript-first .active-card, .manuscript-first .context-card, .manuscript-first .quest-bar { width: 100%; max-width: var(--reading-stack-width); flex-shrink: 0; }
+#readingSpread { display: contents; }
+#readingSpread.two-pane {
+  display: grid; width: 100%; max-width: 1340px; flex-shrink: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+}
+#manuscriptPane { container-type: inline-size; }
+#readingSpread.two-pane > .active-card { min-width: 0; }
+#referencePane { min-width: 0; padding: 14px 24px; border-inline-start: 1px solid var(--border); }
+#referencePane[hidden], #referenceFollow[hidden] { display: none; }
+.reference-heading, .reference-picker-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reference-heading { justify-content: space-between; }
+.reference-heading h2 { font-size: 15px; margin: 0; }
+#referencePicker { margin-top: 8px; font: 13px/1.5 system-ui, sans-serif; }
+#referencePicker summary { cursor: pointer; }
+.reference-picker-fields { margin-top: 8px; }
+.reference-picker-fields > div, .reference-picker-fields select { min-width: 0; max-width: 100%; }
+#referenceStatus, #referenceLocation { font: 12px/1.5 system-ui, sans-serif; color: var(--muted); overflow-wrap: anywhere; }
+#referenceStatus:empty, #referenceLocation:empty { display: none; }
+#referenceContent { overflow-wrap: anywhere; }
+@container (max-width: 800px) {
+  #readingSpread.two-pane { grid-template-columns: minmax(0, 1fr); }
+  #referencePane { border-inline-start: 0; border-block-start: 1px solid var(--border); padding-inline: 16px; }
+}
 .manuscript-first .active-card { border: 0; border-top: 1px solid var(--border); box-shadow: none; border-radius: 0; }
 .manuscript-first .active-header { padding: 10px 20px; border-bottom: 1px solid var(--border); background: transparent; gap: 8px; }
 .manuscript-first #activeMeta { font-size: 11px !important; font-weight: 400 !important; }
@@ -114,8 +141,17 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .quest-bar { padding: 2px 0; background: transparent; border: 0; box-shadow: none; min-height: 0; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
 .quest-bar > details { position: relative; }
 .quest-bar summary { cursor: pointer; padding: 6px; font-size: 13px; }
-#dailyReviewTarget, #writingTimerBadge { font-size: 12px; font-variant-numeric: tabular-nums; }
-#writingTimerBadge { color: var(--accent-dark); }
+#dailyReviewTarget { font-size: 12px; font-variant-numeric: tabular-nums; }
+#writingTimerBadge {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 9px;
+  border-radius: 999px; color: var(--accent-dark); font-size: 13px;
+}
+#writingTimerBadge:is([aria-expanded="true"], :has(#writingTimerTime:not([hidden]))) {
+  border-color: var(--accent); background: var(--accent-soft);
+}
+.focus-session-icon { font-size: 1.2rem; line-height: 1; }
+#writingTimerTime { font: 700 1.125rem/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#writingTimerPhase { color: var(--muted); font-size: 11px; }
 #passageDetails { margin-inline-start: auto; }
 .quest-bar .stepping-stones, .passage-details-body { position: absolute; top: 100%; z-index: 5; padding: 10px; border: 1px solid var(--border); background: var(--panel); border-radius: 6px; box-shadow: 0 4px 12px #0002; }
 .quest-bar .stepping-stones { display: flex; flex-wrap: wrap; width: min(320px, calc(100vw - 115px)); max-height: 40vh; overflow-y: auto; gap: 5px; }
@@ -155,8 +191,12 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .workspace-options { margin-left: 0; }
 .manuscript-first .workspace-options-body { top: auto; max-height: 75dvh; overflow-y: auto; }
 .workspace-options fieldset { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; border: 1px solid var(--border); margin: 0; min-width: 0; }
+.workspace-options button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .manuscript-first header { gap: 6px; flex-shrink: 0; }
 .manuscript-first header select { max-width: 180px; }
+.section-navigation { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.section-navigation select { min-width: 0; }
+.section-navigation button { flex-shrink: 0; padding-inline: 8px; }
 .manuscript-first #projectNavLabel { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .manuscript-first .brand { color: var(--text); font-size: 14px; }
 .manuscript-first .inspector-tabs { align-items: center; justify-content: space-between; flex-wrap: wrap; }
@@ -164,6 +204,8 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .tool-scope { font: 12px/1.5 system-ui, sans-serif; color: var(--muted); overflow-wrap: anywhere; }
 #inspectorScope { padding: 8px 16px; }
 .source-actions, .model-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; }
+body:not(:has(#navSource[aria-expanded="true"])) .live-render-links { display: none; }
+.linked-source-location { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
 .manuscript-first #sourceEditor { flex: 1; min-height: 250px; width: 100%; font: 15px/1.6 ui-monospace, monospace; resize: vertical; tab-size: 2; }
 .manuscript-first .active-footer button { font-size: 12px; padding: 5px 8px; }
 #sourceSaveStatus { color: var(--muted); font-size: 12px; }

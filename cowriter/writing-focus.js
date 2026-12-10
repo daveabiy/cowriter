@@ -54,20 +54,22 @@ window.WritingFocus = (() => {
   function renderClock() {
     const phase = state?.phase || "ready";
     const remaining = timed(state) ? state.deadline - Date.now() : phase === "paused" ? state.remaining : null;
-    const badge = $("writingTimerBadge");
-    const badgeText = remaining === null ? "" : `${phase === "paused" ? "Paused" : phase === "break" ? "Break" : "Focus"} ${clock(remaining)}`;
-    if (badge.textContent !== badgeText) badge.textContent = badgeText;
-    badge.hidden = remaining === null;
-    $("writingFocusClock").hidden = remaining === null;
     const clockText = remaining === null ? "" : clock(remaining);
-    if ($("writingFocusClock").textContent !== clockText) $("writingFocusClock").textContent = clockText;
-    if (remaining !== null && phase === "paused") $("writingFocusClock").setAttribute("aria-label", `${clock(remaining)} remaining`);
+    for (const id of ["writingTimerTime", "writingFocusClock"]) {
+      const element = $(id);
+      if (element.textContent !== clockText) element.textContent = clockText;
+      element.hidden = remaining === null;
+    }
+    if (phase === "paused") $("writingFocusClock").setAttribute("aria-label", `${clockText} remaining`);
     else $("writingFocusClock").removeAttribute("aria-label");
   }
 
   function render() {
     const phase = state?.phase || "ready";
     renderClock();
+    const badgePhase = $("writingTimerPhase");
+    badgePhase.textContent = phase === "paused" || phase === "break" ? label[phase] : "";
+    badgePhase.hidden = !badgePhase.textContent;
     $("writingFocusState").textContent = label[phase] || "Ready";
     $("writingFocusTask").textContent = (state && phase !== "finished" ? state.task : target)?.title || "Unassigned session";
     for (const [id, phases] of Object.entries({

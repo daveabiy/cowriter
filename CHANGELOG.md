@@ -2,7 +2,41 @@
 
 ## Unreleased
 
-## 0.3.0 (release candidate)
+## 0.4.0 (2026-12-10)
+
+- Added previous and next section arrows beside the file selector. They follow
+  outline order without requiring review completion.
+- Refreshed the standalone LaTeX demo guide with newer screenshots,
+  Jupyter Notebook to LaTeX instructions, and walkthroughs for Two-pane
+  reading, figure review, focus sessions, and linked source and previews.
+
+## 0.3.0 (2026-12-10)
+
+### Highlight: Jupyter Notebook to LaTeX
+
+- Convert `.ipynb` files into editable LaTeX projects from the project dialog
+  or the [standalone CLI](docs/notebook-to-latex.md). Export saved figures,
+  DataFrame tables, Markdown, and code without running a kernel or sending
+  notebook content to a model.
+- Put code listings inline or in an appendix, or omit them from the PDF while
+  keeping the source files. Re-export preserves hand edits by writing drafts
+  beside edited files.
+
+### Manuscript workspace and review
+
+- Added project-wide scientific review, cross-passage evidence tracing, and a
+  Git-shareable question export. ChatGPT sign-in can also be used for
+  cross-passage questions and evidence tracing.
+- Added a writing planner and a focus timer. Start or reopen a **Focus
+  session** beside **Project review**, with a visible countdown while you work.
+- Moved **View** before **LaTeX Source**, separated **Restart**, and named the
+  reading sizes **Section**, **Passage**, and **Single block**. **Two-pane**
+  shows the next block or pins a read-only reference from another file.
+- Added sentence jumps between LaTeX Source and Live Render, plus passage-level
+  PDF jumps. Figure inspection now opens **Figure & caption review** on demand
+  without calling a model.
+- **Next section** opens the next file in outline order after all blocks in the
+  current file are marked reviewed.
 
 ### Getting started
 

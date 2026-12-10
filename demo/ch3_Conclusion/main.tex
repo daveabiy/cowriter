@@ -37,10 +37,8 @@ check which service receives your manuscript context.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{figures/model_setup.png}
-  \caption{An earlier model panel shows the backend selector and connection
-    settings. The available backend names and models may differ from
-    those shown in this screenshot.}
+  \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{figures/current-models.png}
+  \caption{Models \& Activity shows the provider and connection settings.}
   \label{fig:model-setup}
 \end{figure}
 
@@ -53,16 +51,41 @@ pin useful questions, dismiss others, and record your own answers. The
 questions and discussion are stored in project state outside the LaTeX files.
 You can also try built-in offline questions.
 Use \textbf{Context} to find related passages elsewhere in the manuscript.
+Open \textbf{Project review} for saved questions across files and their
+source locations. \textbf{Share questions with Git} exports a separate
+\texttt{cowriter-questions.json} file. Review it before sharing.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.47\textheight,keepaspectratio]{figures/socratic_partner_drawer.png}
-  \caption{An earlier review panel anchors questions to sentences and gives
-    authors a place to record their answers.}
+  \includegraphics[width=\linewidth,height=0.47\textheight,keepaspectratio]{figures/current-ai-review.png}
+  \caption{AI Review with a personalized prompt and a saved passage question.}
   \label{fig:interview}
 \end{figure}
 
-\section{Preview the PDF and continue}
+\section{Set aside time to write}
+Choose \textbf{Focus session} beside \textbf{Project review}, set the writing
+and break lengths, and start explicitly. The manuscript countdown reopens the
+same timer. To link a session to a task, choose \textbf{Focus on task} from
+\textbf{Writing session}. Finishing a timer does not complete the task.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/current-focus.png}
+  \caption{A running focus session linked to a writing task.}
+  \label{fig:focus-session}
+\end{figure}
+
+\section{Link LaTeX Source, Live Render, and PDF}
+Open \textbf{LaTeX Source} to edit the same draft as \textbf{Edit}.
+\textbf{Show in Live Render} highlights the sentence at the source caret.
+In Live Render, double-click a sentence or focus it and press
+\texttt{Alt+Enter} to select its LaTeX.
+
+\textbf{Show passage in PDF} opens the compiled page for saved source or a
+block preview for unsaved edits. Use \textbf{Go to LaTeX} or
+\textbf{Go to Live Render} to return. These controls link the passage, not
+individual lines clicked inside the PDF.
+
 Open \textbf{PDF}, choose \textbf{Full document / chapter}, and
 select \textbf{Compile PDF} to build the complete guide. Check that the
 compilation target is the root \texttt{main.tex}, even when editing an

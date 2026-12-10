@@ -73,6 +73,8 @@ Stop the foreground server with Ctrl+C. To open a personal project, set
 
 To convert EPS images separately, run `python cowriter/eps_to_pdf.py path/to/image.eps`. The PDF is created alongside the EPS; existing PDFs are not overwritten. Ghostscript and bubblewrap are required.
 
+To turn a notebook's saved outputs into an editable, portable LaTeX project, run `python notebook_to_latex.py qr.ipynb --output qr_latex`. Cowriter also offers **Convert notebook to LaTeX** from the project dialog when the active folder contains notebooks. See the [notebook export guide](docs/notebook-to-latex.md) for table/code options and edit-preservation behavior.
+
 In **Tools → LaTeX Diagnostics**, review repairs before applying them and restore approved repairs to their previous or original versions. Python package installs require confirmation and run only in Cowriter's active virtualenv or Conda environment.
 
 > Need Conda/Mamba, HPC / DESY Maxwell setup, or remote SSH port forwarding? See **[Installation Options](docs/README.md#installation-options)** in the Detailed Guide.
@@ -82,22 +84,25 @@ In **Tools → LaTeX Diagnostics**, review repairs before applying them and rest
 ## 🧭 What to Click for Each Task
 
 Cowriter starts with the manuscript in the center and auxiliary tools closed.
-**Workspace View → Layout → Hide side panels** releases their space while retaining
+**View → Layout → Hide side panels** releases their space while retaining
 your draft and reading place. **Restore side panels** brings the arrangement back.
 
 | What you want to do | Where to click |
 | :--- | :--- |
-| **Hide/restore side panels without losing your place** | **Workspace View → Layout** (Alt+Z) |
-| **Change colors** | **Workspace View → Appearance**; six palettes, independent of layout |
+| **Hide/restore side panels without losing your place** | **View → Layout** (Alt+Z) |
+| **Change colors** | **View → Appearance**; six palettes, independent of layout |
 | **Open contextual tools** | Top bar: **Tools** |
 | **Jump to another chapter or paragraph** | Left **Outline** or stepping stones; **T** for tables, **F** for figures, with separate review marks |
-| **Change card size** *(whole section vs. single paragraph)* | **Workspace View**: **🦅 Eagle** · **📖 Normal** · **🔍 Zoomed** |
+| **Change reading size** | **View → Reading size**: **Section** · **Passage** · **Single block** |
+| **Read two blocks side by side** | **View → Layout → Two-pane**; **Choose block** pins a reference |
 | **Connect an AI model** | **Models & Activity** |
 | **Get questions & save your answers** | Top bar: **AI Review** |
 | **Compare related manuscript passages** | Top bar: **Context** |
-| **Edit exact passage LaTeX beside the manuscript** | **LaTeX Source**, sharing the Quick Edit draft |
+| **Edit exact passage LaTeX beside the manuscript** | **LaTeX Source**, sharing the **Edit** draft |
 | **Preview equations live as you type** | Central manuscript; **Show LaTeX** beneath display equations |
+| **Jump between source and previews** | **LaTeX Source → Show in Live Render** or **Show passage in PDF** |
 | **Compile & view the real PDF** | **PDF** → choose scope → **Compile PDF** |
+| **Start a writing timer** | **Focus session**, beside **Project review** |
 | **Check `\cite{...}` or find real papers** | Top bar: **Citations** |
 | **Save edits safely & track progress** | Bottom action strip: **Save** · **Needs work** · **Mark reviewed** |
 
@@ -112,7 +117,7 @@ Tufte-inspired serif prose, integrated evidence and a compact bottom action stri
 keep the manuscript central. Tables support basic `tabular` columns, math and
 captions; unsupported structures retain their exact source and a PDF-view hint.
 Every card retains its review status (`unreviewed` → `needs_work` → `verified`).
-Use **Workspace View** for **Eagle**, **Normal**, and **Zoomed** grouping.
+Use **View** for **Section**, **Passage**, and **Single block** grouping.
 Select **Edit** to work on the selected passage while keeping its navigation
 and review controls in reach.
 
