@@ -1,16 +1,30 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Quiet, keyboard-accessible continuity tools. Existing studio layout is retained. */
 #calmRail { margin: 0 0 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 13px; }
-#calmRail [hidden], .streak-pill[hidden] { display: none !important; }
+#calmRail [hidden], #writingSession [hidden], .inspector-content[hidden], .context-card[hidden], .streak-pill[hidden] { display: none !important; }
 .calm-topline, .calm-actions, .calm-statusline, #calmRecording { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #calmRing { --progress: 0%; background: conic-gradient(var(--accent) var(--progress), var(--border) 0); width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 64px; }
 #calmRing > span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--card); color: var(--text); font-weight: 800; }
 #calmProgressDetail { font-weight: 650; margin: 4px 0; }
 #calmRail small, #calmDesktopStatus, .calm-answer-status { color: var(--muted); font-size: 11.5px; }
-#calmChecks { font-size: 11.5px; max-width: 32ch; margin-left: auto; }
-#calmRail details { margin-top: 8px; }
-#calmRail summary { cursor: pointer; padding: 4px 0; font-weight: 650; }
-#calmRail textarea { width: 100%; max-width: 75ch; font: inherit; margin: 8px 0; display: block; min-height: 60px; }
+#writingSession details { margin-top: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+#writingSession summary { cursor: pointer; padding: 4px 0; font-weight: 650; }
+#calmRail textarea, #writingSession textarea { width: 100%; max-width: 75ch; font: inherit; margin: 8px 0; display: block; min-height: 60px; }
+#writingPlanner { display: grid; gap: 10px; min-width: 0; margin-bottom: 16px; }
+#writingPlanner :is(h3, h4, p, ul) { margin: 0; }
+#writingPlanner button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#writingPlanner :is(p, strong, small, pre) { overflow-wrap: anywhere; }
+#writingTaskStatus:empty { display: none; }
+#writingTaskList { display: grid; gap: 10px; }
+#writingTaskList ul { padding: 0; list-style: none; }
+.writing-task, .writing-form { display: grid; gap: 6px; }
+.writing-task { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.writing-form input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+#writingTaskEditor { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+#writingTaskEditor fieldset { min-width: 0; margin: 0; border: 1px solid var(--border); }
+.writing-step { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.writing-step input[type="text"] { flex: 1 1 11ch; }
+#writingChapterText { white-space: pre-wrap; margin: 6px 0 0; }
 #calmRail button { font-size: 12px; padding: 5px 9px; }
 #calmResume, #calmReminder, #calmTranscript { border-left: 3px solid var(--accent); margin: 12px 0; padding: 8px 12px; background: var(--subtle); border-radius: 6px; }
 #calmTranscript h3 { margin: 0 0 6px; font-size: 14px; }
@@ -27,11 +41,9 @@
 .calm-mic-btn.recording { border-color: var(--red); background: rgba(239,68,68,0.12); color: var(--red); }
 .calm-answer-status { font-size: 11px; color: var(--muted); margin: 2px 0 4px; display: block; }
 .calm-answer-status:empty { display: none; }
-.calm-hide-context #prevCard, .calm-hide-context #nextCard { display: none; }
 .rendered-prose { overflow-wrap: anywhere; }
 .editor-textarea { line-height: 1.65; tab-size: 2; }
 button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-@media (max-width: 720px) { #calmChecks { max-width: none; margin-left: 0; flex-basis: 100%; } #calmRail { padding: 10px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 body.manuscript-first { --accent: #367477; --accent-dark: #285d60; --accent-soft: #edf5f4; --green-dark: #27623b; --amber-dark: #865214; --red: #b02c37; --purple: #70408c; --purple-dark: #70408c; }
@@ -79,29 +91,32 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .active-footer button.success { background: var(--accent-soft); border-color: var(--border); color: var(--text); box-shadow: none; font-size: 13px; }
 .manuscript-first .context-card { opacity: 1; padding: 12px 24px; border: 0; background: transparent; max-height: 240px; overflow: auto; }
 .manuscript-first .context-card #prevContent, .manuscript-first .context-card #nextContent { font-size: 18px; line-height: 1.65; }
-.manuscript-first .quest-bar { padding: 2px 0; background: transparent; border: 0; box-shadow: none; min-height: 0; }
-.manuscript-first .stepping-stones { gap: 5px; }
+.manuscript-first .quest-bar { padding: 2px 0; background: transparent; border: 0; box-shadow: none; min-height: 0; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+.quest-bar > details { position: relative; }
+.quest-bar summary { cursor: pointer; padding: 6px; font-size: 13px; }
+#passageDetails { margin-inline-start: auto; }
+.quest-bar .stepping-stones, .passage-details-body { position: absolute; top: 100%; z-index: 5; padding: 10px; border: 1px solid var(--border); background: var(--panel); border-radius: 6px; box-shadow: 0 4px 12px #0002; }
+.quest-bar .stepping-stones { display: flex; flex-wrap: wrap; width: min(320px, calc(100vw - 115px)); max-height: 40vh; overflow-y: auto; gap: 5px; }
+.passage-details-body { inset-inline-end: 0; width: min(225px, 84vw); }
+.passage-details-body p { margin: 0 0 6px; }
+.passage-details-body button { margin-top: 4px; }
 .manuscript-first .sent-tag { font-size: 9px; opacity: .6; }
 .manuscript-first #calmRail { width: 100%; max-width: var(--reading-stack-width); margin: 0; padding: 6px 12px; border: 0; background: transparent; }
 .manuscript-first #calmRail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.manuscript-first .calm-topline { flex: 1 1 240px; min-width: 0; }
-.manuscript-first #calmPreferences { margin: 0; }
-.manuscript-first #calmPreferences[open] { flex-basis: 100%; }
-.manuscript-first #calmResume { order: 2; flex-basis: 100%; }
+.manuscript-first #calmRail:not(:has(#calmReminder:not([hidden]), #calmTranscript:not([hidden]), #calmTasks:not(:empty), #calmRecording:not(:empty), #calmStorageWarning:not(:empty), #calmStatus:not(:empty), .calm-statusline button:not([hidden]))) { display: none; }
 .manuscript-first #calmTasks:empty, .manuscript-first #calmRecording:empty,
+.manuscript-first #calmStorageWarning:empty,
 .manuscript-first .calm-statusline:has(#calmStatus:empty):not(:has(button:not([hidden]))) { display: none; }
 .manuscript-first #calmRing { width: 30px; height: 30px; flex-basis: 30px; }
 .manuscript-first #calmRing > span { width: 26px; height: 26px; font-size: 10px; }
 .manuscript-first #calmProgressDetail { font-size: 12px; font-weight: 400; }
-.manuscript-first #calmResume { margin: 4px 0; padding: 4px 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 0; background: transparent; }
-.manuscript-first #calmResume p { margin: 0; font-size: 12px; }
-.manuscript-first #calmChecks { max-width: none; margin: 8px 0; }
+.manuscript-first #calmResume { margin-top: 0; }
 .manuscript-first .outline-item { text-align: left; background: transparent; width: 100%; border-width: 1px; }
 .manuscript-first .outline-item.active { border-color: var(--border); }
 .manuscript-first .outline-meta { text-transform: none; font-weight: 400; }
 .manuscript-first .inspector-pane { width: 38%; min-width: 320px; border-left-width: 1px; }
 .primary-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: auto; }
-.primary-tools [aria-current="true"], #navNotes[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); color: var(--text); }
+.primary-tools [aria-current="true"], #navNotes[aria-current="true"], #navWriting[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); color: var(--text); }
 .tools-menu { position: relative; }
 .tools-menu summary, .workspace-options summary { cursor: pointer; font-size: 13px; padding: 7px; border-radius: 6px; }
 .tools-menu-body { position: absolute; right: 0; top: 100%; min-width: 200px; padding: 8px; display: grid; gap: 5px; z-index: 20; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 4px 16px #0002; }

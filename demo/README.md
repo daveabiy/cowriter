@@ -61,6 +61,15 @@ Open **LaTeX Source** to edit the active passage beside the rendered
 manuscript. It shares the Quick Edit draft and normal Save/Undo/recovery path.
 **Context** finds related manuscript passages; it is not an external paper search.
 
+Use **Block N of M** for direct navigation or **Passage details** to preview
+neighboring text without leaving the active block. Open **Writing session** to
+leave a next-step note, change reminder settings, or inspect browser recovery.
+
+Try adding **Explain the comparison in Results** in **My Day**. Open the task's
+**Details**, add a step, or link it to the Results passage. **Tools → Tasks**
+opens **Planned**, where the same task appears alongside the chapter's read-only
+`TODO.md`. Completing a task won't mark a passage reviewed.
+
 ### Try a question beside the manuscript
 
 In `ch2_Body/main.tex`, select **Example question** beside the sentence about

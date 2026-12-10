@@ -106,8 +106,31 @@ Reattachment controls and section-heading/document-overview placement are deferr
 section and thesis questions remain explicitly scoped in AI Review.
 On narrow screens or with side panels hidden, the active note appears directly
 after its sentence. Clicking the same marker or **Close** hides it.
-The stepping stones, progress area, neighboring passages and bottom action bar
-share the manuscript's width and alignment as the reading area shifts.
+Use **Previous** or **Next** above the manuscript, or open **Block N of M**
+for a direct jump. **Passage details** shows the reading estimate and opens
+neighboring previews on request. To suppress previews entirely, use
+**Workspace View → Layout**. The upper navigation and bottom action bar stay
+aligned with the manuscript as it shifts.
+
+Open **Writing session** beside **Workspace View** to choose a small list in
+**My Day**. **Planned** (also **Tools → Tasks**) shows all project tasks, with
+dated and undated work separate. Task **Details** holds small steps, notes,
+a due date, and an optional link to the current passage. Checking all steps
+doesn't complete the task; use **Complete** when you're done. Completion and
+deletion each offer immediate **Undo** and do not change source or review state.
+
+My Day starts fresh at local midnight. Yesterday's unfinished selections appear
+as suggestions; they aren't added automatically. Legacy passage tasks are
+imported once into project data without changing manuscript files. Chapter
+`TODO.md` remains read-only. If a passage link is no longer unambiguous, select
+the right manuscript block and use **Details → Link to current passage**.
+
+Your return note, review target and counts, opt-in reminders, and browser
+recovery remain below My Day. **Turn into a task** prefills a title for you to
+review; the note itself stays in browser recovery. Click **Writing session**
+again to close it without losing your draft. Review counts show marked content
+blocks, not writing completeness. Desktop alerts require browser permission
+and enabled reminders; Cowriter must remain open.
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.
 

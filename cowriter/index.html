@@ -1394,11 +1394,11 @@
         <button onclick="toggleInspector('partner','plan')">Revision Plan</button>
         <button onclick="toggleInspector('partner','grammar')">Grammar</button>
         <button onclick="toggleInspector('partner','latex_fix')">LaTeX Diagnostics</button>
-        <button onclick="toggleInspector('todo')">Tasks <span id="todoCount">0</span></button>
+        <button onclick="WritingPlanner.togglePlanned()">Tasks</button>
         <button onclick="toggleInspector('git')">Backups</button>
       </div>
     </details>
-  </nav>
+    </nav>
   <details class="workspace-options"><summary>Workspace View</summary><div class="workspace-options-body">
   <fieldset><legend>Appearance</legend>
     <label for="focusThemeSelect">Palette</label>
@@ -1412,6 +1412,7 @@
   </fieldset>
   <fieldset><legend>Layout</legend>
     <button onclick="toggleZenMode()" id="zenBtn" aria-pressed="false" title="Hide or restore side panels (Alt+Z)">Hide side panels</button>
+    <label><input type="checkbox" id="calmHideContext"> Hide previous/next previews</label>
   </fieldset>
   <div class="pill-group" id="viewModeGroup" title="Choose how many blocks appear in one card">
     <button id="viewModeEagle" onclick="setViewMode('eagle')" title="Eagle view: whole section (including figures &amp; tables)">🦅 Eagle</button>
@@ -1440,6 +1441,7 @@
     <button onclick="restartServer()" id="restartServerBtn" title="Stop all Thesis Refiner server instances and immediately restart with current settings">↻ Restart</button>
   </div>
   </div></details>
+  <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> · Resume</span></button>
 </header>
 
 <div class="workspace">
@@ -1449,12 +1451,22 @@
   <!-- Center Focus View (Bite-Sized Stepping Stones + Side-by-Side Comparison + Active Card) -->
   <main class="focus-pane">
     <!-- Duolingo-Inspired Section Stepping-Stone Path ("The Ticks") + Compact Focus Studio Controls -->
-    <div class="quest-bar">
-      <div class="stepping-stones" id="steppingStones"></div>
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;">
-        <div class="chunk-pill" id="chunkEffortPill">~1 min chunk</div>
-      </div>
-    </div>
+    <nav class="quest-bar" aria-label="Block navigation">
+      <button id="prevBlock" onclick="stepBlock(-1)" disabled>Previous</button>
+      <details id="blockPicker">
+        <summary id="blockPosIndicator">No blocks</summary>
+        <div class="stepping-stones" id="steppingStones"></div>
+      </details>
+      <button id="nextBlock" onclick="stepBlock(1)" disabled>Next</button>
+      <details id="passageDetails">
+        <summary>Passage details</summary>
+        <div class="passage-details-body">
+          <p id="chunkEffortPill"></p>
+          <button id="prevPreview" aria-expanded="false" aria-controls="prevCard" onclick="toggleContextPreview(-1)" hidden>Preview previous passage</button>
+          <button id="nextPreview" aria-expanded="false" aria-controls="nextCard" onclick="toggleContextPreview(1)" hidden>Preview next passage</button>
+        </div>
+      </details>
+    </nav>
 
     <!-- Empty Workspace / Project Setup Card -->
     <div id="emptyProjectContainer" style="display:none;"></div>
@@ -1463,9 +1475,9 @@
     <div id="sideBySideDock" class="sbs-dock"></div>
 
     <!-- Upper Translucent Paragraph -->
-    <div id="prevCard" class="context-card" onclick="stepBlock(-1)">
+    <div id="prevCard" class="context-card" hidden>
       <div class="context-label">
-        <span>↑ Previous Step (Click or Alt+Up)</span>
+        <span>Previous passage</span>
         <span id="prevMeta"></span>
       </div>
       <div id="prevContent"></div>
@@ -1516,19 +1528,14 @@
     </div>
 
     <!-- Neighboring prose remains in the same scrollable manuscript. -->
-    <div id="nextCard" class="context-card" onclick="stepBlock(1)">
+    <div id="nextCard" class="context-card" hidden>
       <div class="context-label">
-        <span>↓ Next Step (Click or Alt+Down)</span>
+        <span>Next passage</span>
         <span id="nextMeta"></span>
       </div>
       <div id="nextContent"></div>
     </div>
       <div class="active-footer" aria-label="Passage actions">
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button onclick="stepBlock(-1)">← Prev</button>
-          <span id="blockPosIndicator" style="font-size:12.5px;font-weight:700;color:var(--muted);padding:0 6px;"></span>
-          <button onclick="stepBlock(1)">Next →</button>
-        </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
           <span id="sourceSaveStatus" role="status">Saved</span>
@@ -1548,6 +1555,7 @@
     </div>
     <div id="inspectorScope" class="tool-scope"></div>
     <div class="inspector-content" id="inspectorContent"></div>
+    <div class="inspector-content" id="writingSession" hidden></div>
   </aside>
 </div>
 
@@ -1556,6 +1564,7 @@
 <div id="projectModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeProjectModal()"></div>
 <div id="toast" class="toast"></div>
 
+<script src="/writing-planner.js"></script>
 <script src="/calm.js"></script>
 <script>
   let voiceRecorder = null;
@@ -1924,7 +1933,7 @@
   let activePos = 0;
   let fileCitations = {};
   let activeMode = "view";       // view | edit | rewrite | add
-  let inspectorTab = "source";   // source | partner | cite | pdf | comment | todo | git
+  let inspectorTab = "source";   // source | partner | cite | pdf | comment | writing | git
   let hiddenPanelLayout = null;
   let inspectorOpener = null;
   const figurePreviewCache = new Map();
@@ -2476,10 +2485,9 @@
     await reloadCurrentFile();
   }
 
-  async function reloadCurrentFile(keepBlockIdx = null) {
+  async function reloadCurrentFile(keepBlockIdx = null, verifiedData = null) {
     if (readerIndex >= 0 && !readerNavigating) stopSectionReader("Reading stopped while reloading the section.");
-    const res = await fetch(`/api/file?path=${encodeURIComponent(currentFile)}`);
-    const data = await res.json();
+    const data = verifiedData ?? await (await fetch(`/api/file?path=${encodeURIComponent(currentFile)}`)).json();
     allBlocks = data.blocks || [];
     currentCompileTarget = data.compile_target || currentFile;
     fileCitations = data.citations || {};
@@ -2625,13 +2633,13 @@
     }
   }
 
-  function setFilter(f) {
+  function setFilter(f, apply = true) {
     blockFilter = f;
     document.getElementById("filterAll").classList.toggle("active", f === "all");
     document.getElementById("filterFigures").classList.toggle("active", f === "figure");
     document.getElementById("filterTables").classList.toggle("active", f === "table");
     document.getElementById("filterComments").classList.toggle("active", f === "comments");
-    applyFilter(null);
+    if (apply) applyFilter(null);
   }
 
   function applyFilter(targetBlockIndex) {
@@ -3069,11 +3077,11 @@
     const open = !document.getElementById("inspectorPane").classList.contains("collapsed");
     const partnerNames = {interview:"AI Review", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
       figure:"Figures", plan:"Revision Plan", log:"Models & Activity"};
-    const names = {source:"LaTeX Source", cite:"Citations", pdf:"PDF", comment:"Notes", todo:"Tasks", git:"Backups"};
+    const names = {source:"LaTeX Source", cite:"Citations", pdf:"PDF", comment:"Notes", git:"Backups", writing:"Writing session"};
     document.getElementById("inspectorHeading").textContent = inspectorTab === "partner" ? partnerNames[partnerSubTab] : names[inspectorTab];
     const primary = inspectorTab === "partner" ? ({interview:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
-      ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes"}[inspectorTab] || "toolsBtn");
-    for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","toolsBtn"]) {
+      ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes", writing:"navWriting"}[inspectorTab] || "toolsBtn");
+    for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","navWriting","toolsBtn"]) {
       const el = document.getElementById(id);
       if (id !== "toolsBtn") el.setAttribute("aria-expanded", String(open && id === primary));
       el.classList.toggle("active-tab", open && id === primary);
@@ -3081,7 +3089,10 @@
       else el.removeAttribute("aria-current");
     }
     const b = getActiveBlock();
-    document.getElementById("inspectorScope").textContent = b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
+    document.getElementById("writingSession").hidden = inspectorTab !== "writing";
+    document.getElementById("inspectorContent").hidden = inspectorTab === "writing";
+    document.getElementById("inspectorScope").textContent = inspectorTab === "writing" ? "Project tasks and browser-local writing tools" : b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
+    window.WritingPlanner?.sync(open && inspectorTab === "writing");
   }
 
   function setInspector(tab) {
@@ -4099,22 +4110,13 @@
         <button
           id="stone_${pos}"
           class="stone ${b.status} ${isFig && b.status === 'unreviewed' ? 'figure-stone' : ''} ${hasNote ? 'prof-dot' : ''} ${isAct ? 'active' : ''}"
-          onclick="jumpToFilteredPos(${pos})"
+          onclick="selectReadingBlock(${pos})"
           aria-label="${escapeHtml(`${type}: ${manuscriptLabel(b)}, ${b.status.replaceAll("_", " ")}`)}"
           aria-current="${isAct ? "step" : "false"}"
           title="Step ${pos + 1} (${b.kind}, L${b.start_line}-${b.end_line}) — ${b.status}"
         >${label}${status ? `<small class="stone-status">${status}</small>` : ""}</button>
       `;
     }).join("");
-
-    // Smoothly keep the active stepping stone centered horizontally without affecting page scroll
-    setTimeout(() => {
-      const actStone = document.getElementById("stone_" + activePos);
-      if (actStone && container) {
-        const targetLeft = actStone.offsetLeft - (container.clientWidth / 2) + (actStone.clientWidth / 2);
-        container.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
-      }
-    }, 30);
 
     // Compute bite-sized reading & word effort for the current chunk
     const b = getActiveBlock();
@@ -4128,7 +4130,14 @@
       const secs = Math.max(15, Math.round((plainWords / 180) * 60));
       const readLabel = secs < 60 ? `~${secs}s chunk` : `~${Math.round(secs / 60)} min chunk`;
       pill.textContent = `${readLabel} · ${plainWords} words`;
-    }
+    } else if (pill) pill.textContent = "No passage selected";
+  }
+
+  function selectReadingBlock(pos) {
+    const picker = document.getElementById("blockPicker");
+    picker.open = false;
+    jumpToFilteredPos(pos);
+    picker.querySelector("summary").focus({preventScroll:true});
   }
 
   function _detectBlockSectionTitle(block, fallbackTitle = "Preamble / Intro") {
@@ -4206,31 +4215,29 @@
     `;
   }
 
-  function renderContextCards() {
-    const prevCard = document.getElementById("prevCard");
-    const nextCard = document.getElementById("nextCard");
-
-    if (activePos > 0 && allBlocks[filteredIndices[activePos - 1]].kind !== "comment") {
-      const pb = allBlocks[filteredIndices[activePos - 1]];
-      prevCard.style.display = "block";
-      document.getElementById("prevMeta").textContent = `Block #${pb.index + 1} (${pb.kind}) · Lines ${pb.start_line}–${pb.end_line}`;
-      const pc = document.getElementById("prevContent");
-      pc.innerHTML = latexToReadableHtml(pb.content, pb.kind === "figure");
-      typesetMath(pc);
-    } else {
-      prevCard.style.display = "none";
+  function renderContextCards(open = 0) {
+    const allowed = !document.body.classList.contains("calm-hide-context");
+    for (const [direction, key, label] of [[-1, "prev", "previous"], [1, "next", "next"]]) {
+      const block = getActiveBlock() && allBlocks[filteredIndices[activePos + direction]];
+      const available = allowed && block && block.kind !== "comment";
+      const expanded = Boolean(available && direction === open);
+      const button = document.getElementById(key + "Preview");
+      const content = document.getElementById(key + "Content");
+      button.hidden = !available;
+      button.textContent = `${expanded ? "Hide" : "Preview"} ${label} passage`;
+      button.setAttribute("aria-expanded", String(expanded));
+      document.getElementById(key + "Card").hidden = !expanded;
+      if (expanded) {
+        document.getElementById(key + "Meta").textContent = `Lines ${block.start_line}–${block.end_line}`;
+        content.innerHTML = latexToReadableHtml(block.content, block.kind === "figure", block.file);
+        typesetMath(content);
+      } else content.replaceChildren();
     }
+  }
 
-    if (activePos + 1 < filteredIndices.length) {
-      const nb = allBlocks[filteredIndices[activePos + 1]];
-      nextCard.style.display = "block";
-      document.getElementById("nextMeta").textContent = `Block #${nb.index + 1} (${nb.kind}) · Lines ${nb.start_line}–${nb.end_line}`;
-      const nc = document.getElementById("nextContent");
-      nc.innerHTML = latexToReadableHtml(nb.content, nb.kind === "figure");
-      typesetMath(nc);
-    } else {
-      nextCard.style.display = "none";
-    }
+  function toggleContextPreview(direction) {
+    const card = document.getElementById(direction < 0 ? "prevCard" : "nextCard");
+    renderContextCards(card.hidden ? direction : 0);
   }
 
   function buildFigureShowcaseHtml(b) {
@@ -4338,12 +4345,13 @@
     const cardEl = document.getElementById("activeCardEl");
     const microBar = document.getElementById("microStepsBar");
     const revertBtn = document.getElementById("revertSnapshotBtn");
+    document.getElementById("prevBlock").disabled = !b || activePos <= 0;
+    document.getElementById("nextBlock").disabled = !b || activePos >= filteredIndices.length - 1;
 
     if (!b) {
       meta.textContent = "No matching passage";
-      posInd.textContent = "0 passages";
+      posInd.textContent = "No blocks";
       document.getElementById("citeCount").textContent = "0";
-      document.getElementById("todoCount").textContent = "0";
       body.innerHTML = "<em>No blocks found in this file/filter.</em>";
       document.querySelectorAll(".active-footer button, .action-tabs button").forEach(button => button.disabled = true);
       return;
@@ -4355,9 +4363,8 @@
     const blockKindLabel = (b.member_count > 1 ? `${b.member_count} BLOCKS · ` : "") +
       (b.heading_start_line ? (b.member_count > 1 ? "SECTION" : "HEADING + PARAGRAPH") : (b.role || b.kind).toUpperCase());
     meta.textContent = `${b.file} · Lines ${b.start_line}–${b.end_line} · ${blockKindLabel} · [${b.status.toUpperCase()}]`;
-    posInd.textContent = `Step ${activePos + 1} of ${filteredIndices.length}`;
+    posInd.textContent = `Block ${activePos + 1} of ${filteredIndices.length}`;
     document.getElementById("citeCount").textContent = b.citations.length;
-    document.getElementById("todoCount").textContent = (b.todos || []).length;
 
     const origSnap = b.original_snapshot || b.content;
     const isModifiedFromOriginal = (draftContent.trim() !== origSnap.trim());
@@ -4703,7 +4710,6 @@
       comment: userIn ? userIn.value : b.comment,
       prof_comment: profIn ? profIn.value : b.prof_comment,
       prof_resolved: profRes ? profRes.checked : b.prof_resolved,
-      todos: b.todos || [],
       block_id: b.id,
       expected_source_hash: b.content_hash
     };
@@ -4741,23 +4747,6 @@
     } else {
       alert("Error saving block: " + (out.error || "Unknown"));
     }
-  }
-
-  async function addTodoItem() {
-    const b = getActiveBlock();
-    const inp = document.getElementById("newTodoInput");
-    if (!b || !inp || !inp.value.trim()) return;
-    b.todos = b.todos || [];
-    b.todos.push(inp.value.trim());
-    inp.value = "";
-    await saveCurrentBlock(b.status, false);
-  }
-
-  async function removeTodoItem(idx) {
-    const b = getActiveBlock();
-    if (!b || !b.todos) return;
-    b.todos.splice(idx, 1);
-    await saveCurrentBlock(b.status, false);
   }
 
   function fillTemplate(kind) {
@@ -5770,12 +5759,13 @@
 
   async function renderInspector() {
     const pane = document.getElementById("inspectorContent");
+    updateToolNavigation();
+    if (inspectorTab === "writing") { pane.replaceChildren(); return; }
     if (readingSelection && document.getElementById("inspectorPane").classList.contains("collapsed")) {
       pane.replaceChildren(); return;
     }
     const b = getActiveBlock();
-    updateToolNavigation();
-    if (!b && ["source", "partner", "comment", "todo"].includes(inspectorTab)) {
+    if (!b && ["source", "partner", "comment"].includes(inspectorTab)) {
       pane.innerHTML = "<p>No matching passage. Choose All Chunks in Workspace View or select another file.</p>";
       return;
     }
@@ -5908,27 +5898,6 @@
           <textarea id="userCommentInput" class="editor-textarea" style="min-height:120px;margin-top:6px;" placeholder="Notes on details to refine, experiment numbers to verify...">${(b.comment || "").replace(/</g, "&lt;")}</textarea>
           <button class="primary" style="margin-top:10px;width:100%;" onclick="saveCurrentBlock(getActiveBlock()?.status, false)">${draftContent === b.content ? "Save Note" : "Save Note and current draft"}</button>
         </div>
-      `;
-    } else if (inspectorTab === "todo") {
-      if (!b) return;
-      const todos = b.todos || [];
-      pane.innerHTML = `
-        <div style="font-size:13px;font-weight:700;">Checklist for Block #${b.index + 1}</div>
-        <div style="display:flex;gap:6px;">
-          <input id="newTodoInput" style="flex:1;" placeholder="Add detail to verify..." onkeydown="if(event.key==='Enter')addTodoItem()" />
-          <button class="primary" onclick="addTodoItem()">Add</button>
-        </div>
-        <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;">
-          ${todos.map((t, ti) => `
-            <li style="background:var(--subtle);padding:8px 10px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;border:1px solid var(--border);font-size:13px;">
-              <span>• ${t.replace(/</g, "&lt;")}</span>
-              <button onclick="removeTodoItem(${ti})" style="padding:2px 6px;font-size:11px;color:var(--red);">✕</button>
-            </li>
-          `).join("") || '<li style="color:var(--muted);font-size:12.5px;">No block TODOs yet.</li>'}
-        </ul>
-        <hr style="border:none;border-top:1px solid var(--border);width:100%;" />
-        <div style="font-size:13px;font-weight:700;">Chapter <code>TODO.md</code> (${currentChapter ? currentChapter.id : ''})</div>
-        <pre style="background:var(--subtle);padding:12px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap;font-size:12px;margin:0;line-height:1.5;">${((currentChapter && currentChapter.todo_md) || "No TODO.md in this chapter.").replace(/</g, "&lt;")}</pre>
       `;
     } else if (inspectorTab === "git") {
       pane.innerHTML = `<div style="font-size:12px;color:var(--muted);">Loading recent Git / Overleaf commits & backups...</div>`;
@@ -6475,7 +6444,7 @@
     }
   }
 
-  async function jumpToThesisBlock(relFile, blockIndex, pushHistory = true) {
+  async function jumpToThesisBlock(relFile, blockIndex, pushHistory = true, verifiedData = null) {
     const curB = getActiveBlock();
     if (pushHistory && currentFile && curB && (currentFile !== relFile || curB.index !== blockIndex)) {
       const shortFile = currentFile.split("/").pop();
@@ -6494,7 +6463,7 @@
       fSel.innerHTML = files.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f.replace(currentChapter.id + "/", ""))}</option>`).join("");
       fSel.value = relFile;
       currentFile = relFile;
-      await reloadCurrentFile(blockIndex);
+      await reloadCurrentFile(blockIndex, verifiedData);
       renderReturnHistoryBtn();
       showToast(`↗ Switched to ${relFile} · Block #${blockIndex + 1} (Click "⬅ Back" anytime to return!)`);
     }

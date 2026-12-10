@@ -35,6 +35,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import date, datetime, timezone
 from contextlib import contextmanager
 from collections import Counter
 
@@ -234,25 +235,29 @@ for _d in (_DATA_BASE, DATA_DIR, STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUI
     _ensure_private_dir(_d)
 
 
+STATE_LOCK = threading.RLock()
+
+
 def set_project_root(new_root: Union[str, Path]) -> None:
     """Dynamically switch the active LaTeX project directory."""
     global THESIS_ROOT, DATA_DIR, STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUILD_DIR, FIG_PREVIEW_DIR, STATE_FILE, QUESTIONS_FILE
     new_root_path = Path(new_root).expanduser().resolve()
-    THESIS_ROOT = new_root_path
-    DATA_DIR = _DATA_BASE / f"{THESIS_ROOT.name}-{hashlib.sha1(str(THESIS_ROOT).encode()).hexdigest()[:8]}"
-    STATE_DIR = DATA_DIR / "state"
-    BACKUP_DIR = STATE_DIR / "backups"
-    LOGS_DIR = STATE_DIR / "logs"
-    CACHE_DIR = DATA_DIR / "cache"
-    BUILD_DIR = CACHE_DIR / "build"
-    FIG_PREVIEW_DIR = CACHE_DIR / "fig_previews"
-    STATE_FILE = STATE_DIR / "review_state.json"
-    QUESTIONS_FILE = STATE_DIR / "questions.json"
-    for _d in (_DATA_BASE, DATA_DIR, STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUILD_DIR, FIG_PREVIEW_DIR):
-        _ensure_private_dir(_d)
-    llm_diag.clear()
-    os.environ["COWRITER_PROJECT"] = str(THESIS_ROOT)
-    logger.info("Active project switched to: %s (data: %s)", THESIS_ROOT, DATA_DIR)
+    with STATE_LOCK:
+        THESIS_ROOT = new_root_path
+        DATA_DIR = _DATA_BASE / f"{THESIS_ROOT.name}-{hashlib.sha1(str(THESIS_ROOT).encode()).hexdigest()[:8]}"
+        STATE_DIR = DATA_DIR / "state"
+        BACKUP_DIR = STATE_DIR / "backups"
+        LOGS_DIR = STATE_DIR / "logs"
+        CACHE_DIR = DATA_DIR / "cache"
+        BUILD_DIR = CACHE_DIR / "build"
+        FIG_PREVIEW_DIR = CACHE_DIR / "fig_previews"
+        STATE_FILE = STATE_DIR / "review_state.json"
+        QUESTIONS_FILE = STATE_DIR / "questions.json"
+        for _d in (_DATA_BASE, DATA_DIR, STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUILD_DIR, FIG_PREVIEW_DIR):
+            _ensure_private_dir(_d)
+        llm_diag.clear()
+        os.environ["COWRITER_PROJECT"] = str(THESIS_ROOT)
+        logger.info("Active project switched to: %s (data: %s)", THESIS_ROOT, DATA_DIR)
 
 
 def get_primary_bib_path() -> Path:
@@ -327,7 +332,6 @@ LLM_CONFIG = _load_dotenv_files()
 # ---------------------------------------------------------------------------
 # State management (stored in <data dir>/state/review_state.json)
 # ---------------------------------------------------------------------------
-STATE_LOCK = threading.RLock()
 COMPILE_LOCK = threading.Lock()
 
 
@@ -342,7 +346,7 @@ def _serialized_with(lock):
     return decorate
 
 
-def load_state() -> Dict[str, Any]:
+def load_state(*, strict=False) -> Dict[str, Any]:
     if STATE_FILE.exists():
         try:
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
@@ -355,7 +359,8 @@ def load_state() -> Dict[str, Any]:
                     question.setdefault("answer_revision", 0)
             return data
         except Exception:
-            pass
+            if strict:
+                raise
     return {
         "blocks": {},      # block_id -> {status, comment, todos, original_snapshot, questions, chat_history, grammar_fixes, figure_analysis, updated_at}
         "citations": {},   # cite_key -> {verified: bool, summary: str, fetched_metadata: dict}
@@ -384,16 +389,201 @@ def save_state(state: Dict[str, Any]) -> None:
 
 
 @contextmanager
-def state_transaction():
+def state_transaction(*, strict=False):
     """Serialize short local mutations only, never inference, compilation or exports.
 
     The yielded state remains a detached snapshot after commit and can be exported
     outside the lock. Exceptions abort without saving.
     """
     with STATE_LOCK:
-        state = load_state()
+        state = load_state(strict=strict) if strict else load_state()
         yield state
         save_state(state)
+
+
+def repository_id():
+    return hashlib.sha256(str(THESIS_ROOT.resolve()).encode("utf-8")).hexdigest()
+
+
+class WritingTaskError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _task_text(value, limit, label, *, required=False):
+    if not isinstance(value, str) or len(value.strip()) > limit or (required and not value.strip()):
+        raise WritingTaskError(f"{label} must {'contain 1 to' if required else 'contain at most'} {limit} characters.")
+    return value.strip()
+
+
+def _task_date(value):
+    if value is None:
+        return None
+    try:
+        if isinstance(value, str) and date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    raise WritingTaskError("Choose a valid date.")
+
+
+def _task_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _new_writing_task(title, day=None):
+    now = _task_now()
+    return {"id": uuid.uuid4().hex, "revision": 0, "title": title, "notes": "", "steps": [],
+            "important": False, "my_day": day, "due": None, "passage": None,
+            "created_at": now, "updated_at": now, "completed_at": None, "deleted_at": None}
+
+
+def _task_passage(block):
+    return {"file": block["file"], "block": block["id"], "hash": block["content_hash"],
+            "excerpt": block["content"].strip()[:160]}
+
+
+def _task_blocks(file, state):
+    if not isinstance(file, str) or not file.endswith(".tex"):
+        return []
+    try:
+        path = _resolve_within(THESIS_ROOT, file)
+    except ValueError:
+        return []
+    return parse_tex_into_blocks(file, state) if path.is_file() else []
+
+
+def _unique_task_quote(blocks, quote):
+    if not quote:
+        return None
+    found = None
+    for block in blocks:
+        count = block["content"].count(quote)
+        if count > 1 or (count and found is not None):
+            return None
+        if count:
+            found = block
+    return found
+
+
+def _migrate_writing_tasks(state):
+    tasks, files = {}, {}
+    # Use individual saved member records, not the deduplicated reading-card projection.
+    for block_id, record in state["blocks"].items():
+        legacy = record.get("todos") or []
+        if not legacy:
+            continue
+        if not isinstance(legacy, list) or any(not isinstance(title, str) for title in legacy):
+            raise WritingTaskError("A legacy passage task could not be imported. Original data has been retained.", 500)
+        file = block_id.rpartition("::block_")[0]
+        if file not in files:
+            files[file] = _task_blocks(file, state)
+        snapshot = (record.get("original_snapshot") or "").strip()
+        # The old ID is positional; require unique evidence from the saved source.
+        match = _unique_task_quote(files[file], snapshot)
+        for position, title in enumerate(legacy):
+            task = _new_writing_task(title)
+            task["legacy"] = {"file": file, "block": block_id, "position": position}
+            if match:
+                task["passage"] = _task_passage(match)
+            tasks[task["id"]] = task
+    state["writing_planner"] = {"version": 1, "tasks": tasks}
+
+
+def _edit_writing_task(task, body, state):
+    title = _task_text(body.get("title"), 600, "Task title", required=True)
+    notes = _task_text(body.get("notes", ""), 4000, "Notes")
+    due = _task_date(body.get("due"))
+    steps = body.get("steps", [])
+    if not isinstance(steps, list) or len(steps) > 50:
+        raise WritingTaskError("Use at most 50 steps per task.")
+    checked_steps = []
+    for step in steps:
+        if not isinstance(step, dict) or type(step.get("done")) is not bool:
+            raise WritingTaskError("Each step needs text and a checked state.")
+        checked_steps.append({"title": _task_text(step.get("title"), 300, "Step", required=True), "done": step["done"]})
+    passage = task["passage"]
+    if "passage" in body:
+        ref = body["passage"]
+        if ref is None:
+            passage = None
+        elif not isinstance(ref, dict):
+            raise WritingTaskError("Choose a current manuscript passage.")
+        else:
+            block = next((b for b in _task_blocks(ref.get("file"), state)
+                          if b["id"] == ref.get("block") and b["content_hash"] == ref.get("hash")), None)
+            if block is None:
+                raise WritingTaskError("Passage changed. Reload the manuscript and choose the passage again.", 409)
+            passage = _task_passage(block)
+    task.update(title=title, notes=notes, due=due, steps=checked_steps, passage=passage)
+    if "passage" in body and "legacy" in task:
+        task["legacy"]["link_reviewed"] = True
+
+
+def _resolve_writing_passage(task, state):
+    ref = task["passage"]
+    if ref:
+        blocks = _task_blocks(ref["file"], state)
+        unchanged = [b for b in blocks if b["content_hash"] == ref["hash"]]
+        block = unchanged[0] if len(unchanged) == 1 else None
+        if not unchanged:
+            block = _unique_task_quote(blocks, ref["excerpt"])
+        if block:
+            return {"passage": _task_passage(block), "index": block["index"]}
+    raise WritingTaskError("Passage changed — choose where this task belongs.", 409)
+
+
+def _writing_task(state, body):
+    task_id = body.get("id")
+    task = state["writing_planner"]["tasks"].get(task_id) if isinstance(task_id, str) else None
+    if task is None or (task["deleted_at"] and body.get("action") != "restore"):
+        raise WritingTaskError("Task no longer exists. Refresh project tasks.", 404)
+    return task
+
+
+def writing_task_request(body):
+    action = body.get("action")
+    if action not in ("list", "open", "create", "edit", "important", "my_day", "complete", "reopen", "delete", "restore"):
+        raise WritingTaskError("Unknown task action.")
+    with STATE_LOCK:
+        if body.get("project") != repository_id():
+            raise WritingTaskError("The active project changed. Reload Cowriter before editing tasks.", 409)
+        state = load_state(strict=True)
+        if "writing_planner" in state and state["writing_planner"]["version"] != 1:
+            raise WritingTaskError("This project uses an unsupported writing planner version.", 409)
+        if action in ("list", "open"):
+            if "writing_planner" not in state:
+                with state_transaction(strict=True) as state:
+                    _migrate_writing_tasks(state)
+            if action == "open":
+                return _resolve_writing_passage(_writing_task(state, body), state)
+            return {"tasks": [t for t in state["writing_planner"]["tasks"].values() if not t["deleted_at"]]}
+        with state_transaction(strict=True) as state:
+            if "writing_planner" not in state:
+                _migrate_writing_tasks(state)
+            if action == "create":
+                task = _new_writing_task(_task_text(body.get("title"), 600, "Task title", required=True),
+                                         _task_date(body.get("day")))
+                state["writing_planner"]["tasks"][task["id"]] = task
+            else:
+                task = _writing_task(state, body)
+                revision = body.get("revision")
+                if type(revision) is not int or revision != task["revision"]:
+                    raise WritingTaskError("This task changed in another tab. Copy any edits before refreshing project tasks.", 409)
+                if action == "edit":
+                    _edit_writing_task(task, body, state)
+                elif action == "important":
+                    task["important"] = not task["important"]
+                elif action == "my_day":
+                    task["my_day"] = _task_date(body.get("day"))
+                elif action in ("complete", "reopen"):
+                    task["completed_at"] = _task_now() if action == "complete" else None
+                elif action in ("delete", "restore"):
+                    task["deleted_at"] = _task_now() if action == "delete" else None
+                task["revision"] += 1
+                task["updated_at"] = _task_now()
+        return {"task": task}
 
 
 # ---------------------------------------------------------------------------
@@ -1277,7 +1467,7 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
             "comment": merged["comment"],
             "prof_comment": merged["prof_comment"],
             "prof_resolved": merged["prof_resolved"],
-            "todos": merged["todos"],
+            "todos": [] if "writing_planner" in state else merged["todos"],
             "original_snapshot": merged["original_snapshot"],
             "questions": [{**q, "answer_revision": q.get("answer_revision", 0)} for q in merged["questions"]],
             "removed_questions": [{**q, "answer_revision": q.get("answer_revision", 0)} for q in merged["removed_questions"]],
@@ -2692,7 +2882,7 @@ def update_block_in_file(
     new_content: str,
     status: str,
     comment: str,
-    todos: List[str],
+    todos: Optional[List[str]],
     block_id: str,
     prof_comment: str = "",
     prof_resolved: bool = False,
@@ -2754,7 +2944,7 @@ def update_block_in_file(
                 "comment": "",
                 "prof_comment": "",
                 "prof_resolved": prof_resolved,
-                "todos": [],
+                **({"todos": []} if todos is not None and "writing_planner" not in state else {}),
                 "original_snapshot": member_prev.get("original_snapshot") or text,
                 "updated_at": now,
             }
@@ -2765,7 +2955,7 @@ def update_block_in_file(
             "comment": comment,
             "prof_comment": prof_comment,
             "prof_resolved": prof_resolved,
-            "todos": todos,
+            **({"todos": todos} if todos is not None and "writing_planner" not in state else {}),
             "original_snapshot": prev.get("original_snapshot") or member_text.get(block_id) or old_chunk,
             "updated_at": now,
         }
@@ -5021,7 +5211,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
             return
 
-        if route in ("/calm.js", "/calm.css"):
+        if route in ("/calm.js", "/calm.css", "/writing-planner.js"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
@@ -5087,7 +5277,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "chapters": chapters,
                 "file_info": file_info,
                 "initial_file": initial_file,
-                "repository_id": hashlib.sha256(str(THESIS_ROOT.resolve()).encode("utf-8")).hexdigest(),
+                "repository_id": repository_id(),
                 "bib_count": len(bib),
                 "backups_count": len(list(BACKUP_DIR.glob("*"))),
             })
@@ -5165,6 +5355,10 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if route == "/api/file":
+            expected_project = qs.get("project", [None])[0]
+            if expected_project is not None and expected_project != repository_id():
+                self._send_json({"error": "The active project changed. Reload Cowriter."}, status=409)
+                return
             rel_file = (qs.get("path") or [""])[0]
             state = load_state()
             blocks = parse_tex_into_blocks(rel_file, state)
@@ -5196,14 +5390,18 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                             "online_data": saved_c.get("online_data"),
                         }
 
-            self._send_json({
+            result = {
                 "file": rel_file,
                 "blocks": blocks,
                 "citations": file_citations,
                 "section_questions": get_questions_for_file(rel_file, state),
                 "grouping": grouping_info(state, rel_file),
                 "compile_target": document_compile_target(rel_file),
-            })
+            }
+            if expected_project is not None and expected_project != repository_id():
+                self._send_json({"error": "The active project changed. Reload Cowriter."}, status=409)
+                return
+            self._send_json(result)
             return
 
         if route == "/api/grouping":
@@ -5574,6 +5772,16 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             return
 
         try:
+            if route == "/api/writing_tasks":
+                try:
+                    self._send_json(writing_task_request(body))
+                except WritingTaskError as e:
+                    self._send_json({"error": str(e)}, status=e.status)
+                except (OSError, ValueError, TypeError, AttributeError):
+                    logger.exception("Writing planner state could not be read or saved")
+                    self._send_json({"error": "Could not read or save project tasks. Check project storage and retry."}, status=500)
+                return
+
             if route == "/api/save_block":
                 res = update_block_in_file(
                     rel_file=body["file"],
@@ -5582,7 +5790,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     new_content=body["content"],
                     status=body.get("status", "unreviewed"),
                     comment=body.get("comment", ""),
-                    todos=body.get("todos", []),
+                    todos=body.get("todos"),
                     block_id=body["block_id"],
                     prof_comment=body.get("prof_comment", ""),
                     prof_resolved=bool(body.get("prof_resolved", False)),
