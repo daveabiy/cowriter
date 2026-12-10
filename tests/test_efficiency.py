@@ -123,6 +123,24 @@ class EfficiencyTests(unittest.TestCase):
             app.call_local_llm([])
             self.assertEqual(json.loads(request.call_args[0][0].data)["model"], "frontier")
 
+    def test_ollama_probe_distinguishes_authentication_missing_model_and_unreachable(self):
+        cfg = {**app.get_effective_llm_config(), "provider": "local_vllm",
+               "model": app.DEFAULT_LOCAL_LLM_MODEL, "base_url": app.DEFAULT_LOCAL_LLM_BASE_URL,
+               "vllm_base_url": app.DEFAULT_LOCAL_LLM_BASE_URL}
+        with patch.object(app, "get_effective_llm_config", return_value=cfg), \
+             patch.object(app, "_bridge_token", return_value=""), \
+             patch.object(app, "_probe_openai_endpoint") as probe:
+            for reachable, error, expected in [
+                (False, "HTTP Error 401: Unauthorized", "401: Unauthorized"),
+                (True, None, f"ollama pull {app.DEFAULT_LOCAL_LLM_MODEL}"),
+                (False, "Connection refused", "Start Ollama and click Ping"),
+            ]:
+                with self.subTest(expected=expected):
+                    probe.return_value = (reachable, [], [], error)
+                    status = app.probe_local_llm_models()
+                    self.assertFalse(status["online"])
+                    self.assertIn(expected, status["error"])
+
     def test_audio_cache(self):
         with patch.object(app, "_synthesize_voice_text", return_value=b"RIFF-test") as synth:
             self.assertEqual(app.narrate_voice_text("Sentence."), b"RIFF-test")

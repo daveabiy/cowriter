@@ -62,6 +62,50 @@ class InterviewTests(unittest.TestCase):
             handler.do_POST()
         return response["status"], json.loads(handler.wfile.getvalue())
 
+    def test_personalized_review_uses_the_author_prompt_and_keeps_saved_questions(self):
+        payload = {"file": self.file, "block_index": 0, "lens_focus": "personalized"}
+        status, error = self.request("/api/llm_questions", {**payload, "custom_prompt": "  "})
+        self.assertEqual(status, 400)
+        self.assertIn("Review prompt", error["error"])
+
+        response = json.dumps([{"question": "How was the sample calibrated?",
+                                "target_quote": "The sample transmission is measured", "scope": "thesis"}])
+        with patch.object(app, "call_local_llm", return_value=response) as model:
+            status, result = self.request("/api/llm_questions", {**payload, "custom_prompt": "Ask about calibration."})
+        self.assertEqual(status, 200, result)
+        messages = model.call_args.kwargs["messages"]
+        self.assertIn("The sample transmission is measured", messages[1]["content"])
+        self.assertIn("Ask about calibration.", messages[-1]["content"])
+        previous, added = result["questions"]
+        self.assertEqual(previous["answer"], "old")
+        self.assertEqual((added["category"], added["scope"]), ("Personalized", "local"))
+        self.assertEqual(app.load_state()["blocks"][self.block_id]["questions"][-1]["id"], added["id"])
+
+        with patch.object(app, "call_local_llm", side_effect=RuntimeError("Model offline")):
+            status, error = self.request("/api/llm_questions", {**payload, "custom_prompt": "Ask about calibration.",
+                                                                 "allow_offline": True})
+        self.assertEqual(status, 400)
+        self.assertIn("Model offline", error["error"])
+        self.assertEqual(len(app.load_state()["blocks"][self.block_id]["questions"]), 2)
+
+    def test_figure_review_retries_with_explicit_text_only_guidance(self):
+        path = self.root / self.file
+        path.write_text(r"\begin{figure}\includegraphics{example.png}\caption{The answer area.}\label{fig:example}\end{figure}" + "\n")
+        self.patch("resolve_figure_files", return_value=["example.png"])
+        self.patch("_get_figure_png_and_base64", return_value=("/api/figure/example.png", "data:image/png;base64,AA=="))
+        self.patch("get_effective_llm_config", return_value={**app.get_effective_llm_config(), "provider": "local_vllm"})
+        with patch.object(app, "call_local_llm", side_effect=[ValueError("Model does not accept images"),
+                "### Clarifying questions\n- Where should readers look?"]) as model:
+            status, result = self.request("/api/llm_analyze_figure", {"file": self.file, "block_index": 0})
+        self.assertEqual(status, 200, result)
+        first, second = [call.kwargs["messages"][-1]["content"] for call in model.call_args_list]
+        self.assertEqual(first[1]["type"], "image_url")
+        self.assertIn("No image is supplied", second)
+        self.assertIn("no LaTeX '%' comment markers", second)
+        self.assertEqual(result["review_mode"], "text")
+        self.assertEqual(result["source"], "local_vllm")
+        self.assertEqual(result["analysis"], app.load_state()["blocks"][self.block_id]["figure_analysis"]["analysis"])
+
     def test_compile_pdf_urls_retain_their_own_bytes(self):
         self.patch("BUILD_DIR", self.root / "build")
         contents = iter([b"first PDF", b"second PDF"])

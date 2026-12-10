@@ -1,9 +1,8 @@
 # Cowriter Studio UI Screenshots & Assets
 
-PNG screenshots referenced in the main [README.md](../../README.md) (see also the [Detailed Guide](../README.md)):
-
-1. **`hero_workspace.png`** — Generate questions using the Interview format. Generate questions using prompts like 'Editor' or 'Harsh Critic'. You can also use the live discussion panel. All questions, answers, and discussions will be saved as a json file.
-2. **`stepping_stones_view.png`** — Full screen + Focus Mode, with different color backgrounds
-3. **`socratic_partner_drawer.png`** — AI Partner Interview tab showing multi-persona, sentence-anchored Socratic questions and saved author answers.
-4. **`model_setup.png`** — AI Partner → Log & Model panel showing the pluggable backend selector (Local vLLM, OpenRouter, Continue with ChatGPT, VS Code Copilot Bridge).
-5. **`citations_panel.png`** — Citations tab showing live BibTeX verification and BM25-ranked literature suggestions with 1-click `\citep{...}` copy.
+The `current-*.png` screenshots show the running bundled demo. The [main
+README](../../README.md), [user guide](../README.md), and [demo
+walkthrough](../../demo/README.md) pair these images with steps for the manuscript,
+tasks and focus, calendar export, review, figures, citations, and model setup.
+Keep the older captures where they serve as historical figures in the demo;
+they are not the reference for current control labels.

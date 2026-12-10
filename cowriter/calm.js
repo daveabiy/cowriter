@@ -26,6 +26,12 @@ window.RefinerUX = (() => {
   function message(text) { $("calmStatus").textContent = text; }
 
   async function init(repositoryId) {
+    WholeThesisReview.setProject(repositoryId);
+    for (const [id, op] of tasks) if (op.task === "similarity") {
+      op.controller.abort();
+      tasks.delete(id);
+    }
+    WritingPlanner.setProject(repositoryId);
     repo = repositoryId || location.pathname;
     saved = {drafts: {}, fields: {}, resume: null, transcript: null, prefs: {}};
     try {
@@ -64,7 +70,7 @@ window.RefinerUX = (() => {
         message(error.message);
       }
     }
-    applyPreferences(); renderRail(); scheduleReminder();
+    applyPreferences(true); renderRail(); scheduleReminder();
   }
   function persist() {
     clearTimeout(persistTimer);
@@ -89,6 +95,7 @@ window.RefinerUX = (() => {
     })).catch(() => {
       storageWarning = "Recovery copy could not be stored. Save or export before leaving.";
       $("calmStorage").textContent = storageWarning;
+      $("calmStorageWarning").textContent = storageWarning;
     });
     return writeChain;
   }
@@ -165,9 +172,6 @@ window.RefinerUX = (() => {
     const dirty = getEffectiveCurrentTex(b) !== b.content;
     const check = compileState.get(b.file);
     const currentCheck = check?.blocks?.get(b.id) === b.content_hash && !dirty;
-    $("calmChecks").textContent = [dirty ? "Draft not saved to thesis" : "Saved source loaded",
-      currentCheck && check.result?.success ? "PDF checked" : check?.running ? "PDF checking in background" : check?.error ? "PDF check unavailable" : check?.result && currentCheck ? "PDF needs attention" : "PDF not checked for this version",
-      b.status === "verified" && !dirty ? "Author reviewed" : "Author review pending"].join(" · ");
     $("calmReview").hidden = !check?.result || check.result.success;
     $("calmReview").disabled = !currentCheck;
     $("calmAskAI").hidden = !check?.result || check.result.success;
@@ -235,6 +239,35 @@ window.RefinerUX = (() => {
     } finally { if (op.running) endTask(op, "Stopped waiting; saved server results may still arrive."); }
   }
 
+  async function searchContext(withLlm = false) {
+    const block = getActiveBlock();
+    if (!block) return;
+    captureInputs();
+    const op = beginTask("similarity", block);
+    if (!op) return;
+    try {
+      const out = await jsonPost("/api/find_similar", {file:block.file, block_index:block.index,
+        draft:op.input, run_llm_synthesis:withLlm}, op.controller.signal);
+      if (!Array.isArray(out.matches)) throw new Error("The server did not return a passage list");
+      if (!sameInput(op) || op.controller.signal.aborted) {
+        endTask(op, "Results are for an earlier passage or draft");
+        if (!op.controller.signal.aborted && sameBlock(op.ctx) && inspectorTab === "partner" &&
+            partnerSubTab === "similar" && !$("inspectorPane").classList.contains("collapsed")) void renderInspector();
+        return;
+      }
+      similarCache[block.id] = {...out, input:op.input};
+      endTask(op, "ready");
+      if (inspectorTab === "partner" && partnerSubTab === "similar") markReady(op);
+    } catch (error) {
+      if (op.controller.signal.aborted) return;
+      endTask(op, error.message);
+      if (sameInput(op)) {
+        similarCache[block.id] = {...currentContextResult(block), input:op.input, error:error.message};
+        if (inspectorTab === "partner" && partnerSubTab === "similar") markReady(op);
+      }
+    }
+  }
+
   async function saveAnswer(qid, silent = false) {
     const b = getActiveBlock(), element = $("q_ans_" + qid);
     const q = b?.questions?.find(q => q.id === qid);
@@ -258,6 +291,7 @@ window.RefinerUX = (() => {
       if (live) { live.answer = text; live.answer_revision = revision; }
       setAnswerStatus(qid, record.state === "saved" ? "Answer saved" : "Newer answer draft · save again");
       if (!silent) message("Answer saved. Your thesis text was not changed.");
+      if (out.export_warning) message(out.export_warning);
       return record.state === "saved";
     } catch (error) {
       record.state = error.status === 409 ? "conflict" : "local";
@@ -570,18 +604,27 @@ window.RefinerUX = (() => {
       notification.onclick = () => { window.focus(); notification.close(); };
     }
   }
-  function applyPreferences() {
-    $("calmGoalEnabled").checked = Boolean(saved.prefs.goals);
+  function updateDesktopPreference() {
+    const permission = window.Notification?.permission;
+    const enabled = permission === "granted" && saved.prefs.desktop;
+    const action = $("calmDesktop");
+    action.hidden = !permission || permission === "denied";
+    action.textContent = enabled ? "Disable desktop alerts" : "Enable desktop alerts";
+    $("calmDesktopStatus").textContent = !permission ? "Desktop alerts are unavailable in this browser."
+      : permission === "denied" ? "Desktop alerts are blocked. To allow them, change this site's browser permissions."
+      : enabled ? "Desktop alerts are enabled for writing reminders while this page is open in the background."
+      : "Desktop alerts are off. If enabled, writing reminders appear in this page while it is open.";
+  }
+  function applyPreferences(restorePanels = false) {
     $("calmReminders").checked = Boolean(saved.prefs.reminders);
     $("calmInterval").value = String(saved.prefs.interval || 30);
     $("calmProgressScope").value = saved.prefs.progressScope || "section";
     $("calmNextNote").value = saved.resume?.note || "";
-    const streak = document.querySelector(".streak-pill"); if (streak) streak.hidden = !saved.prefs.goals;
-    if (saved.prefs.outlineCollapsed !== undefined) $("outlinePane").classList.toggle("collapsed", saved.prefs.outlineCollapsed);
-    if (saved.prefs.inspectorCollapsed !== undefined) $("inspectorPane").classList.toggle("collapsed", saved.prefs.inspectorCollapsed || inspectorTab === "render");
+    if (restorePanels && saved.prefs.outlineCollapsed !== undefined) $("outlinePane").classList.toggle("collapsed", saved.prefs.outlineCollapsed);
+    if (restorePanels && saved.prefs.inspectorCollapsed !== undefined) $("inspectorPane").classList.toggle("collapsed", saved.prefs.inspectorCollapsed || inspectorTab === "render");
     document.body.classList.toggle("calm-hide-context", Boolean(saved.prefs.hideContext));
     $("calmHideContext").checked = Boolean(saved.prefs.hideContext);
-    $("calmDesktopStatus").textContent = saved.prefs.desktop ? "Desktop reminders enabled while this page remains open." : "Desktop alerts off. In-app reminders work while this page is open.";
+    updateDesktopPreference();
   }
   function progressCounts(blocks) {
     const eligible = blocks.filter(b => ["paragraph", "figure", "table", "algorithm"].includes(b.kind));
@@ -664,7 +707,9 @@ window.RefinerUX = (() => {
   function renderRail() {
     if (!$("calmRail")) return;
     $("calmStorage").textContent = storageWarning || "Recovery copies stay in this browser profile; raw recordings are not stored.";
+    $("calmStorageWarning").textContent = storageWarning;
     $("calmResume").hidden = !resumeCandidate;
+    $("writingResumeBadge").hidden = !resumeCandidate;
     if (resumeCandidate) {
       $("calmResumeText").textContent = resumeCandidate.label || resumeCandidate.file;
       $("calmResumeText").title = `${resumeCandidate.file} · ${resumeCandidate.note || ""}`;
@@ -674,46 +719,51 @@ window.RefinerUX = (() => {
 
   function install() {
     const rail = document.createElement("section"); rail.id = "calmRail"; rail.setAttribute("aria-label", "Writing continuity and status");
-    rail.innerHTML = `<div class="calm-topline"><div id="calmRing" role="progressbar" aria-label="Author review progress" aria-valuemin="0" aria-valuemax="100"><span id="calmPercent">—</span></div>
-      <div><label for="calmProgressScope">Review progress</label> <select id="calmProgressScope"><option value="section">This section</option><option value="chapter">This chapter</option></select>
-      <div id="calmProgressDetail">No content loaded</div><small>Marked content blocks—not a measure of thesis quality or writing completeness.</small></div>
-      <button id="calmRefreshProgress">Refresh counts</button><span id="calmChecks" role="status"></span></div>
-      <div id="calmResume" hidden><strong>Continue where you left off</strong><p id="calmResumeText"></p><button id="calmResumeGo">Resume</button> <button id="calmResumeDismiss">Dismiss</button></div>
-      <div id="calmReminder" hidden><strong>A small writing step?</strong> One sentence or one answer is enough. <button id="calmReminderWrite">Write now</button> <button id="calmSnooze">Snooze 15 min</button><button id="calmReminderDismiss">Dismiss</button></div>
+    rail.innerHTML = `<div id="calmReminder" hidden><strong>A small writing step?</strong> One sentence or one answer is enough. <button id="calmReminderWrite">Write now</button> <button id="calmSnooze">Snooze 15 min</button><button id="calmReminderDismiss">Dismiss</button></div>
       <div id="calmTasks" aria-live="polite"></div><div id="calmRecording" role="status"></div>
       <div class="calm-statusline"><span id="calmStatus" role="status" aria-live="polite"></span> <button id="calmRefresh" hidden>Show ready updates</button>
       <button id="calmReview" hidden>Review compile issue</button><button id="calmAskAI" hidden>Ask AI for help</button></div>
-      <section id="calmTranscript" aria-label="Transcript review" hidden></section>
-      <details id="calmPreferences"><summary>Return notes, writing reminders & recovery</summary>
-      <label for="calmNextNote">My next small step</label><textarea id="calmNextNote" rows="2" maxlength="600" placeholder="For example: explain why this comparison matters."></textarea>
-      <div class="calm-actions"><label><input type="checkbox" id="calmGoalEnabled"> Show optional daily target</label><button id="calmSetGoal">Set target</button>
+      <div id="calmStorageWarning" role="status"></div>
+      <section id="calmTranscript" aria-label="Transcript review" hidden></section>`;
+    $("writingSession").innerHTML = `
+      <div id="writingPlanner"></div>
+      <section id="writingContinuity" aria-label="Writing continuity">
+      <div id="calmResume" hidden><strong>Continue where you left off</strong><p id="calmResumeText"></p><button id="calmResumeGo">Resume</button> <button id="calmResumeDismiss">Dismiss</button></div>
+      <label for="calmNextNote">Leave a note for next time</label><textarea id="calmNextNote" rows="2" maxlength="600" placeholder="For example: explain why this comparison matters."></textarea>
+      <button type="button" id="writingConvertNote">Turn into a task</button>
+      <details><summary>Daily review target</summary><p>Counts blocks marked reviewed today.</p><button id="calmSetGoal">Set target</button></details>
+      <details><summary>Writing reminders</summary><div class="calm-actions">
       <label><input type="checkbox" id="calmReminders"> Gentle writing reminders</label><label>After inactivity <select id="calmInterval"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
-      <button id="calmDesktop">Enable desktop alerts</button><button id="calmDesktopOff">Disable desktop alerts</button>
-      <label><input type="checkbox" id="calmHideContext"> Hide previous/next previews</label></div>
-      <p id="calmDesktopStatus"></p><small id="calmStorage"></small>
+      <button id="calmDesktop" hidden>Enable desktop alerts</button></div><p id="calmDesktopStatus"></p></details>
+      <details><summary>Review progress</summary>
+      <div class="calm-topline"><div id="calmRing" role="progressbar" aria-label="Author review progress" aria-valuemin="0" aria-valuemax="100"><span id="calmPercent">—</span></div>
+      <div><label for="calmProgressScope">Scope</label> <select id="calmProgressScope"><option value="section">This section</option><option value="chapter">This chapter</option></select>
+      <div id="calmProgressDetail" role="status">No content loaded</div></div></div>
+      <p><small>Counts marked content blocks, not thesis quality or writing completeness.</small></p>
+      <button id="calmRefreshProgress">Refresh counts</button></details>
+      <details><summary>Recovery</summary><p><small id="calmStorage"></small></p>
       <details id="calmRecovery" hidden><summary>Recovery drafts</summary><div class="calm-recovery-list"></div></details>
-      <button id="calmForget">Clear local recovery, resume and preferences</button></details>`;
+      <button id="calmForget">Clear local recovery, resume and preferences</button></details></section>`;
     $("sideBySideDock").before(rail);
-    const progressOptions = $("calmProgressScope").parentElement;
-    progressOptions.before($("calmProgressDetail"));
-    $("calmPreferences").append(progressOptions, $("calmRefreshProgress"), $("calmChecks"));
-    $("calmResume").querySelector("strong").remove();
+    WritingPlanner.install();
     $("calmProgressScope").onchange = e => { saved.prefs.progressScope = e.target.value; persist(); renderRing(); };
     $("calmRefreshProgress").onclick = () => renderRing(true);
     $("calmResumeGo").onclick = async () => { try { await goToOrigin(resumeCandidate); resumeCandidate = null; renderRail(); } catch (error) { message(error.message); } };
     $("calmResumeDismiss").onclick = () => { resumeCandidate = null; saved.resume = null; persist(); renderRail(); };
     $("calmNextNote").oninput = e => { saved.resume ||= getActiveBlock() ? origin(getActiveBlock()) : {}; saved.resume.note = e.target.value; persist(); };
-    $("calmGoalEnabled").onchange = e => { saved.prefs.goals = e.target.checked; persist(); applyPreferences(); };
     $("calmSetGoal").onclick = () => adjustDailyGoal();
-    $("calmHideContext").onchange = e => { saved.prefs.hideContext = e.target.checked; persist(); applyPreferences(); };
+    $("calmHideContext").onchange = e => { saved.prefs.hideContext = e.target.checked; persist(); applyPreferences(); renderContextCards(); };
     $("calmReminders").onchange = e => { saved.prefs.reminders = e.target.checked; persist(); scheduleReminder(); };
     $("calmInterval").onchange = e => { saved.prefs.interval = Number(e.target.value); persist(); scheduleReminder(); };
     $("calmDesktop").onclick = async () => {
-      if (!("Notification" in window)) { message("Desktop alerts are unavailable; use in-app reminders."); return; }
-      try { saved.prefs.desktop = await Notification.requestPermission() === "granted"; persist(); applyPreferences(); }
+      if (!window.Notification || Notification.permission === "denied") { updateDesktopPreference(); return; }
+      try {
+        saved.prefs.desktop = Notification.permission === "granted" ? !saved.prefs.desktop : await Notification.requestPermission() === "granted";
+        persist(); updateDesktopPreference();
+      }
       catch { message("Desktop permission unavailable. In-app reminders remain available."); }
     };
-    $("calmDesktopOff").onclick = () => { saved.prefs.desktop = false; persist(); applyPreferences(); };
+    window.addEventListener("focus", updateDesktopPreference);
     const dismissReminder = minutes => { reminderDue = Date.now() + minutes * 60000; reminderVisible = false; $("calmReminder").hidden = true; };
     $("calmSnooze").onclick = () => dismissReminder(15);
     $("calmReminderDismiss").onclick = () => dismissReminder(saved.prefs.interval || 30);
@@ -727,7 +777,7 @@ window.RefinerUX = (() => {
       }
       otherCopies = [];
       saved = {drafts:{}, fields:{}, resume:null, transcript:null, prefs:{}}; resumeCandidate = null;
-      persist(); applyPreferences(); scheduleReminder(); renderRail();
+      persist(); applyPreferences(); renderContextCards(); scheduleReminder(); renderRail();
     };
     $("calmRefresh").onclick = () => { captureInputs(); deferred = false; $("calmRefresh").hidden = true; document.activeElement?.blur(); renderInspector(); };
     $("calmReview").onclick = () => {
@@ -751,15 +801,23 @@ window.RefinerUX = (() => {
         endTask(op, "ready for requested source version");
       } catch (error) { if (pdfErrorDiagnosis === pending) pdfErrorDiagnosis = null; endTask(op, error.message); }
     };
-    runPartnerQuestions = (lens = "all", append = true) => partnerTask("questions", "/api/llm_questions", {lens_focus:lens, append_mode:append}, (out, b, op) => {
-      b.questions = out.questions || b.questions; b.removed_questions = out.removed_questions || [];
-      if (saved.prefs.autoRead && inspectorTab === "partner" && partnerSubTab === "interview") {
-        const ids = new Set(out.new_question_ids || []); readQuestions(b.questions.filter(q => ids.has(q.id)), op.ctx);
+    runPartnerQuestions = (lens = "all", append = true) => {
+      const extras = {lens_focus:lens, append_mode:append};
+      if (lens === "personalized") {
+        const input = $("personalizedReviewPrompt");
+        input.setCustomValidity(input.value.trim() ? "" : "Enter your review prompt.");
+        if (!input.reportValidity()) return;
+        extras.custom_prompt = input.value.trim();
       }
-    });
+      return partnerTask("questions", "/api/llm_questions", extras, (out, b, op) => {
+        b.questions = out.questions || b.questions; b.removed_questions = out.removed_questions || [];
+        if (saved.prefs.autoRead && inspectorTab === "partner" && partnerSubTab === "interview") {
+          const ids = new Set(out.new_question_ids || []); readQuestions(b.questions.filter(q => ids.has(q.id)), op.ctx);
+        }
+      });
+    };
     runPartnerGrammarCheck = () => partnerTask("grammar", "/api/llm_grammar", {}, (out,b) => { b.grammar_suggestions = out.suggestions || []; });
     runPartnerFigureAnalysis = () => partnerTask("figure", "/api/llm_analyze_figure", {}, (out,b) => { b.figure_analysis = out; });
-    runPartnerSimilarSearch = (withLlm = false) => partnerTask("similarity", "/api/find_similar", {run_llm_synthesis:withLlm}, (out,b) => { similarCache[b.id] = out; });
     sendPartnerChat = (mode = "discuss") => {
       const input = $("partnerChatInput"), text = input?.value.trim() || "";
       if (mode === "discuss" && !text) return;
@@ -787,6 +845,11 @@ window.RefinerUX = (() => {
         const value = saved.fields[fieldId(el.id)]; if (el.id !== "sourceEditor" && !el.id.startsWith("q_ans_") && el.type !== "checkbox" && value !== undefined) el.value = value;
       });
       decorateQuestions(); updateTasks(); renderChecks();
+      const block = getActiveBlock();
+      if (block && inspectorTab === "partner" && partnerSubTab === "similar" &&
+          !$("inspectorPane").classList.contains("collapsed") && !currentContextResult(block)) {
+        void searchContext();
+      }
     };
     const originalAll = renderAll;
     renderAll = function() { originalAll(); renderRail(); };
@@ -835,8 +898,6 @@ window.RefinerUX = (() => {
       const wrap = (...args) => { original(...args); saved.prefs[pref] = getter().classList.contains("collapsed"); persist(); };
       if (fn === "outline") toggleOutline = wrap; else toggleInspector = wrap;
     }
-    const originalIncrement = incrementDailyCount;
-    incrementDailyCount = () => { if (saved.prefs.goals) originalIncrement(); };
 
     // Local checks never open panels or call AI. One active compile per file; newest queued check wins.
     verifySectionPdfAfterSave = async function(file, index, start, end, draft) {
@@ -871,7 +932,7 @@ window.RefinerUX = (() => {
       try {
         const out = await jsonPost("/api/save_block", {file:b.file,start_line:b.start_line,end_line:b.end_line,content:text,status:status || b.status,
           block_id:b.id,expected_source_hash:b.content_hash,comment:$("userCommentInput")?.value ?? b.comment,prof_comment:$("profCommentInput")?.value ?? b.prof_comment,
-          prof_resolved:$("profResolvedCheck")?.checked ?? b.prof_resolved,todos:b.todos || []});
+          prof_resolved:$("profResolvedCheck")?.checked ?? b.prof_resolved});
         if (!out.ok) throw new Error("Source was not saved");
         // Rebase untouched blocks' line coordinates without rerendering focused editors.
         const refresh = await fetch("/api/file?path=" + encodeURIComponent(b.file));
@@ -916,7 +977,7 @@ window.RefinerUX = (() => {
     renderRail();
   }
   return {install, init, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
-    applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers,
+    applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers, searchContext,
     // Testable state, never contains raw audio. No telemetry or automatic inference.
     debug: () => ({saved,tasks,recording,compileState,storageWarning,writeChain})};
 })();

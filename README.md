@@ -20,7 +20,7 @@ Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
 
 <br/>
 
-<img src="docs/images/hero_workspace.png" alt="Cowriter Studio 3-pane workspace with document outline, LaTeX editor, and live math preview" width="100%"/>
+<img src="docs/images/current-workspace.png" alt="Cowriter manuscript workspace with the outline, passage tools and review controls" width="100%"/>
 
 <br/>
 
@@ -113,27 +113,26 @@ keep the manuscript central. Tables support basic `tabular` columns, math and
 captions; unsupported structures retain their exact source and a PDF-view hint.
 Every card retains its review status (`unreviewed` → `needs_work` → `verified`).
 Use **Workspace View** for **Eagle**, **Normal**, and **Zoomed** grouping.
-The images below show an earlier layout; follow the current control names above.
+Select **Edit** to work on the selected passage while keeping its navigation
+and review controls in reach.
 
-<img src="docs/images/stepping_stones_view.png" alt="Cowriter Calm Mode showing one focused card and live math preview" width="100%"/>
-
-*Historical layout: one focused card, progress controls and live math preview.*
+<img src="docs/images/current-passage.png" alt="The selected manuscript passage in Edit mode" width="100%"/>
 
 ---
 
 ### 2. Passage-specific questions (**AI Review**)
 Challenge your draft from different viewpoints—**🎓 Advisor**, **😈 Harsh Critic**, **🤝 Friendly Peer**, **🧑‍🔬 Curious Student**, and **✒️ Scientific Editor**—or chat in the live discussion box. Each question links to an exact sentence, can be pinned or dismissed, and all questions, answers, and discussions are saved cleanly to JSON outside your LaTeX folder.
 
-<img src="docs/images/socratic_partner_drawer.png" alt="Cowriter AI Partner drawer showing sentence-anchored questions and saved author answers" width="100%"/>
+<img src="docs/images/current-ai-review.png" alt="AI Review with Personalized instructions and a saved passage question" width="100%"/>
 
-*Sentence-anchored questions with persona badges and saved author answers.*
+Select **Project review** to see saved questions across files without calling a model.
 
 ---
 
 ### 3. Check & Find Citations (**Citations** Tab)
 Verify every `\cite{...}` against your `.bib` file and browse relevant paper suggestions from your bibliography and local OpenAlex exports—with 1-click **Copy `\citep{key}`**.
 
-<img src="docs/images/citations_panel.png" alt="Cowriter Citations tab showing BibTeX checks and paper suggestions" width="100%"/>
+<img src="docs/images/current-citations.png" alt="Citations panel showing the bibliography entry for the active passage" width="100%"/>
 
 *Live BibTeX checks and 1-click citation copy grounded in your actual references.*
 
@@ -143,7 +142,7 @@ Verify every `\cite{...}` against your `.bib` file and browse relevant paper sug
 
 Open **Models & Activity** to switch providers any time—no restart required:
 
-<img src="docs/images/model_setup.png" alt="Cowriter Log & Model panel showing AI backend selector" width="100%"/>
+<img src="docs/images/current-models.png" alt="Models & Activity with the model connection settings" width="100%"/>
 
 | Backend | Best for | Privacy / Cost |
 | :--- | :--- | :--- |

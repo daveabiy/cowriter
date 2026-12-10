@@ -44,22 +44,34 @@ the launcher. Stop the foreground server with Ctrl+C when finished.
    polynomial smoothing. This exercise uses a simpler moving average.
    Citation details come from `ch4_References/references.bib`.
 
-The screenshots in this guide come from the main README and show an earlier
-layout. Use the current control names and filenames above for this demo.
+![Read view with the outline, manuscript navigation, and Project review](../docs/images/current-workspace.png)
 
-![Cowriter Full Studio with the document outline, LaTeX editor, and live math preview](../docs/images/hero_workspace.png)
+Select **Edit** to work on the current passage. **Workspace View → Layout**
+can hide the side panels; **Workspace View → Appearance** changes the palette.
 
-*Full Studio brings the outline, editor, and inspector together. The
-AI Review now provides the questions, answers, and discussion shown here.*
-
-![Cowriter Calm Mode showing one focused card and live math preview](../docs/images/stepping_stones_view.png)
-
-*Historical layout. Now use Workspace View → Layout → Hide/Restore side panels
-(Alt+Z). Workspace View → Appearance restores the color palettes independently.*
+![Edit view with the current passage source and its navigation](../docs/images/current-passage.png)
 
 Open **LaTeX Source** to edit the active passage beside the rendered
-manuscript. It shares the Quick Edit draft and normal Save/Undo/recovery path.
-**Context** finds related manuscript passages; it is not an external paper search.
+manuscript. It shares the **Edit** draft and normal Save/Undo/recovery path.
+Open **Context** from the passage toolbar to look up related manuscript
+passages locally. It does not search external papers or call AI automatically.
+
+Use **Block N of M** for direct navigation or **Passage details** to preview
+neighboring text without leaving the active block. Open **Writing session** to
+leave a next-step note, change reminder settings, or inspect browser recovery.
+
+Try adding **Explain the comparison in Results** in **My Day**. Open the task's
+**Details**, add a step, or link it to the Results passage. After adding, choose
+**View in Planned** to jump directly to the task. The toolbar's **Tasks** button
+counts open work across the project. Completing a task won't mark a passage reviewed.
+
+![Planned shows one open, dated task with a link to the relevant passage](../docs/images/current-tasks.png)
+
+Choose **Focus on task** and set a short writing interval to try pause, resume,
+and an optional break. A break never starts on its own. Choose **Schedule
+session** on the same task, set a start time and duration, and choose **Preview
+calendar event**. **Download calendar event** creates an `.ics` file for you to
+import, with no manuscript reference or notes unless you choose to include them.
 
 ### Try a question beside the manuscript
 
@@ -73,12 +85,21 @@ to generate questions with a chosen lens. Click the marker again or **Close**
 to release the question margin. On narrow screens, the note opens inline
 beneath its anchor.
 
+![A saved sentence question and answer beside the manuscript](../docs/images/current-reading-margin.png)
+
+Select **Project review** to see saved questions grouped by file. The list
+shows each question's source location and whether it has been answered.
+
+![Project review groups saved questions by file and shows section and line information](../docs/images/current-project-review.png)
+
 Figures remain in the main column, with captions underneath. The **Inspect a
 figure** lesson supplies two existing screenshots for practising panel selection,
 **200%**, dragging or arrow-key panning, and **Fit**. **Open Figure Studio**
 provides a larger view; Escape returns to the same figure and panel.
 
-![Cowriter Citations panel showing bibliography details and citation suggestions](../docs/images/citations_panel.png)
+![An inspected figure with panel controls and its caption below](../docs/images/current-figure.png)
+
+![Citations showing the bibliography entry for the selected passage](../docs/images/current-citations.png)
 
 *Citations checks keys against your BibTeX file. The panel also shows
 paper suggestions and lets you copy a citation command.*
@@ -102,12 +123,12 @@ To try the optional AI workflow, select the same paragraph and open
 the manuscript. Use a configured local model if you want to keep inference
 on your machine. [Ollama setup](../docs/README.md#set-up-ollama-on-linux-or-wsl2)
 
-![Cowriter Log & Model panel showing the AI backend selector](../docs/images/model_setup.png)
+![Models & Activity with the model connection settings](../docs/images/current-models.png)
 
-*Historical model panel. Use Models & Activity to choose a backend
-and check that Cowriter can reach it before requesting questions.*
+Use **Models & Activity** to choose a backend and check its connection before
+requesting questions.
 
-![Cowriter Interview example showing questions linked to passages and space for author responses](../docs/images/socratic_partner_drawer.png)
+![AI Review showing the Personalized prompt field and a saved question](../docs/images/current-ai-review.png)
 
 *AI Review links questions to specific sentences, shows reviewer personas,
 and keeps your answers available when you return to the card.*
@@ -177,6 +198,11 @@ COWRITER_PROJECT="$PWD/demo/examples/research" ./run.sh --fg
 # Or, after stopping the research server:
 COWRITER_PROJECT="$PWD/demo/examples/advanced" ./run.sh --fg
 ```
+
+To try a custom review, select the Methods paragraph that sets `\lambda=0.01`
+and open **AI Review → Personalized**. Ask the selected model to focus on how a
+reader could reproduce the choice of ridge penalty, then select **Generate
+personalized questions**.
 
 For either example, choose **PDF → Full document / chapter → Compile PDF**.
 Check the full source path displayed beside the control.

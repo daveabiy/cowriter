@@ -178,19 +178,6 @@
       color: var(--muted);
       margin-left: auto;
     }
-    .streak-pill {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      background: var(--amber-soft);
-      color: var(--amber-dark);
-      border: 2px solid rgba(255, 150, 0, 0.35);
-      padding: 4px 11px;
-      border-radius: 99px;
-      font-weight: 700;
-      font-size: 12.5px;
-      cursor: pointer;
-    }
     .progress-bar {
       width: 110px;
       height: 12px;
@@ -1394,11 +1381,11 @@
         <button onclick="toggleInspector('partner','plan')">Revision Plan</button>
         <button onclick="toggleInspector('partner','grammar')">Grammar</button>
         <button onclick="toggleInspector('partner','latex_fix')">LaTeX Diagnostics</button>
-        <button onclick="toggleInspector('todo')">Tasks <span id="todoCount">0</span></button>
+        <button onclick="WritingPlanner.togglePlanned()">Tasks</button>
         <button onclick="toggleInspector('git')">Backups</button>
       </div>
     </details>
-  </nav>
+    </nav>
   <details class="workspace-options"><summary>Workspace View</summary><div class="workspace-options-body">
   <fieldset><legend>Appearance</legend>
     <label for="focusThemeSelect">Palette</label>
@@ -1412,6 +1399,7 @@
   </fieldset>
   <fieldset><legend>Layout</legend>
     <button onclick="toggleZenMode()" id="zenBtn" aria-pressed="false" title="Hide or restore side panels (Alt+Z)">Hide side panels</button>
+    <label><input type="checkbox" id="calmHideContext"> Hide previous/next previews</label>
   </fieldset>
   <div class="pill-group" id="viewModeGroup" title="Choose how many blocks appear in one card">
     <button id="viewModeEagle" onclick="setViewMode('eagle')" title="Eagle view: whole section (including figures &amp; tables)">🦅 Eagle</button>
@@ -1419,7 +1407,7 @@
     <button id="viewModeZoomed" onclick="setViewMode('zoomed')" title="Zoomed view: one block per card (headings attached)">🔍 Zoomed</button>
   </div>
   <button id="viewScopeBtn" onclick="toggleViewScope()" title="Click to switch between applying view size to all files or only this file" style="font-size:12px;padding:5px 9px;">🌐 All files</button>
-  <button onclick="openQuestionSummary()" title="Summarize all questions of this card, section or file">Σ Questions</button>
+  <button onclick="this.closest('details').open=false; WholeThesisReview.open('passage')" title="View saved questions for this passage">Σ Questions</button>
 
   <div class="pill-group">
     <button id="filterAll" class="active" onclick="setFilter('all')">All Chunks</button>
@@ -1431,15 +1419,12 @@
   <button onclick="openFullTextMapModal()" title="View entire chapter text with the current section & paragraph highlighted in distinct colors">🗺️ Full Text Map</button>
 
   <div class="progress-wrap">
-    <div class="streak-pill" onclick="adjustDailyGoal()" title="Your daily bite-sized thesis goal! Click to adjust target.">
-      <span>🔥</span>
-      <span id="streakText">0 / 5 Today</span>
-    </div>
     <span id="progressText">0 / 0 Verified</span>
     <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
     <button onclick="restartServer()" id="restartServerBtn" title="Stop all Thesis Refiner server instances and immediately restart with current settings">↻ Restart</button>
   </div>
   </div></details>
+  <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> · Resume</span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
 </header>
 
 <div class="workspace">
@@ -1447,14 +1432,27 @@
   <aside class="outline-pane" id="outlinePane" aria-label="Document outline"></aside>
 
   <!-- Center Focus View (Bite-Sized Stepping Stones + Side-by-Side Comparison + Active Card) -->
-  <main class="focus-pane">
+  <main class="focus-pane" id="manuscriptPane">
     <!-- Duolingo-Inspired Section Stepping-Stone Path ("The Ticks") + Compact Focus Studio Controls -->
-    <div class="quest-bar">
-      <div class="stepping-stones" id="steppingStones"></div>
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;">
-        <div class="chunk-pill" id="chunkEffortPill">~1 min chunk</div>
-      </div>
-    </div>
+    <nav class="quest-bar" aria-label="Block navigation">
+      <button id="prevBlock" onclick="stepBlock(-1)" disabled>Previous</button>
+      <details id="blockPicker">
+        <summary id="blockPosIndicator">No blocks</summary>
+        <div class="stepping-stones" id="steppingStones"></div>
+      </details>
+      <button id="nextBlock" onclick="stepBlock(1)" disabled>Next</button>
+      <button type="button" id="writingTimerBadge" aria-label="Open focus timer" aria-controls="writingSession" onclick="WritingPlanner.openFocus()" hidden></button>
+      <button type="button" id="dailyReviewTarget" onclick="adjustDailyGoal()" title="Set the daily review target">Reviewed today: 0 / 5</button>
+      <button type="button" id="wholeThesisReview" onclick="WholeThesisReview.toggle()" aria-label="Project review">Project review</button>
+      <details id="passageDetails">
+        <summary>Passage details</summary>
+        <div class="passage-details-body">
+          <p id="chunkEffortPill"></p>
+          <button id="prevPreview" aria-expanded="false" aria-controls="prevCard" onclick="toggleContextPreview(-1)" hidden>Preview previous passage</button>
+          <button id="nextPreview" aria-expanded="false" aria-controls="nextCard" onclick="toggleContextPreview(1)" hidden>Preview next passage</button>
+        </div>
+      </details>
+    </nav>
 
     <!-- Empty Workspace / Project Setup Card -->
     <div id="emptyProjectContainer" style="display:none;"></div>
@@ -1463,9 +1461,9 @@
     <div id="sideBySideDock" class="sbs-dock"></div>
 
     <!-- Upper Translucent Paragraph -->
-    <div id="prevCard" class="context-card" onclick="stepBlock(-1)">
+    <div id="prevCard" class="context-card" hidden>
       <div class="context-label">
-        <span>↑ Previous Step (Click or Alt+Up)</span>
+        <span>Previous passage</span>
         <span id="prevMeta"></span>
       </div>
       <div id="prevContent"></div>
@@ -1475,10 +1473,12 @@
     <div class="active-card" id="activeCardEl">
       <div class="active-header">
         <div class="action-tabs">
-          <button id="tab_view" class="active-tab" onclick="setMode('view')">1. Read</button>
-          <button id="tab_edit" onclick="setMode('edit')">2. Quick Edit</button>
-          <button id="tab_rewrite" onclick="setMode('rewrite')">3. Rewrite (Own Voice)</button>
-          <button id="tab_add" onclick="setMode('add')">+ Add</button>
+          <button id="tab_view" class="active-tab" aria-pressed="true" onclick="setMode('view')">Read</button>
+          <button id="tab_edit" aria-pressed="false" onclick="setMode('edit')">Edit</button>
+          <button id="passageReview" aria-controls="inspectorContent" onclick="toggleInspector('partner','interview')">AI Review</button>
+          <button id="passageGrammar" aria-controls="inspectorContent" onclick="toggleInspector('partner','grammar')">Grammar</button>
+          <button id="passageTasks" aria-controls="writingSession" onclick="WritingPlanner.togglePlanned()">Tasks</button>
+          <button id="passageContext" aria-controls="inspectorContent" onclick="toggleInspector('partner','similar')">Context</button>
         </div>
         <div id="activeMeta" style="font-size:12px;color:var(--muted);font-weight:600;"></div>
       </div>
@@ -1516,22 +1516,18 @@
     </div>
 
     <!-- Neighboring prose remains in the same scrollable manuscript. -->
-    <div id="nextCard" class="context-card" onclick="stepBlock(1)">
+    <div id="nextCard" class="context-card" hidden>
       <div class="context-label">
-        <span>↓ Next Step (Click or Alt+Down)</span>
+        <span>Next passage</span>
         <span id="nextMeta"></span>
       </div>
       <div id="nextContent"></div>
     </div>
       <div class="active-footer" aria-label="Passage actions">
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button onclick="stepBlock(-1)">← Prev</button>
-          <span id="blockPosIndicator" style="font-size:12.5px;font-weight:700;color:var(--muted);padding:0 6px;"></span>
-          <button onclick="stepBlock(1)">Next →</button>
-        </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
           <span id="sourceSaveStatus" role="status">Saved</span>
+          <button id="tab_add" aria-pressed="false" onclick="setMode('add')">Add passage</button>
           <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage">Notes</button>
           <button onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
           <button onclick="saveCurrentBlock('needs_work')">Needs work</button>
@@ -1540,6 +1536,8 @@
       </div>
   </main>
 
+  <div id="manuscriptResize" role="separator" aria-label="Manuscript width" aria-orientation="vertical"
+       aria-controls="manuscriptPane" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
   <!-- Right Side Panel: Houses Live Instant Render (KaTeX), AI Writing Partner, Citations, PDF Preview, Notes, Todo, and Git/Backups -->
   <aside class="inspector-pane collapsed" id="inspectorPane" aria-labelledby="inspectorHeading">
     <div class="inspector-tabs">
@@ -1548,6 +1546,7 @@
     </div>
     <div id="inspectorScope" class="tool-scope"></div>
     <div class="inspector-content" id="inspectorContent"></div>
+    <div class="inspector-content" id="writingSession" hidden></div>
   </aside>
 </div>
 
@@ -1556,6 +1555,10 @@
 <div id="projectModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeProjectModal()"></div>
 <div id="toast" class="toast"></div>
 
+<script src="/writing-focus.js"></script>
+<script src="/writing-calendar.js"></script>
+<script src="/writing-planner.js"></script>
+<script src="/thesis-review.js"></script>
 <script src="/calm.js"></script>
 <script>
   let voiceRecorder = null;
@@ -1689,7 +1692,7 @@
     }
     const editor = voiceElement("addBlockTextarea") || voiceElement("latexEditor");
     if (!editor) {
-      voiceStatus("Switch to Quick Edit, Rewrite, or Add before inserting.");
+      voiceStatus("Switch to Edit or Add passage before inserting.");
       return;
     }
     const latexEscapes = {
@@ -1924,7 +1927,7 @@
   let activePos = 0;
   let fileCitations = {};
   let activeMode = "view";       // view | edit | rewrite | add
-  let inspectorTab = "source";   // source | partner | cite | pdf | comment | todo | git
+  let inspectorTab = "source";   // source | partner | cite | pdf | comment | writing | git
   let hiddenPanelLayout = null;
   let inspectorOpener = null;
   const figurePreviewCache = new Map();
@@ -1940,6 +1943,7 @@
   let fullTextMapOpen = false;
   let fullTextChapterCache = {}; // chId -> overview data
   let llmStatus = null;
+  const LOCAL_OLLAMA = {baseUrl:"http://127.0.0.1:11434/v1", model:"qwen2.5:1.5b"};
   let currentProjectInfo = null;
   let projectModalOpen = false;
   let similarCache = {};         // block_id -> {matches, synthesis}
@@ -2089,12 +2093,13 @@
     updateToolNavigation();
   }
 
-  // Daily Micro-Goal & Momentum Tracker (Stored in localStorage)
+  // Daily author-review counts and target (stored in localStorage)
   function getTodayKey() {
     return "phd_refiner_streak_" + new Date().toISOString().slice(0, 10);
   }
   function getDailyGoal() {
-    return parseInt(localStorage.getItem("phd_refiner_daily_goal") || "5", 10);
+    const target = Number(localStorage.getItem("phd_refiner_daily_goal"));
+    return Number.isInteger(target) && target >= 1 && target <= 100 ? target : 5;
   }
   function getDailyCount() {
     return parseInt(localStorage.getItem(getTodayKey()) || "0", 10);
@@ -2105,18 +2110,19 @@
     renderProgress();
     const goal = getDailyGoal();
     if (next === goal) {
-      showToast(`🎉 Daily Goal Reached (${next}/${goal} chunks)! Every small step finishes your PhD!`);
+      showToast(`Daily review target reached (${next}/${goal} blocks).`);
     }
   }
   function adjustDailyGoal() {
     const cur = getDailyGoal();
-    const val = prompt("Set your gentle daily chunk target (e.g. 3, 5, or 10 paragraphs/day):", String(cur));
-    const num = parseInt(val || "", 10);
-    if (num > 0 && num <= 100) {
+    const val = prompt("Daily target for blocks marked reviewed (1–100):", String(cur));
+    if (val === null) return;
+    const num = Number(val);
+    if (Number.isInteger(num) && num >= 1 && num <= 100) {
       localStorage.setItem("phd_refiner_daily_goal", String(num));
       renderProgress();
-      showToast(`🎯 Daily target set to ${num} bite-sized chunks!`);
-    }
+      showToast(`Daily review target set to ${num} blocks.`);
+    } else showToast("Enter a whole number from 1 to 100.");
   }
 
   function updateProjectNavLabel() {
@@ -2325,6 +2331,7 @@
       showToast("Overleaf Git token is required to clone private Overleaf projects.");
       return;
     }
+    if (!await WritingFocus.beforeProjectSwitch(currentProjectInfo?.project_name)) return;
     showToast("Cloning Overleaf repository... this may take a few seconds.");
     try {
       const res = await fetch("/api/project/open", {
@@ -2353,6 +2360,7 @@
       showToast("Please enter a local directory path.");
       return;
     }
+    if (!await WritingFocus.beforeProjectSwitch(currentProjectInfo?.project_name)) return;
     showToast("Opening local LaTeX folder...");
     try {
       const res = await fetch("/api/project/open", {
@@ -2374,6 +2382,7 @@
   }
 
   async function loadDemoProject() {
+    if (!await WritingFocus.beforeProjectSwitch(currentProjectInfo?.project_name)) return;
     showToast("Loading demo paper...");
     try {
       const res = await fetch("/api/project/open", {
@@ -2415,6 +2424,7 @@
   async function initApp() {
     draftHistory.clear();
     figurePreviewCache.clear();
+    similarCache = {};
     titleEdit = null;
     repairRestoreInfo = null;
     activeRepairJob = null;
@@ -2476,10 +2486,9 @@
     await reloadCurrentFile();
   }
 
-  async function reloadCurrentFile(keepBlockIdx = null) {
+  async function reloadCurrentFile(keepBlockIdx = null, verifiedData = null) {
     if (readerIndex >= 0 && !readerNavigating) stopSectionReader("Reading stopped while reloading the section.");
-    const res = await fetch(`/api/file?path=${encodeURIComponent(currentFile)}`);
-    const data = await res.json();
+    const data = verifiedData ?? await (await fetch(`/api/file?path=${encodeURIComponent(currentFile)}`)).json();
     allBlocks = data.blocks || [];
     currentCompileTarget = data.compile_target || currentFile;
     fileCitations = data.citations || {};
@@ -2490,7 +2499,6 @@
 
   let viewModeScope = "project";
   let lastGroupingState = null;
-  let lastQuestionSummary = null;
 
   async function loadGroupingControls() {
     try {
@@ -2569,69 +2577,13 @@
     showToast(`${label} view (${viewModeScope === "file" ? "this file" : "all files"})`);
   }
 
-  async function openQuestionSummary(scope = "card") {
-    let panel = document.getElementById("qSummaryPanel");
-    if (!panel) {
-      panel = document.createElement("div");
-      panel.id = "qSummaryPanel";
-      panel.style.cssText = "position:fixed;right:20px;top:70px;width:460px;max-height:70vh;overflow:auto;z-index:9999;background:var(--card,#fff);color:var(--text,inherit);border:2px solid var(--border,#888);border-radius:12px;padding:14px;box-shadow:0 6px 24px rgba(0,0,0,.28);";
-      document.body.appendChild(panel);
-    }
-    panel.innerHTML = `<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><b style="flex:1">Question summary</b>` +
-      ["card", "section", "file"].map(s => `<button ${s === scope ? "class=primary" : ""} onclick="openQuestionSummary('${s}')">${s}</button>`).join("") +
-      `<button onclick="this.closest('#qSummaryPanel').remove()">✕</button></div><div id="qSummaryBody">Summarizing…</div>`;
-    const idx = filteredIndices[activePos];
-    try {
-      const res = await fetch("/api/summarize_questions", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file: currentFile, scope, block_index: idx ?? null }) });
-      const d = await res.json();
-      lastQuestionSummary = d.count ? { scope, summary: d.summary, count: d.count, open: d.open } : null;
-      document.getElementById("qSummaryBody").innerHTML = d.count
-        ? `<div style="opacity:.7;margin-bottom:6px">${d.count} questions, ${d.open} open · ${d.source === "llm" ? "AI summary" : "plain list"}</div>` +
-          `<div style="white-space:pre-wrap;line-height:1.45">${escapeHtml(d.summary)}</div>` +
-          `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">` +
-          `<button class="primary" style="font-size:12px;padding:5px 10px;" onclick="addSummaryToActiveCard()">＋ Add summary to this card</button>` +
-          `</div>`
-        : "No questions yet.";
-    } catch (e) {
-      document.getElementById("qSummaryBody").textContent = "Could not summarize questions.";
-    }
-  }
-
-  async function addSummaryToActiveCard() {
-    const b = getActiveBlock();
-    if (!b || !lastQuestionSummary || !lastQuestionSummary.summary) return;
-    const scopeMap = { card: "local", section: "section", file: "section" };
-    const res = await fetch("/api/manage_question", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        block_id: b.id,
-        action: "add_custom",
-        question: lastQuestionSummary.summary,
-        scope: scopeMap[lastQuestionSummary.scope] || "local",
-        category: `Σ Summarized Questions (${lastQuestionSummary.scope})`,
-        draft: getEffectiveCurrentTex(b),
-      }),
-    });
-    const out = await res.json();
-    if (out.ok) {
-      await reloadCurrentFile(b.index);
-      setInspector("partner");
-      setPartnerSubTab("interview");
-      showToast("✓ Added summarized question to this card");
-    } else {
-      showToast("Could not add summary to card");
-    }
-  }
-
-  function setFilter(f) {
+  function setFilter(f, apply = true) {
     blockFilter = f;
     document.getElementById("filterAll").classList.toggle("active", f === "all");
     document.getElementById("filterFigures").classList.toggle("active", f === "figure");
     document.getElementById("filterTables").classList.toggle("active", f === "table");
     document.getElementById("filterComments").classList.toggle("active", f === "comments");
-    applyFilter(null);
+    if (apply) applyFilter(null);
   }
 
   function applyFilter(targetBlockIndex) {
@@ -2819,8 +2771,9 @@
 
   function openReadingArea(selection, opener) {
     window.RefinerUX?.captureInputs();
-    closeInspector();
-    document.getElementById("inspectorContent").replaceChildren();
+    if (document.getElementById("inspectorPane").classList.contains("collapsed")) {
+      document.getElementById("inspectorContent").replaceChildren();
+    }
     readingSelection = selection;
     readingAnswerId = null;
     readingOpener = opener;
@@ -2907,6 +2860,8 @@
           <button data-question="${escapeHtml(q.id)}" onclick="manageQuestionOption('remove', this.dataset.question)">Dismiss</button>
         </section>`;
       }).join("") || (activeSentIdx >= 0 ? `<button onclick="askPartnerAboutSentence(${activeSentIdx})">Ask about this sentence</button>` : "<p>Passage changed. Select the wording again.</p>");
+      if (activeSentIdx !== null && activeSentIdx >= 0) content += `<button type="button" onclick="WholeThesisReview.trace(${activeSentIdx}, this)">Trace evidence</button>
+        <div class="science-trace-result" aria-live="polite"></div>`;
     }
     margin.innerHTML = `<div class="reading-margin-heading"><span id="readingMarginHeading" tabindex="-1">Review margin</span><button aria-label="Close reading margin" onclick="closeReadingMargin()">Close</button></div>${content}`;
     layout.append(margin);
@@ -2925,6 +2880,16 @@
   }
 
   function editReadingAnswer(id) {
+    const existing = document.getElementById("q_ans_" + id);
+    const inspector = existing?.closest("#inspectorPane");
+    if (inspector) {
+      if (!inspector.classList.contains("collapsed")) {
+        existing.focus();
+        return;
+      }
+      window.RefinerUX?.captureInputs();
+      document.getElementById("inspectorContent").replaceChildren();
+    }
     readingAnswerId = id;
     renderReadingMargin();
     document.getElementById("q_ans_" + id)?.focus({preventScroll:true});
@@ -3048,10 +3013,6 @@
     if (m === "edit" || m === "rewrite") rememberDraftEdit();
     titleEdit = null;
     activeMode = sourcePaneVisible() && (m === "edit" || m === "rewrite") ? "view" : m;
-    ["view", "edit", "rewrite", "add"].forEach(k => {
-      const btn = document.getElementById("tab_" + k);
-      if (btn) btn.classList.toggle("active-tab", k === activeMode);
-    });
     renderActiveCard();
     if (sourcePaneVisible()) document.getElementById("sourceEditor")?.focus({preventScroll:true});
   }
@@ -3069,19 +3030,30 @@
     const open = !document.getElementById("inspectorPane").classList.contains("collapsed");
     const partnerNames = {interview:"AI Review", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
       figure:"Figures", plan:"Revision Plan", log:"Models & Activity"};
-    const names = {source:"LaTeX Source", cite:"Citations", pdf:"PDF", comment:"Notes", todo:"Tasks", git:"Backups"};
+    const names = {source:"LaTeX Source", cite:"Citations", pdf:"PDF", comment:"Notes", git:"Backups", writing:"Writing session",
+      thesisReview:"Project review"};
     document.getElementById("inspectorHeading").textContent = inspectorTab === "partner" ? partnerNames[partnerSubTab] : names[inspectorTab];
+    document.getElementById("wholeThesisReview").setAttribute("aria-expanded", String(open && inspectorTab === "thesisReview"));
     const primary = inspectorTab === "partner" ? ({interview:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
-      ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes"}[inspectorTab] || "toolsBtn");
-    for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","toolsBtn"]) {
+      ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes", writing:"navWriting"}[inspectorTab] || "toolsBtn");
+    for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","navWriting","toolsBtn"]) {
       const el = document.getElementById(id);
       if (id !== "toolsBtn") el.setAttribute("aria-expanded", String(open && id === primary));
       el.classList.toggle("active-tab", open && id === primary);
       if (open && id === primary) el.setAttribute("aria-current", "true");
       else el.removeAttribute("aria-current");
     }
+    for (const [id, sub] of [["passageReview","interview"], ["passageGrammar","grammar"], ["passageContext","similar"], ["passageTasks",null]]) {
+      const expanded = open && (sub ? inspectorTab === "partner" && partnerSubTab === sub : inspectorTab === "writing" && window.WritingPlanner?.isPlanned());
+      const button = document.getElementById(id);
+      button.setAttribute("aria-expanded", String(Boolean(expanded)));
+      button.classList.toggle("active-tab", Boolean(expanded));
+    }
     const b = getActiveBlock();
-    document.getElementById("inspectorScope").textContent = b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
+    document.getElementById("writingSession").hidden = inspectorTab !== "writing";
+    document.getElementById("inspectorContent").hidden = inspectorTab === "writing";
+    document.getElementById("inspectorScope").textContent = inspectorTab === "writing" ? "Project tasks and browser-local writing tools" : b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
+    window.WritingPlanner?.sync(open && inspectorTab === "writing");
   }
 
   function setInspector(tab) {
@@ -3111,8 +3083,8 @@
     const block = getActiveBlock(), sub = partnerSubTab;
     const moveFocus = !insp.contains(invoker);
     Promise.resolve(renderInspector()).then(() => {
-      if (moveFocus && inspectorTab === tab && partnerSubTab === sub && getActiveBlock() === block && !insp.classList.contains("collapsed")) {
-        document.getElementById("inspectorHeading").focus({preventScroll:true});
+      if (inspectorTab === tab && partnerSubTab === sub && getActiveBlock() === block && !insp.classList.contains("collapsed")) {
+        if (moveFocus) document.getElementById("inspectorHeading").focus({preventScroll:true});
       }
     }).catch(error => showToast("Could not open tool: " + error.message));
   }
@@ -3203,7 +3175,7 @@
   function editTitle() {
     if (sourcePaneVisible()) closeInspector();
     const title = latexCommands(draftContent).find(c => c.name === "title" && c.value !== null);
-    if (!title) { showToast("Title source is ambiguous. Use Quick Edit to inspect it."); return; }
+    if (!title) { showToast("Title source is ambiguous. Use Edit to inspect it."); return; }
     rememberDraftEdit();
     titleEdit = {prefix: draftContent.slice(0, title.start), suffix: draftContent.slice(title.end)};
     document.getElementById("titleSource").hidden = false;
@@ -3351,7 +3323,7 @@
     return spans;
   }
 
-  function renderFigureProjection(source, file) {
+  function renderFigureProjection(source, file, figureBlock = false) {
     const captions = latexCommands(source).filter(c => c.name === "caption" && c.value !== null);
     const label = latexCommands(source).find(c => c.name === "label")?.value;
     return `<figure class="manuscript-figure" onclick="event.stopPropagation()">
@@ -3363,6 +3335,7 @@
         <div class="figure-panel-list" aria-label="Figure panels"></div>
         <details class="source-disclosure"><summary>Show LaTeX</summary><pre>${escapeHtml(source)}</pre></details>
         <button onclick="retryFigurePreview(this.closest('figure'))">Refresh preview</button>
+        ${figureBlock ? `<button class="figure-review-link" onclick="openPartnerTool('figure')">Figure review</button>` : ""}
       </figcaption></figure>`;
   }
 
@@ -3611,7 +3584,7 @@
     const evidenceSlots = [];
     for (const span of evidenceSourceSpans(tex).reverse()) {
       const source = tex.slice(span.start, span.end);
-      evidenceSlots.push(/^\\begin\{figure/.test(source) ? renderFigureProjection(source, sourceFile) : renderLatexTable(source));
+      evidenceSlots.push(/^\\begin\{figure/.test(source) ? renderFigureProjection(source, sourceFile, isFigureBlock) : renderLatexTable(source));
       s = s.slice(0, span.start) + `\uE004${evidenceSlots.length - 1}\uE005` + s.slice(span.end);
     }
 
@@ -4076,10 +4049,7 @@
     const pct = total > 0 ? Math.round((verified / total) * 100) : 0;
     document.getElementById("progressFill").style.width = pct + "%";
 
-    const streakEl = document.getElementById("streakText");
-    if (streakEl) {
-      streakEl.textContent = `${getDailyCount()} / ${getDailyGoal()} Today`;
-    }
+    document.getElementById("dailyReviewTarget").textContent = `Reviewed today: ${getDailyCount()} / ${getDailyGoal()}`;
   }
 
   function renderSteppingStones() {
@@ -4099,22 +4069,13 @@
         <button
           id="stone_${pos}"
           class="stone ${b.status} ${isFig && b.status === 'unreviewed' ? 'figure-stone' : ''} ${hasNote ? 'prof-dot' : ''} ${isAct ? 'active' : ''}"
-          onclick="jumpToFilteredPos(${pos})"
+          onclick="selectReadingBlock(${pos})"
           aria-label="${escapeHtml(`${type}: ${manuscriptLabel(b)}, ${b.status.replaceAll("_", " ")}`)}"
           aria-current="${isAct ? "step" : "false"}"
           title="Step ${pos + 1} (${b.kind}, L${b.start_line}-${b.end_line}) — ${b.status}"
         >${label}${status ? `<small class="stone-status">${status}</small>` : ""}</button>
       `;
     }).join("");
-
-    // Smoothly keep the active stepping stone centered horizontally without affecting page scroll
-    setTimeout(() => {
-      const actStone = document.getElementById("stone_" + activePos);
-      if (actStone && container) {
-        const targetLeft = actStone.offsetLeft - (container.clientWidth / 2) + (actStone.clientWidth / 2);
-        container.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
-      }
-    }, 30);
 
     // Compute bite-sized reading & word effort for the current chunk
     const b = getActiveBlock();
@@ -4128,7 +4089,14 @@
       const secs = Math.max(15, Math.round((plainWords / 180) * 60));
       const readLabel = secs < 60 ? `~${secs}s chunk` : `~${Math.round(secs / 60)} min chunk`;
       pill.textContent = `${readLabel} · ${plainWords} words`;
-    }
+    } else if (pill) pill.textContent = "No passage selected";
+  }
+
+  function selectReadingBlock(pos) {
+    const picker = document.getElementById("blockPicker");
+    picker.open = false;
+    jumpToFilteredPos(pos);
+    picker.querySelector("summary").focus({preventScroll:true});
   }
 
   function _detectBlockSectionTitle(block, fallbackTitle = "Preamble / Intro") {
@@ -4206,31 +4174,29 @@
     `;
   }
 
-  function renderContextCards() {
-    const prevCard = document.getElementById("prevCard");
-    const nextCard = document.getElementById("nextCard");
-
-    if (activePos > 0 && allBlocks[filteredIndices[activePos - 1]].kind !== "comment") {
-      const pb = allBlocks[filteredIndices[activePos - 1]];
-      prevCard.style.display = "block";
-      document.getElementById("prevMeta").textContent = `Block #${pb.index + 1} (${pb.kind}) · Lines ${pb.start_line}–${pb.end_line}`;
-      const pc = document.getElementById("prevContent");
-      pc.innerHTML = latexToReadableHtml(pb.content, pb.kind === "figure");
-      typesetMath(pc);
-    } else {
-      prevCard.style.display = "none";
+  function renderContextCards(open = 0) {
+    const allowed = !document.body.classList.contains("calm-hide-context");
+    for (const [direction, key, label] of [[-1, "prev", "previous"], [1, "next", "next"]]) {
+      const block = getActiveBlock() && allBlocks[filteredIndices[activePos + direction]];
+      const available = allowed && block && block.kind !== "comment";
+      const expanded = Boolean(available && direction === open);
+      const button = document.getElementById(key + "Preview");
+      const content = document.getElementById(key + "Content");
+      button.hidden = !available;
+      button.textContent = `${expanded ? "Hide" : "Preview"} ${label} passage`;
+      button.setAttribute("aria-expanded", String(expanded));
+      document.getElementById(key + "Card").hidden = !expanded;
+      if (expanded) {
+        document.getElementById(key + "Meta").textContent = `Lines ${block.start_line}–${block.end_line}`;
+        content.innerHTML = latexToReadableHtml(block.content, block.kind === "figure", block.file);
+        typesetMath(content);
+      } else content.replaceChildren();
     }
+  }
 
-    if (activePos + 1 < filteredIndices.length) {
-      const nb = allBlocks[filteredIndices[activePos + 1]];
-      nextCard.style.display = "block";
-      document.getElementById("nextMeta").textContent = `Block #${nb.index + 1} (${nb.kind}) · Lines ${nb.start_line}–${nb.end_line}`;
-      const nc = document.getElementById("nextContent");
-      nc.innerHTML = latexToReadableHtml(nb.content, nb.kind === "figure");
-      typesetMath(nc);
-    } else {
-      nextCard.style.display = "none";
-    }
+  function toggleContextPreview(direction) {
+    const card = document.getElementById(direction < 0 ? "prevCard" : "nextCard");
+    renderContextCards(card.hidden ? direction : 0);
   }
 
   function buildFigureShowcaseHtml(b) {
@@ -4338,12 +4304,19 @@
     const cardEl = document.getElementById("activeCardEl");
     const microBar = document.getElementById("microStepsBar");
     const revertBtn = document.getElementById("revertSnapshotBtn");
+    document.getElementById("prevBlock").disabled = !b || activePos <= 0;
+    document.getElementById("nextBlock").disabled = !b || activePos >= filteredIndices.length - 1;
+    for (const mode of ["view", "edit", "add"]) {
+      const button = document.getElementById("tab_" + mode);
+      const selected = activeMode === mode || (mode === "edit" && activeMode === "rewrite");
+      button.classList.toggle("active-tab", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
 
     if (!b) {
       meta.textContent = "No matching passage";
-      posInd.textContent = "0 passages";
+      posInd.textContent = "No blocks";
       document.getElementById("citeCount").textContent = "0";
-      document.getElementById("todoCount").textContent = "0";
       body.innerHTML = "<em>No blocks found in this file/filter.</em>";
       document.querySelectorAll(".active-footer button, .action-tabs button").forEach(button => button.disabled = true);
       return;
@@ -4355,9 +4328,8 @@
     const blockKindLabel = (b.member_count > 1 ? `${b.member_count} BLOCKS · ` : "") +
       (b.heading_start_line ? (b.member_count > 1 ? "SECTION" : "HEADING + PARAGRAPH") : (b.role || b.kind).toUpperCase());
     meta.textContent = `${b.file} · Lines ${b.start_line}–${b.end_line} · ${blockKindLabel} · [${b.status.toUpperCase()}]`;
-    posInd.textContent = `Step ${activePos + 1} of ${filteredIndices.length}`;
+    posInd.textContent = `Block ${activePos + 1} of ${filteredIndices.length}`;
     document.getElementById("citeCount").textContent = b.citations.length;
-    document.getElementById("todoCount").textContent = (b.todos || []).length;
 
     const origSnap = b.original_snapshot || b.content;
     const isModifiedFromOriginal = (draftContent.trim() !== origSnap.trim());
@@ -4456,7 +4428,7 @@
               <div class="rendered-prose" id="proseContainer">${proseHtml}</div>
             </div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <span style="font-size:12.5px;color:var(--muted);">Quick Edit · Lines ${b.start_line}–${b.end_line} · Live Render above</span>
+            <span style="font-size:12.5px;color:var(--muted);">Edit · Lines ${b.start_line}–${b.end_line} · Live Render above</span>
             <div style="display:flex;gap:6px;">
               <button onclick="undoDraftEdit()">Undo</button>
               <button onclick="revertToOriginalSnapshot()" style="font-size:11px;padding:3px 9px;">↺ Reset to Original Snapshot</button>
@@ -4703,7 +4675,6 @@
       comment: userIn ? userIn.value : b.comment,
       prof_comment: profIn ? profIn.value : b.prof_comment,
       prof_resolved: profRes ? profRes.checked : b.prof_resolved,
-      todos: b.todos || [],
       block_id: b.id,
       expected_source_hash: b.content_hash
     };
@@ -4718,7 +4689,7 @@
       if (currentChapter) delete fullTextChapterCache[currentChapter.id];
       if (newStatus === "verified" && !wasVerified) {
         incrementDailyCount();
-        showToast(`✓ Step Completed! (+1 toward today's PhD goal) · Checking section PDF...`);
+        showToast("Marked reviewed · Checking section PDF...");
       } else {
         showToast(`✓ Saved safely to ${b.file} · Verifying section PDF...`);
       }
@@ -4741,23 +4712,6 @@
     } else {
       alert("Error saving block: " + (out.error || "Unknown"));
     }
-  }
-
-  async function addTodoItem() {
-    const b = getActiveBlock();
-    const inp = document.getElementById("newTodoInput");
-    if (!b || !inp || !inp.value.trim()) return;
-    b.todos = b.todos || [];
-    b.todos.push(inp.value.trim());
-    inp.value = "";
-    await saveCurrentBlock(b.status, false);
-  }
-
-  async function removeTodoItem(idx) {
-    const b = getActiveBlock();
-    if (!b || !b.todos) return;
-    b.todos.splice(idx, 1);
-    await saveCurrentBlock(b.status, false);
   }
 
   function fillTemplate(kind) {
@@ -5770,12 +5724,14 @@
 
   async function renderInspector() {
     const pane = document.getElementById("inspectorContent");
+    updateToolNavigation();
+    if (inspectorTab === "thesisReview") { WholeThesisReview.render(pane); return; }
+    if (inspectorTab === "writing") { pane.replaceChildren(); return; }
     if (readingSelection && document.getElementById("inspectorPane").classList.contains("collapsed")) {
       pane.replaceChildren(); return;
     }
     const b = getActiveBlock();
-    updateToolNavigation();
-    if (!b && ["source", "partner", "comment", "todo"].includes(inspectorTab)) {
+    if (!b && ["source", "partner", "comment"].includes(inspectorTab)) {
       pane.innerHTML = "<p>No matching passage. Choose All Chunks in Workspace View or select another file.</p>";
       return;
     }
@@ -5786,7 +5742,7 @@
       }
       pane.innerHTML = `
         <label for="sourceEditor">Active passage LaTeX</label>
-        <small>Shared draft with Quick Edit. The manuscript previews changes; Save writes to the file.</small>
+        <small>Shared draft with Edit. The manuscript previews changes; Save writes to the file.</small>
         <textarea id="sourceEditor" class="editor-textarea" spellcheck="false"
           data-block="${escapeHtml(b.id)}" data-file="${escapeHtml(b.file)}"
           oninput="onSourceInput(this)">${escapeHtml(draftContent)}</textarea>
@@ -5909,27 +5865,6 @@
           <button class="primary" style="margin-top:10px;width:100%;" onclick="saveCurrentBlock(getActiveBlock()?.status, false)">${draftContent === b.content ? "Save Note" : "Save Note and current draft"}</button>
         </div>
       `;
-    } else if (inspectorTab === "todo") {
-      if (!b) return;
-      const todos = b.todos || [];
-      pane.innerHTML = `
-        <div style="font-size:13px;font-weight:700;">Checklist for Block #${b.index + 1}</div>
-        <div style="display:flex;gap:6px;">
-          <input id="newTodoInput" style="flex:1;" placeholder="Add detail to verify..." onkeydown="if(event.key==='Enter')addTodoItem()" />
-          <button class="primary" onclick="addTodoItem()">Add</button>
-        </div>
-        <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;">
-          ${todos.map((t, ti) => `
-            <li style="background:var(--subtle);padding:8px 10px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;border:1px solid var(--border);font-size:13px;">
-              <span>• ${t.replace(/</g, "&lt;")}</span>
-              <button onclick="removeTodoItem(${ti})" style="padding:2px 6px;font-size:11px;color:var(--red);">✕</button>
-            </li>
-          `).join("") || '<li style="color:var(--muted);font-size:12.5px;">No block TODOs yet.</li>'}
-        </ul>
-        <hr style="border:none;border-top:1px solid var(--border);width:100%;" />
-        <div style="font-size:13px;font-weight:700;">Chapter <code>TODO.md</code> (${currentChapter ? currentChapter.id : ''})</div>
-        <pre style="background:var(--subtle);padding:12px;border-radius:8px;border:1px solid var(--border);white-space:pre-wrap;font-size:12px;margin:0;line-height:1.5;">${((currentChapter && currentChapter.todo_md) || "No TODO.md in this chapter.").replace(/</g, "&lt;")}</pre>
-      `;
     } else if (inspectorTab === "git") {
       pane.innerHTML = `<div style="font-size:12px;color:var(--muted);">Loading recent Git / Overleaf commits & backups...</div>`;
       const [cRes, bRes] = await Promise.all([
@@ -6019,9 +5954,13 @@
 
   async function refreshLlmStatus() {
     try {
-      const res = await fetch("/api/llm_status");
-      if (res.ok) llmStatus = await res.json();
-    } catch (e) {}
+      const res = await fetch("/api/llm_status", {cache:"no-store"});
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      llmStatus = await res.json();
+    } catch (e) {
+      showToast(`Could not check model status: ${e.message}`);
+      return;
+    }
     if (inspectorTab === "partner") renderInspector();
   }
 
@@ -6161,6 +6100,13 @@
     }
   }
 
+  function fillLocalOllamaSettings(button) {
+    document.getElementById("llmBaseUrlInput").value = LOCAL_OLLAMA.baseUrl;
+    document.getElementById("llmModelInput").value = LOCAL_OLLAMA.model;
+    document.getElementById("llmApiKeyInput").value = "";
+    button.parentElement.querySelector("[role=status]").textContent = "Local Ollama settings filled in. Click Save & Probe to connect.";
+  }
+
   async function saveLlmSettingsFromUi() {
     const base_url = document.getElementById("llmBaseUrlInput")?.value.trim();
     const model = document.getElementById("llmModelInput")?.value.trim();
@@ -6169,21 +6115,24 @@
     const apiKeyEl = document.getElementById("llmApiKeyInput");
     const api_key = apiKeyEl ? apiKeyEl.value.trim() : "";
     const payload = { model, provider, routine_model };
-    if (provider !== "vscode_bridge") payload.base_url = base_url;
+    if (provider === "local_vllm") payload.base_url = base_url || LOCAL_OLLAMA.baseUrl;
     if (api_key) {
       payload.api_key = api_key;
       apiKeyEl.value = "";
     }
-    const res = await fetch("/api/llm_settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/llm_settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       llmStatus = await res.json();
       const provName = llmProvName(llmStatus.config.provider);
       showToast(llmStatus.online ? `✓ Connected to ${provName}: ${llmStatus.config.model}` : `Saved settings (${provName} offline)`);
       renderInspector();
+    } catch (e) {
+      showToast(`Could not save and probe model settings: ${e.message}`);
     }
   }
 
@@ -6206,6 +6155,7 @@
         })
       });
       const out = await res.json();
+      if (out.export_warning) showToast(out.export_warning);
       if (out.questions) {
         b.questions = out.questions;
         b.removed_questions = out.removed_questions || b.removed_questions || [];
@@ -6335,7 +6285,9 @@
       if (b !== getActiveBlock()) return;
       renderActiveCard();
       renderInspector();
-      if (action === "remove") {
+      if (out.export_warning) {
+        showToast(out.export_warning);
+      } else if (action === "remove") {
         showToast("🗑 Removed unnecessary question from saved options (can restore below)");
       } else if (action === "restore") {
         showToast("↺ Restored question option to active list!");
@@ -6432,31 +6384,13 @@
     showToast("Inserted % outline at top of Your Rewrite editor!");
   }
 
-  async function runPartnerSimilarSearch(withLlm = false) {
-    const b = getActiveBlock();
-    if (!b) return;
-    partnerLoading = true;
-    renderInspector();
-    try {
-      const res = await fetch("/api/find_similar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          file: b.file,
-          block_index: b.index,
-          draft: getEffectiveCurrentTex(b),
-          run_llm_synthesis: withLlm
-        })
-      });
-      const out = await res.json();
-      similarCache[b.id] = out;
-      showToast(`🔗 Found ${(out.matches || []).length} similar blocks across your thesis`);
-    } catch (e) {
-      showToast("Similarity search error: " + e.message);
-    } finally {
-      partnerLoading = false;
-      renderInspector();
-    }
+  function currentContextResult(block) {
+    const cached = similarCache[block.id];
+    return cached?.input === getEffectiveCurrentTex(block) ? cached : null;
+  }
+
+  function runPartnerSimilarSearch(withLlm = false) {
+    return RefinerUX.searchContext(withLlm);
   }
 
   // ============================================================================
@@ -6475,7 +6409,7 @@
     }
   }
 
-  async function jumpToThesisBlock(relFile, blockIndex, pushHistory = true) {
+  async function jumpToThesisBlock(relFile, blockIndex, pushHistory = true, verifiedData = null) {
     const curB = getActiveBlock();
     if (pushHistory && currentFile && curB && (currentFile !== relFile || curB.index !== blockIndex)) {
       const shortFile = currentFile.split("/").pop();
@@ -6494,7 +6428,7 @@
       fSel.innerHTML = files.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f.replace(currentChapter.id + "/", ""))}</option>`).join("");
       fSel.value = relFile;
       currentFile = relFile;
-      await reloadCurrentFile(blockIndex);
+      await reloadCurrentFile(blockIndex, verifiedData);
       renderReturnHistoryBtn();
       showToast(`↗ Switched to ${relFile} · Block #${blockIndex + 1} (Click "⬅ Back" anytime to return!)`);
     }
@@ -6524,9 +6458,7 @@
 
   function openSideBySideComparison(matchIdx) {
     const b = getActiveBlock();
-    if (!b || !similarCache[b.id]) return;
-    const matches = similarCache[b.id].matches || [];
-    const m = matches[matchIdx];
+    const m = b && currentContextResult(b)?.matches?.[matchIdx];
     if (!m) return;
     activeComparisonMatch = m;
     sbsFocusTerm = "__ALL__";
@@ -6536,6 +6468,17 @@
       const dock = document.getElementById("sideBySideDock");
       if (dock) dock.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }, 40);
+  }
+
+  function useContextMatch(index, action) {
+    const block = getActiveBlock();
+    const match = block && currentContextResult(block)?.matches?.[index];
+    if (!match) {
+      showToast("Run Find related passages again for the current draft.");
+      return;
+    }
+    if (action === "reference") insertRefIntoCurrentDraft(match.suggested_ref);
+    else jumpToThesisBlock(match.file, match.block_index, true);
   }
 
   function closeSideBySideComparison() {
@@ -6805,6 +6748,40 @@
     showToast("📋 Copied grounded prompt! Paste directly into VS Code Chat (Ctrl+Shift+I)");
   }
 
+  let personalizedReviewOpen = false;
+
+  function togglePersonalizedReview() {
+    const panel = document.getElementById("personalizedReviewPanel");
+    personalizedReviewOpen = panel.hidden;
+    panel.hidden = !personalizedReviewOpen;
+    document.getElementById("personalizedReviewToggle").setAttribute("aria-expanded", String(personalizedReviewOpen));
+    if (personalizedReviewOpen) document.getElementById("personalizedReviewPrompt").focus();
+  }
+
+  function renderFigureFeedback(text) {
+    const inline = line => line.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((part, i) =>
+      i % 2 === 0 ? escapeHtml(part) : part.startsWith("`") ? `<code>${escapeHtml(part.slice(1, -1))}</code>` :
+        `<strong>${escapeHtml(part.slice(2, -2))}</strong>`).join("");
+    const html = [];
+    let list = [];
+    const flush = () => {
+      if (list.length) html.push(`<ul>${list.map(item => `<li>${inline(item)}</li>`).join("")}</ul>`);
+      list = [];
+    };
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      const heading = line.match(/^#{1,6}\s+(.+)$/);
+      const item = line.match(/^(?:[-*]|\d+[.)]|%)\s+(.+)$/);
+      if (item) list.push(item[1]);
+      else if (line) {
+        flush();
+        html.push(heading ? `<h4>${inline(heading[1].replace(/^\d+[.)]\s+/, ""))}</h4>` : `<p>${inline(line)}</p>`);
+      }
+    }
+    flush();
+    return html.join("");
+  }
+
   async function renderPartnerInspector(pane, b) {
     if (!b) {
       pane.innerHTML = `<div style="color:var(--muted);font-size:13px;">Select a block to use the AI Writing Partner.</div>`;
@@ -6825,7 +6802,6 @@
     const shortModel = modelName.split("/").pop();
     const qCount = (b.questions || []).length;
     const ansCount = (b.questions || []).filter(q => q.answer && q.answer.trim()).length;
-    const simCount = similarCache[b.id] ? (similarCache[b.id].matches || []).length : null;
     const gramCount = (b.grammar_suggestions || []).length;
 
     let bodyHtml = "";
@@ -6871,10 +6847,10 @@
       `;
 
       bodyHtml = `
-        <div class="cite-card" style="background:var(--accent-soft);border-color:rgba(28,176,246,0.35);">
+        <section class="cite-card" aria-labelledby="reviewQuestionsHeading">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">Review questions</div>
+              <h3 id="reviewQuestionsHeading" style="margin:0;font-size:13px;color:var(--accent-dark);">Review questions</h3>
               <div style="font-size:11.5px;color:var(--muted);">Every generated question is <strong>saved as a persistent option</strong> until you click <strong>✕ Unnecessary</strong>. Hover/click <strong>🎯 Refers to S#</strong> to highlight the sentence in your text!</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -6888,7 +6864,6 @@
             </div>
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed rgba(28,176,246,0.3);">
-            <span style="font-size:11px;font-weight:700;color:var(--muted);">➕ Add Saved Options by Lens:</span>
             <button style="font-size:11px;padding:3px 8px;border-color:var(--accent);color:var(--accent-dark);" onclick="runPartnerQuestions('section_arc', true)" ${partnerLoading ? "disabled" : ""} title="Append 3–4 questions derived from the entire section & chapter flow">+ 🗺️ Entire Section Arc</button>
             <button style="font-size:11px;padding:3px 8px;border-color:var(--purple);color:var(--purple-dark);" onclick="runPartnerQuestions('thesis_holistic', true)" ${partnerLoading ? "disabled" : ""} title="Append 3–4 questions derived from the whole PhD thesis & cross-chapter connections">+ 🏛️ Whole-Thesis View</button>
             <button style="font-size:11px;padding:3px 8px;" onclick="runPartnerQuestions('advisor', true)" ${partnerLoading ? "disabled" : ""} title="Append 3–4 questions from your advisor's perspective">+ 👨‍🏫 Advisor</button>
@@ -6897,9 +6872,17 @@
             <button style="font-size:11px;padding:3px 8px;" onclick="runPartnerQuestions('reader', true)" ${partnerLoading ? "disabled" : ""} title="Append first-time reader clarity & flow questions">+ 📖 Reader</button>
             <button style="font-size:11px;padding:3px 8px;" onclick="runPartnerQuestions('student', true)" ${partnerLoading ? "disabled" : ""} title="Append curious PhD student 'how did you do this?' questions">+ 🎓 Student</button>
             <button style="font-size:11px;padding:3px 8px;" onclick="runPartnerQuestions('editor', true)" ${partnerLoading ? "disabled" : ""} title="Append scientific editor De-AI & notation.tex questions">+ ✒️ Editor</button>
+            <button id="personalizedReviewToggle" style="font-size:11px;padding:3px 8px;" aria-controls="personalizedReviewPanel" aria-expanded="${personalizedReviewOpen}" onclick="togglePersonalizedReview()">Personalized</button>
           </div>
-        </div>
+          <div id="personalizedReviewPanel" ${personalizedReviewOpen ? "" : "hidden"} style="margin-top:8px;">
+            <label for="personalizedReviewPrompt">Your review prompt</label>
+            <textarea id="personalizedReviewPrompt" class="editor-textarea" rows="3" maxlength="2000" required placeholder="For example: Ask what evidence supports my main claim."></textarea>
+            <small>The prompt and passage context are sent to your selected model when you generate questions.</small>
+            <div class="calm-actions"><button class="primary" onclick="runPartnerQuestions('personalized', true)" ${partnerLoading ? "disabled" : ""}>Generate personalized questions</button></div>
+          </div>
+        </section>
 
+        ${WholeThesisReview.primaryLink(b)}
         ${optionsBankBarHtml}
         ${sentenceMapBarHtml}
 
@@ -6979,7 +6962,7 @@
                 </div>
               ` : qScope === "local" ? `<p>Passage changed - original target: ${escapeHtml(q.target_quote || "Not recorded")}</p>` : ""}
 
-              <div class="rendered-prose" style="font-weight:700;font-size:14px;line-height:1.5;">${latexToReadableHtml(q.question || "", false)}</div>
+              <div class="rendered-prose review-question-text">${latexToReadableHtml(q.question || "", false)}</div>
               ${q.why_it_matters ? `<div class="rendered-prose" style="font-size:12px;color:var(--muted);font-style:italic;">Why: ${latexToReadableHtml(q.why_it_matters, false)}</div>` : ""}
               <textarea
                 id="q_ans_${escapeHtml(q.id)}"
@@ -7054,7 +7037,7 @@
         </div>
       `;
     } else if (partnerSubTab === "similar") {
-      const simData = similarCache[b.id];
+      const simData = currentContextResult(b);
       const matches = (simData && simData.matches) || [];
       bodyHtml = `
         <div class="cite-card">
@@ -7081,6 +7064,7 @@
           </div>
         ` : ""}
 
+        ${simData?.error ? `<p role="status">Context lookup failed: ${escapeHtml(simData.error)}. Try Find related passages again.</p>` : ""}
         ${matches.map((m, mi) => {
           const isComparing = activeComparisonMatch && activeComparisonMatch.file === m.file && activeComparisonMatch.block_index === m.block_index;
           return `
@@ -7095,19 +7079,19 @@
                   <button class="primary" style="font-size:11px;padding:4px 9px;background:var(--purple);border-color:var(--purple-dark);box-shadow:0 2px 0 var(--purple-dark);" onclick="openSideBySideComparison(${mi})">
                     ${isComparing ? "⚖️ Comparing (Active)" : "⚖️ Compare Side-by-Side"}
                   </button>
-                  ${m.suggested_ref ? `<button style="font-size:11px;padding:3px 8px;" onclick="insertRefIntoCurrentDraft('${escapeHtml(m.suggested_ref)}')" title="Insert into current block & copy">➕ ${escapeHtml(m.suggested_ref)}</button>` : ""}
-                  <button style="font-size:11px;padding:3px 8px;" onclick="jumpToThesisBlock('${escapeHtml(m.file)}', ${m.block_index}, true)" title="Switch editor to this block (with ⬅ Back button to return here)">↗ Switch (Saves ⬅ Back)</button>
+                  ${m.suggested_ref ? `<button style="font-size:11px;padding:3px 8px;" onclick="useContextMatch(${mi}, 'reference')" title="Insert into current block & copy">➕ ${escapeHtml(m.suggested_ref)}</button>` : ""}
+                  <button style="font-size:11px;padding:3px 8px;" onclick="useContextMatch(${mi}, 'open')" title="Switch editor to this block (with ⬅ Back button to return here)">↗ Switch (Saves ⬅ Back)</button>
                 </div>
               </div>
               ${m.shared_terms && m.shared_terms.length ? `<div style="font-size:11px;color:var(--muted);">Shared terms: <code>${escapeHtml(m.shared_terms.join(", "))}</code></div>` : ""}
               <div class="rendered-prose" style="background:var(--subtle);padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px;max-height:140px;overflow-y:auto;">${highlightSharedTermsInHtml(latexToReadableHtml(m.snippet || "", false, m.file), m.shared_terms || [])}</div>
             </div>
           `;
-        }).join("") || `
+        }).join("") || (simData?.error ? "" : `
           <div style="background:var(--subtle);padding:14px;border-radius:10px;border:1px dashed var(--border);font-size:12.5px;color:var(--muted);text-align:center;">
-            Click <strong>"🔍 Scan Whole Thesis"</strong> to find where similar concepts, equations, or citations appear in other chapters and compare them side-by-side.
+            ${simData ? "No related passages found for this passage." : "Looking for related passages in this manuscript."}
           </div>
-        `}
+        `)}
       `;
     } else if (partnerSubTab === "grammar") {
       const fixes = b.grammar_suggestions || [];
@@ -7181,8 +7165,8 @@
         <div class="cite-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
-              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">4. Interactive Figure Studio &amp; Caption Consistency</div>
-              <div style="font-size:11.5px;color:var(--muted);">Renders <code>.pdf</code>/<code>.png</code> figures, checks subpanel <code>(a)-(h)</code> alignment between caption &amp; main text, and opens the zoomable Split-Screen Studio.</div>
+              <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">Figure &amp; caption review</div>
+              <div style="font-size:11.5px;color:var(--muted);">Inspect the figure in Studio, or use your selected model to review its caption and links to the manuscript.</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               ${b.kind === "figure" ? `<button style="border-color:var(--accent);color:var(--accent-dark);" onclick="openFigureLightbox()">⛶ Split-Screen Studio</button>` : ""}
@@ -7211,7 +7195,7 @@
                 ${fa.deterministic_checks.map(w => `<li>${escapeHtml(w)}</li>`).join("")}
               </ul>
             </div>
-          ` : `<div class="cite-card" style="border-color:var(--green);color:var(--green);font-weight:700;font-size:12.5px;">✓ All caption subpanels match referencing paragraphs in the chapter!</div>`}
+          ` : ""}
 
           ${(fa.previews || []).map((p, pi) => p.preview_url ? `
             <div class="cite-card">
@@ -7223,10 +7207,13 @@
             </div>
           ` : "").join("")}
 
-          <div class="cite-card">
-            <div style="font-size:12px;font-weight:800;color:var(--purple);">🧠 Visual &amp; Scientific Figure Pointers (${escapeHtml(fa.source || "")}):</div>
-            <div style="font-size:12.5px;white-space:pre-wrap;line-height:1.55;">${escapeHtml(fa.analysis || "")}</div>
-          </div>
+          <section class="cite-card figure-feedback" aria-label="Figure feedback">
+            <h3>Figure feedback</h3>
+            ${fa.review_mode === "text" ? `<p role="status">Text-only review. No image was sent with this result.</p>` :
+              fa.review_mode === "image" ? `<p><small>Image supplied to the model.</small></p>` : ""}
+            ${fa.used_llm === false && fa.llm_error ? `<p role="status">Model review unavailable. Check the selected model in Models &amp; Activity and try again.</p>` :
+              renderFigureFeedback(fa.analysis || "")}
+          </section>
         ` : `
           <div style="background:var(--subtle);padding:14px;border-radius:10px;border:1px dashed var(--border);font-size:12.5px;color:var(--muted);text-align:center;">
             ${b.kind === "figure" ? "Click <strong>\"🖼 Analyze Figure &amp; Caption\"</strong> to render PDF previews and inspect caption vs. prose alignment, or <strong>\"⛶ Split-Screen Studio\"</strong> to zoom/pan the figure alongside referencing paragraphs." : "Select a Figure block (or click 'Figures' filter at top) to inspect figure panels & captions."}
@@ -7249,6 +7236,8 @@
       const copilotModels = (llmStatus && llmStatus.copilot_models) || [];
       const isCopilot = cfg.provider === "vscode_bridge";
       const isOpenRouter = cfg.provider === "openrouter";
+      const isLocal = !isCopilot && !isOpenRouter && cfg.provider !== "chatgpt";
+      const connectionError = llmStatus?.error || (isCopilot ? llmStatus?.copilot_error : "");
       if (!cgStatus) refreshChatgpt();
       let diag = { calls: [], quality_mode: "fast" };
       try {
@@ -7279,10 +7268,11 @@
           <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">5. Model Connection (Switch Local vLLM &amp; VS Code GitHub Copilot)</div>
           <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span class="badge ${llmStatus && llmStatus.vllm_online ? 'verified' : 'unreviewed'}">Local model: ${llmStatus && llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
-              <span class="badge ${llmStatus && llmStatus.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot: ${llmStatus && llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
+              <span class="badge ${llmStatus?.vllm_online ? 'verified' : 'unreviewed'}">Local model: ${llmStatus?.vllm_online == null ? 'Not checked' : llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
+              <span class="badge ${llmStatus?.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot: ${llmStatus?.copilot_online == null ? 'Not checked' : llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
             </div>
-            ${(llmStatus?.error || llmStatus?.copilot_error) ? `<div role="status">${escapeHtml(llmStatus.error || llmStatus.copilot_error)}</div>` : ""}
+            ${connectionError ? `<div role="status">${escapeHtml(llmProvName(cfg.provider))}: ${escapeHtml(connectionError)}
+              ${isLocal && /\b401\b/.test(connectionError) ? `<p>The configured endpoint rejected the credentials. If Ollama runs on the same machine as Cowriter, choose <strong>Use local Ollama defaults</strong> below. For a shared server, check its URL and API key.</p>` : ""}</div>` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Active LLM Backend:</label>
               <select id="llmProviderSelect" style="width:100%;margin-top:3px;" onchange="quickSwitchLlmBackend(this.value)">
@@ -7315,9 +7305,13 @@
               </div>
             ` : ""}
             <div>
-              <label style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local vLLM'}):</label>
-              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" ${isCopilot ? 'readonly' : ''} value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8003/v1' : 'http://127.0.0.1:11434/v1'))}" />
+              <label for="llmBaseUrlInput" style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local model'}):</label>
+              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" ${isCopilot ? 'readonly' : ''} value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8003/v1' : LOCAL_OLLAMA.baseUrl))}" />
               ${isCopilot ? '<small>Uses the bridge address registered by VS Code unless COPILOT_BRIDGE_URL is set.</small>' : ''}
+              ${isLocal ? `<p><button type="button" onclick="fillLocalOllamaSettings(this)">Use local Ollama defaults</button>
+                <small role="status"></small></p>
+                <small>For Ollama running on the same machine as Cowriter, use <code>${LOCAL_OLLAMA.baseUrl}</code> and leave the API key field blank.
+                  If Ollama is not running, start it first. If the model is missing, run <code>ollama pull ${LOCAL_OLLAMA.model}</code>.</small>` : ""}
             </div>
             ${(!isCopilot && cfg.provider !== "openrouter" && cfg.provider !== "chatgpt") ? `
             <div>
@@ -7411,6 +7405,7 @@
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
+    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open]")) return;
     if (figLightboxOpen && e.key === "Tab") {
       const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable.at(-1);
@@ -7429,6 +7424,8 @@
         closeSideBySideComparison();
       } else if (inspectorTab === "pdf" && pdfFullWindow) {
         togglePdfFullWindow();
+      } else if (e.target.closest?.("#readingMargin")) {
+        closeReadingMargin();
       } else if (!document.getElementById("inspectorPane").classList.contains("collapsed")) {
         closeInspector();
       }
@@ -7459,6 +7456,67 @@
       document.addEventListener("scroll", scheduleFigurePreviews, {capture:true, passive:true});
     });
   }
+  function installManuscriptResize() {
+    const divider = document.getElementById("manuscriptResize");
+    const workspace = divider.parentElement, inspector = document.getElementById("inspectorPane");
+    const outline = workspace.querySelector(".outline-pane");
+    const key = "cowriter_manuscript_split";
+    let preference = Number(localStorage.getItem(key)) || null;
+    let drag = null;
+    const available = () => workspace.clientWidth - outline.offsetWidth - divider.offsetWidth;
+    const current = () => (available() - inspector.offsetWidth) / available();
+    const clamp = value => {
+      const minimum = Math.min(0.5, 320 / available());
+      return Math.min(1 - minimum, Math.max(minimum, value));
+    };
+    const percent = value => Math.round(value * 100);
+    function render() {
+      if (!divider.offsetWidth) return;
+      if (preference === null) workspace.style.removeProperty("--resized-tool-width");
+      else workspace.style.setProperty("--resized-tool-width", `${available() * (1 - clamp(preference))}px`);
+      divider.setAttribute("aria-valuemin", percent(clamp(0)));
+      divider.setAttribute("aria-valuemax", percent(clamp(1)));
+      divider.setAttribute("aria-valuenow", percent(current()));
+      divider.setAttribute("aria-valuetext", `${percent(current())}% manuscript`);
+    }
+    function save() {
+      if (preference === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, preference);
+    }
+    function reset() { preference = null; render(); save(); }
+    divider.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      drag = {x:event.clientX, width:current(), moved:false};
+      divider.setPointerCapture(event.pointerId);
+      divider.focus({preventScroll:true});
+    });
+    divider.addEventListener("pointermove", event => {
+      if (!drag || !divider.hasPointerCapture(event.pointerId) || !divider.offsetWidth) return;
+      const delta = event.clientX - drag.x;
+      if (!delta && !drag.moved) return;
+      drag.moved = true;
+      preference = clamp(drag.width + delta / available());
+      render();
+    });
+    divider.addEventListener("lostpointercapture", () => {
+      if (drag?.moved) save();
+      drag = null;
+    });
+    divider.addEventListener("dblclick", reset);
+    divider.addEventListener("keydown", event => {
+      const next = {ArrowLeft:current() - 0.05, ArrowRight:current() + 0.05, Home:0, End:1};
+      if (!Object.hasOwn(next, event.key) && event.key !== "Enter") return;
+      event.preventDefault();
+      if (event.key === "Enter") return reset();
+      preference = clamp(next[event.key]);
+      render();
+      save();
+    });
+    const observer = new ResizeObserver(render);
+    for (const element of [workspace, outline, divider]) observer.observe(element);
+  }
+
+  installManuscriptResize();
   document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");
   setFocusTheme(localStorage.getItem("phd_refiner_focus_palette") || "continuity");
   RefinerUX.install();

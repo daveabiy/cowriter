@@ -77,7 +77,7 @@ The top bar provides **AI Review**, **Context**, **Citations**, **PDF**, and **T
 Click an active tool again to close its right-hand panel; click a different tool
 to switch directly. This also applies to **Notes** and the choices inside **Tools**.
 Closing a panel retains unsaved drafts.
-**LaTeX Source** edits the exact active passage, sharing Quick Edit's draft
+**LaTeX Source** edits the exact active passage, sharing **Edit**'s draft
 and save/recovery behavior. **Workspace View → Appearance** offers Follow Light/Dark,
 White, Black, Forest, Midnight and Parchment; selection persists independently
 of **Workspace View → Layout → Hide/Restore side panels** (Alt+Z).
@@ -91,13 +91,92 @@ The [Tufte CSS](https://edwardtufte.github.io/tufte-css/) inspiration is limited
 reading typography and integrated evidence; no external stylesheet or fonts are
 required.
 
-Sentence question markers open a right-hand reading margin sharing the manuscript's
-scroll. Figures and captions stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
+Selecting a sentence or question marker opens a reading margin without closing
+AI Review, LaTeX Source, or another open tool. The margin shares the manuscript's
+scroll and appears below the sentence when space is tight. Figures and captions
+stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
 the saved answer folds under the question without changing the manuscript.
-Only one answer editor opens at a time; switching tools retains its recovery draft.
-Opening **AI Review** replaces the margin with generation, lens and saved-answer
-controls. Its sentence index is available in a disclosure, not a row of always-visible
-chips. Select an unmarked sentence for **Ask about this sentence**.
+On desktop, drag the divider next to an open tool to adjust the manuscript width.
+You can also focus it with Tab and use Left or Right. Double-click or press Enter
+on the divider to restore the default. Cowriter remembers the split in your browser.
+If AI Review already shows the answer editor, **Answer** focuses it instead of
+opening a second copy. Switching tools retains the recovery draft.
+**AI Review** opens with **Review questions**. Choose a built-in perspective or
+select **Personalized** next to **Editor**, write what you want Cowriter to ask
+about, and select **Generate personalized questions**. Cowriter sends your
+prompt and passage context to the backend and model selected in **Models &
+Activity**, including a configured vLLM server. Generated questions are added to
+the existing question bank. Select an unmarked sentence for **Ask about this
+sentence**.
+
+Select **Project review** beside **Reviewed today** to browse saved questions
+grouped by source file, with section and line locations. **Σ Questions** opens
+the same list scoped to the current passage. Filter by scope or status, or
+open a question's source in AI Review. Browsing does not use a model. The
+toolbar count tracks saved cross-passage questions, not daily review progress.
+
+![Project review with a question grouped under its source file](images/current-project-review.png)
+
+For a targeted scientific review, select a sentence in a saved paragraph and
+choose **Trace evidence** in the reading margin. Cowriter checks a small set of
+related excerpts using your configured local endpoint, OpenRouter, or ChatGPT sign-in.
+It saves at most one question in **Project review**, with a collapsed evidence
+trail beside the sentence. Relationships are inferred, not proof of scientific
+dependence. If the selected excerpts do not support a question, none is saved.
+
+**Question tone** changes the framing, not the saved question or its evidence.
+Neutral, Direct, Supportive, and Socratic work without a model call. **Custom
+prompt… → Apply tone** sends only the instructions you enter and asks the model
+to select the closest framing. Do not include manuscript excerpts in that field.
+
+In **Project review**, record an answer with its scope and confirm, reject,
+or correct the proposed relationship. A correction records your relationship
+type and scope without changing the linked passages, and keeps prior decisions
+and answers in **Decision history**. An answer is not manuscript verification.
+If an evidence paragraph moves but can be uniquely located in the same heading
+scope, its link follows it. If reviewed evidence changes or becomes ambiguous,
+the old trace shows **Needs recheck** and retains its answer. Select the current
+sentence and trace it again; old answers are not applied automatically to new
+evidence. Symbol definitions found in the LaTeX are matched within the formula's
+section or an enclosing section, not by symbol spelling across the project.
+
+**Generation options** is optional: only **Generate questions** sends evidence
+excerpts. Cross-passage questions keep both source links, and the author can
+confirm or reject proposed relationships. Cross-passage generation and **Trace
+evidence** work with a local OpenAI-compatible endpoint (such as Ollama or vLLM),
+OpenRouter, or **Continue with ChatGPT**. On ChatGPT, confirm before sending
+saved excerpts using your plan. Cowriter still limits input, calls, and saved
+questions, but ChatGPT sign-in does not enforce an output-token cap. Custom
+trace tone still requires a local endpoint or OpenRouter. The VS Code bridge
+does not support cross-passage generation. Cowriter does not switch providers.
+The run compares related claims, assumptions, and parameter choices in saved
+LaTeX, including nested literal `\input`, `\include`, and `\subfile` targets.
+Duplicate labels do not resolve to a unique passage, and Cowriter does not run
+TeX to expand custom macros. If an include is missing or a file is unreadable,
+the run reports partial coverage and skips reference-based comparisons. A shared
+reference or a different parameter value only proposes a comparison; it does
+not establish scientific support or a contradiction.
+Project review allows up to 96,000 estimated input and 16,000 reserved output
+tokens per run for the local endpoint, versus 32,000 and 7,200 for OpenRouter.
+The default per-request context ceilings are 16,384 and 8,192 respectively.
+Set `COWRITER_THESIS_REVIEW_CONTEXT_TOKENS` to your server's actual context
+window if it is smaller. Passage review is unchanged.
+See the [Phase 4 evaluation protocol](scientific-review-evaluation.md) for a
+controlled comparison of passage questions and evidence tracing.
+
+To share saved review questions, open **Project review → Share questions with
+Git → Export now**. Cowriter writes `cowriter-questions.json` in the LaTeX
+project root with questions, saved answers, and relative source locations.
+**Enable auto-export** to refresh it when questions are generated or answers
+are saved. Review the diff before committing and pushing, especially on a
+public remote. Disabling auto-export leaves the existing file in place.
+This one-way snapshot does not import questions from Git, sync review state,
+or serve as input to the Phase 4 evaluator.
+
+For a Figure block, **Figure review** below the caption opens **Tools → Figures**
+without calling a model. Select **Analyze Figure & Caption** to get clarifying
+questions, caption checks, and suggestions for connecting the figure to the
+prose. Cowriter labels text-only results when the image was not sent.
 
 This prototype places local questions only when their saved quote matches uniquely.
 Insertions before the quote do not change its identity. Missing or ambiguous targets
@@ -106,8 +185,69 @@ Reattachment controls and section-heading/document-overview placement are deferr
 section and thesis questions remain explicitly scoped in AI Review.
 On narrow screens or with side panels hidden, the active note appears directly
 after its sentence. Clicking the same marker or **Close** hides it.
-The stepping stones, progress area, neighboring passages and bottom action bar
-share the manuscript's width and alignment as the reading area shifts.
+Use **Previous** or **Next** above the manuscript, or open **Block N of M**
+for a direct jump. **Passage details** shows the reading estimate and opens
+neighboring previews on request. To suppress previews entirely, use
+**Workspace View → Layout**. The upper navigation and bottom action bar stay
+aligned with the manuscript as it shifts.
+
+The passage toolbar offers **Read**, **Edit**, **AI Review**, **Grammar**,
+**Tasks**, and **Context**. **Add passage** is in the bottom action bar.
+Opening Context looks up related passages locally; **Compare with AI** is
+separate. The block navigation row shows the running or paused timer and
+**Reviewed today**. Click the review count to change its default target of
+five blocks.
+
+Open **Writing session** beside **Workspace View** to choose a small list in
+**My Day**. **Planned** (also **Tools → Tasks**) shows all project tasks, with
+dated and undated work separate. The **Tasks** and **Planned** badges count
+all open project tasks; **My Day** counts open tasks selected for today.
+After adding a task, select **View in Planned** to jump directly to it.
+
+![Planned with one open task, a due date, and a passage link](images/current-tasks.png)
+
+On a narrow screen, the same counts and task actions are available.
+
+![Narrow screen showing the task count and a Planned task card](images/current-tasks-narrow.png)
+
+Task **Details** holds small steps, notes,
+a due date, and an optional link to the current passage. Checking all steps
+doesn't complete the task; use **Complete** when you're done. Completion and
+deletion each offer immediate **Undo** and do not change source or review state.
+
+My Day starts fresh at local midnight. Yesterday's unfinished selections appear
+as suggestions; they aren't added automatically. Legacy passage tasks are
+imported once into project data without changing manuscript files. Chapter
+`TODO.md` remains read-only. If a passage link is no longer unambiguous, select
+the right manuscript block and use **Details → Link to current passage**.
+
+Your return note, review target settings, opt-in reminders, and browser
+recovery remain below My Day. **Turn into a task** prefills a title for you to
+review; the note itself stays in browser recovery. Click **Writing session**
+again to close it without losing your draft. Review counts show marked content
+blocks, not writing completeness. Desktop alerts require browser permission
+and enabled reminders; Cowriter must remain open.
+
+Open **Writing session → Focus** for an unassigned timer, or choose **Focus on
+task** from My Day or Planned. Set writing and break lengths, then start
+explicitly. Pause and resume work across reloads in the same browser profile.
+When writing time ends, choose a break, enter an extension, or finish. The
+timer never completes a task for you. If you switch projects, you can keep the
+timer with the original project, pause it, or cancel the switch. Timer-end
+messages are in-app only and are not replayed after reopening the page.
+
+![A focus session started for a task, with the countdown beside manuscript navigation](images/current-focus.png)
+
+Use a task's **Schedule session** to save a one-off appointment separately from
+its due date. Choose a date, local start time, and duration. The preview shows
+the time zone and end time and asks you to choose an offset if a clock time
+occurs twice. **Download calendar event** saves the schedule and exports an
+`.ics` file for manual import; it does not connect to a calendar. Re-exporting
+the same saved session keeps its event ID, though calendar apps handle
+reimports differently. Notes, the relative passage filename, and the calendar
+reminder are excluded unless you opt in for that export.
+
+![Calendar preview showing local start, time zone and the download button](images/current-calendar.png)
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.
 
@@ -184,7 +324,10 @@ Then open **`http://127.0.0.1:8765`** in your local browser.
 
 ## Choose & Set Up an AI Backend
 
-Cowriter works with any OpenAI-compatible chat endpoint. Pick **one** backend below—you can switch any time in **Models & Activity**. AI Review also links to that destination.
+Choose your backend and model in **Models & Activity**. Cowriter sends
+model-based requests to your selected backend, including a configured vLLM
+server. “OpenAI-compatible” describes the API format; it does not mean
+requests go to OpenAI. AI Review also links to **Models & Activity**.
 
 | Backend | Best for | Cost / Privacy | Setup |
 | :--- | :--- | :--- | :--- |
@@ -337,10 +480,12 @@ the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
    COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
    ```
 
-   Open **Models & Activity** and select **Local model**. If the
-   project has older settings saved, set the base URL to
-   `http://127.0.0.1:11434/v1` and the model ID to `qwen2.5:1.5b`.
-   Leave the API key field blank and click **Save & Probe**. When the local
+   Open **Models & Activity** and select **Local model**. Click
+   **Use local Ollama defaults** to fill in `http://127.0.0.1:11434/v1`
+   and `qwen2.5:1.5b` without saving. Leave the API key field blank and
+   click **Save & Probe**. This address is for Ollama running on the same
+   machine as Cowriter. For a shared server, use its own URL and API key;
+   a **401 Unauthorized** means that endpoint rejected the credentials. When the local
    model shows **Online**, select a paragraph and request a question in
    **AI Review**.
 
@@ -582,7 +727,7 @@ git -C ~/cowriter-projects/<project-id> push origin main
 ## Privacy, Security & Backups
 
 - **Localhost by default:** Cowriter binds strictly to `127.0.0.1`.
-- **Clean Git repo:** Review states, questions, chat logs, and rolling backups are stored in `~/.cowriter/<project>-<hash>/`, never inside your thesis folder.
+- **Private working state:** Review state, the question store, chat logs, and backups stay in `~/.cowriter/<project>-<hash>/`. The optional `cowriter-questions.json` export is a separate, Git-trackable project file.
 - **Safe line-range saves & conflict checks:** Before saving, Cowriter verifies the file hasn't changed on disk since you loaded it. If it has, it asks before overwriting.
 - **Automatic rolling backups:** Every save creates a timestamped backup in `~/.cowriter/<project>-<hash>/state/backups/` named `YYYYMMDD_HHMMSS__<path with / replaced by __>` (keeping the newest 50 per file). To restore one, copy it over the file in your project.
 - **Where your text goes:** When you request AI assistance, Cowriter sends the task
