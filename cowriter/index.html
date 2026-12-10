@@ -7365,7 +7365,7 @@
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("#writingScheduleDialog[open], #writingFocusSwitch[open]")) return;
+    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open]")) return;
     if (figLightboxOpen && e.key === "Tab") {
       const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable.at(-1);

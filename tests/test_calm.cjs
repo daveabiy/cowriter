@@ -827,10 +827,14 @@ async function main() {
     assert.equal(secondExport.match(/^UID:(.+)$/m)[1],uid);
     assert.match(secondExport,/DESCRIPTION:Keep this note.+chapter_test\/sections\/test.tex/);
     assert.match(secondExport,/BEGIN:VALARM\r\nTRIGGER:-PT10M/);
+    // Chromium can leave focus on the document after the download button is disabled.
+    await page.evaluate(() => document.activeElement.blur());
+    assert.equal(await page.evaluate(() => document.activeElement === document.body),true);
     await page.keyboard.press('Escape');
     await schedule.waitFor({state:'hidden'});
     assert.ok(await page.locator('#inspectorPane').isVisible());
-    assert.equal(await task.getByRole('button',{name:'Schedule session'}).evaluate(el=>el===document.activeElement),true);
+    const scheduleButton = task.getByRole('button',{name:'Schedule session'});
+    await page.waitForFunction(el => el === document.activeElement, await scheduleButton.elementHandle());
     console.log('PASS scheduling dialog, DST choices, failed-save retry, stable downloads and export privacy');
 
     await task.getByRole('button',{name:'Focus on task'}).click();
