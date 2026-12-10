@@ -26,6 +26,11 @@ window.RefinerUX = (() => {
   function message(text) { $("calmStatus").textContent = text; }
 
   async function init(repositoryId) {
+    WholeThesisReview.setProject(repositoryId);
+    for (const [id, op] of tasks) if (op.task === "similarity") {
+      op.controller.abort();
+      tasks.delete(id);
+    }
     WritingPlanner.setProject(repositoryId);
     repo = repositoryId || location.pathname;
     saved = {drafts: {}, fields: {}, resume: null, transcript: null, prefs: {}};
@@ -232,6 +237,35 @@ window.RefinerUX = (() => {
     } catch (error) {
       if (!op.controller.signal.aborted) endTask(op, error.message);
     } finally { if (op.running) endTask(op, "Stopped waiting; saved server results may still arrive."); }
+  }
+
+  async function searchContext(withLlm = false) {
+    const block = getActiveBlock();
+    if (!block) return;
+    captureInputs();
+    const op = beginTask("similarity", block);
+    if (!op) return;
+    try {
+      const out = await jsonPost("/api/find_similar", {file:block.file, block_index:block.index,
+        draft:op.input, run_llm_synthesis:withLlm}, op.controller.signal);
+      if (!Array.isArray(out.matches)) throw new Error("The server did not return a passage list");
+      if (!sameInput(op) || op.controller.signal.aborted) {
+        endTask(op, "Results are for an earlier passage or draft");
+        if (!op.controller.signal.aborted && sameBlock(op.ctx) && inspectorTab === "partner" &&
+            partnerSubTab === "similar" && !$("inspectorPane").classList.contains("collapsed")) void renderInspector();
+        return;
+      }
+      similarCache[block.id] = {...out, input:op.input};
+      endTask(op, "ready");
+      if (inspectorTab === "partner" && partnerSubTab === "similar") markReady(op);
+    } catch (error) {
+      if (op.controller.signal.aborted) return;
+      endTask(op, error.message);
+      if (sameInput(op)) {
+        similarCache[block.id] = {...currentContextResult(block), input:op.input, error:error.message};
+        if (inspectorTab === "partner" && partnerSubTab === "similar") markReady(op);
+      }
+    }
   }
 
   async function saveAnswer(qid, silent = false) {
@@ -581,12 +615,10 @@ window.RefinerUX = (() => {
       : "Desktop alerts are off. If enabled, writing reminders appear in this page while it is open.";
   }
   function applyPreferences(restorePanels = false) {
-    $("calmGoalEnabled").checked = Boolean(saved.prefs.goals);
     $("calmReminders").checked = Boolean(saved.prefs.reminders);
     $("calmInterval").value = String(saved.prefs.interval || 30);
     $("calmProgressScope").value = saved.prefs.progressScope || "section";
     $("calmNextNote").value = saved.resume?.note || "";
-    const streak = document.querySelector(".streak-pill"); if (streak) streak.hidden = !saved.prefs.goals;
     if (restorePanels && saved.prefs.outlineCollapsed !== undefined) $("outlinePane").classList.toggle("collapsed", saved.prefs.outlineCollapsed);
     if (restorePanels && saved.prefs.inspectorCollapsed !== undefined) $("inspectorPane").classList.toggle("collapsed", saved.prefs.inspectorCollapsed || inspectorTab === "render");
     document.body.classList.toggle("calm-hide-context", Boolean(saved.prefs.hideContext));
@@ -698,7 +730,7 @@ window.RefinerUX = (() => {
       <div id="calmResume" hidden><strong>Continue where you left off</strong><p id="calmResumeText"></p><button id="calmResumeGo">Resume</button> <button id="calmResumeDismiss">Dismiss</button></div>
       <label for="calmNextNote">Leave a note for next time</label><textarea id="calmNextNote" rows="2" maxlength="600" placeholder="For example: explain why this comparison matters."></textarea>
       <button type="button" id="writingConvertNote">Turn into a task</button>
-      <details><summary>Daily review target</summary><div class="calm-actions"><label><input type="checkbox" id="calmGoalEnabled"> Show blocks reviewed today</label><button id="calmSetGoal">Set target</button></div></details>
+      <details><summary>Daily review target</summary><p>Counts blocks marked reviewed today.</p><button id="calmSetGoal">Set target</button></details>
       <details><summary>Writing reminders</summary><div class="calm-actions">
       <label><input type="checkbox" id="calmReminders"> Gentle writing reminders</label><label>After inactivity <select id="calmInterval"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="calmDesktop" hidden>Enable desktop alerts</button></div><p id="calmDesktopStatus"></p></details>
@@ -711,14 +743,13 @@ window.RefinerUX = (() => {
       <details><summary>Recovery</summary><p><small id="calmStorage"></small></p>
       <details id="calmRecovery" hidden><summary>Recovery drafts</summary><div class="calm-recovery-list"></div></details>
       <button id="calmForget">Clear local recovery, resume and preferences</button></details></section>`;
-    WritingPlanner.install();
     $("sideBySideDock").before(rail);
+    WritingPlanner.install();
     $("calmProgressScope").onchange = e => { saved.prefs.progressScope = e.target.value; persist(); renderRing(); };
     $("calmRefreshProgress").onclick = () => renderRing(true);
     $("calmResumeGo").onclick = async () => { try { await goToOrigin(resumeCandidate); resumeCandidate = null; renderRail(); } catch (error) { message(error.message); } };
     $("calmResumeDismiss").onclick = () => { resumeCandidate = null; saved.resume = null; persist(); renderRail(); };
     $("calmNextNote").oninput = e => { saved.resume ||= getActiveBlock() ? origin(getActiveBlock()) : {}; saved.resume.note = e.target.value; persist(); };
-    $("calmGoalEnabled").onchange = e => { saved.prefs.goals = e.target.checked; persist(); applyPreferences(); };
     $("calmSetGoal").onclick = () => adjustDailyGoal();
     $("calmHideContext").onchange = e => { saved.prefs.hideContext = e.target.checked; persist(); applyPreferences(); renderContextCards(); };
     $("calmReminders").onchange = e => { saved.prefs.reminders = e.target.checked; persist(); scheduleReminder(); };
@@ -769,15 +800,23 @@ window.RefinerUX = (() => {
         endTask(op, "ready for requested source version");
       } catch (error) { if (pdfErrorDiagnosis === pending) pdfErrorDiagnosis = null; endTask(op, error.message); }
     };
-    runPartnerQuestions = (lens = "all", append = true) => partnerTask("questions", "/api/llm_questions", {lens_focus:lens, append_mode:append}, (out, b, op) => {
-      b.questions = out.questions || b.questions; b.removed_questions = out.removed_questions || [];
-      if (saved.prefs.autoRead && inspectorTab === "partner" && partnerSubTab === "interview") {
-        const ids = new Set(out.new_question_ids || []); readQuestions(b.questions.filter(q => ids.has(q.id)), op.ctx);
+    runPartnerQuestions = (lens = "all", append = true) => {
+      const extras = {lens_focus:lens, append_mode:append};
+      if (lens === "personalized") {
+        const input = $("personalizedReviewPrompt");
+        input.setCustomValidity(input.value.trim() ? "" : "Enter your review prompt.");
+        if (!input.reportValidity()) return;
+        extras.custom_prompt = input.value.trim();
       }
-    });
+      return partnerTask("questions", "/api/llm_questions", extras, (out, b, op) => {
+        b.questions = out.questions || b.questions; b.removed_questions = out.removed_questions || [];
+        if (saved.prefs.autoRead && inspectorTab === "partner" && partnerSubTab === "interview") {
+          const ids = new Set(out.new_question_ids || []); readQuestions(b.questions.filter(q => ids.has(q.id)), op.ctx);
+        }
+      });
+    };
     runPartnerGrammarCheck = () => partnerTask("grammar", "/api/llm_grammar", {}, (out,b) => { b.grammar_suggestions = out.suggestions || []; });
     runPartnerFigureAnalysis = () => partnerTask("figure", "/api/llm_analyze_figure", {}, (out,b) => { b.figure_analysis = out; });
-    runPartnerSimilarSearch = (withLlm = false) => partnerTask("similarity", "/api/find_similar", {run_llm_synthesis:withLlm}, (out,b) => { similarCache[b.id] = out; });
     sendPartnerChat = (mode = "discuss") => {
       const input = $("partnerChatInput"), text = input?.value.trim() || "";
       if (mode === "discuss" && !text) return;
@@ -805,6 +844,11 @@ window.RefinerUX = (() => {
         const value = saved.fields[fieldId(el.id)]; if (el.id !== "sourceEditor" && !el.id.startsWith("q_ans_") && el.type !== "checkbox" && value !== undefined) el.value = value;
       });
       decorateQuestions(); updateTasks(); renderChecks();
+      const block = getActiveBlock();
+      if (block && inspectorTab === "partner" && partnerSubTab === "similar" &&
+          !$("inspectorPane").classList.contains("collapsed") && !currentContextResult(block)) {
+        void searchContext();
+      }
     };
     const originalAll = renderAll;
     renderAll = function() { originalAll(); renderRail(); };
@@ -853,8 +897,6 @@ window.RefinerUX = (() => {
       const wrap = (...args) => { original(...args); saved.prefs[pref] = getter().classList.contains("collapsed"); persist(); };
       if (fn === "outline") toggleOutline = wrap; else toggleInspector = wrap;
     }
-    const originalIncrement = incrementDailyCount;
-    incrementDailyCount = () => { if (saved.prefs.goals) originalIncrement(); };
 
     // Local checks never open panels or call AI. One active compile per file; newest queued check wins.
     verifySectionPdfAfterSave = async function(file, index, start, end, draft) {
@@ -934,7 +976,7 @@ window.RefinerUX = (() => {
     renderRail();
   }
   return {install, init, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
-    applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers,
+    applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers, searchContext,
     // Testable state, never contains raw audio. No telemetry or automatic inference.
     debug: () => ({saved,tasks,recording,compileState,storageWarning,writeChain})};
 })();

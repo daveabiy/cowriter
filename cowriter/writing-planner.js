@@ -3,15 +3,18 @@ window.WritingPlanner = (() => {
   "use strict";
   const $ = id => document.getElementById(id);
   let project, tab = "day", visible = false, loaded = false, busy = false;
-  let tasks = [], editing = null, pendingLink, undo = null, midnightTimer;
+  let tasks = [], editing = null, pendingLink, undo = null, midnightTimer, addedTask;
+  let countState = "loading";
 
   function dayKey(offset = 0, now = new Date()) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
     return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(n => String(n).padStart(2, "0")).join("-");
   }
 
-  function report(text) {
+  function report(text, taskId = null) {
     $("writingTaskStatus").textContent = text;
+    addedTask = taskId;
+    $("writingViewAdded").hidden = !addedTask;
   }
 
   async function request(action, fields = {}) {
@@ -42,7 +45,7 @@ window.WritingPlanner = (() => {
     } finally {
       busy = false;
       $("writingPlanner").removeAttribute("aria-busy");
-      if (origin !== project && visible) refresh();
+      if (origin !== project && project) refresh();
     }
   }
 
@@ -57,10 +60,18 @@ window.WritingPlanner = (() => {
   function refresh() {
     return run(async () => {
       if (!loaded) report("Loading project tasks…");
-      const result = await request("list");
-      if (!Array.isArray(result.tasks)) throw new Error("The server did not return a project task list.");
+      const origin = project;
+      let result;
+      try {
+        result = await request("list");
+        if (!Array.isArray(result.tasks)) throw new Error("The server did not return a project task list.");
+      } catch (error) {
+        if (origin === project) { countState = "unavailable"; renderCounts(); }
+        throw error;
+      }
       tasks = result.tasks;
       loaded = true;
+      countState = "ready";
       render();
       if (editing && tasks.find(t => t.id === editing.id)?.revision !== editing.revision) {
         report("The saved task changed. Your edits are still here; copy them before closing the editor to open the saved version.");
@@ -72,8 +83,12 @@ window.WritingPlanner = (() => {
     tab = next;
     $("writingMyDay").setAttribute("aria-pressed", String(tab === "day"));
     $("writingPlanned").setAttribute("aria-pressed", String(tab === "planned"));
+    $("writingFocusTab").setAttribute("aria-pressed", String(tab === "focus"));
+    $("writingTaskPane").hidden = tab === "focus";
+    $("writingFocusPane").hidden = tab !== "focus";
     $("writingContinuity").hidden = tab !== "day";
     render();
+    if (visible) updateToolNavigation();
   }
 
   function togglePlanned() {
@@ -88,8 +103,14 @@ window.WritingPlanner = (() => {
   }
 
   function toggle() {
-    if (!visible) select("day");
+    if (!visible) select(WritingFocus.hasSession() || !$("writingFocusWarning").hidden ? "focus" : "day");
     toggleInspector("writing");
+  }
+
+  function openFocus() {
+    select("focus");
+    if (!visible) setInspector("writing");
+    else $("writingFocusTab").focus();
   }
 
   function sync(open) {
@@ -105,6 +126,23 @@ window.WritingPlanner = (() => {
     const now = new Date();
     const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     midnightTimer = setTimeout(() => { render(); scheduleMidnight(); }, next - now);
+  }
+
+  function renderCounts(today = dayKey()) {
+    const open = tasks.filter(task => !task.completed_at);
+    for (const [id, label, count, scope] of [
+      ["passageTasks", "Tasks", open.length, "in this project"],
+      ["writingPlanned", "Planned", open.length, "in this project"],
+      ["writingMyDay", "My Day", open.filter(task => task.my_day === today).length, "selected for today"]
+    ]) {
+      const button = $(id);
+      if (!button) continue;
+      const detail = countState === "ready" ? `${count} open ${count === 1 ? "task" : "tasks"} ${scope}`
+        : countState === "loading" ? "loading task count" : "task count unavailable; refresh project tasks";
+      button.textContent = countState === "ready" ? `${label} · ${count}` : label;
+      button.title = detail;
+      button.setAttribute("aria-label", `${label}, ${detail}`);
+    }
   }
 
   function renderChapterTodo() {
@@ -123,6 +161,7 @@ window.WritingPlanner = (() => {
     return `<li class="writing-task">
       <strong>${escapeHtml(task.title)}</strong>
       ${task.due ? `<small>Due <time datetime="${escapeHtml(task.due)}">${escapeHtml(task.due)}</time></small>` : ""}
+      ${task.sessions?.length ? `<small>${task.sessions.length} scheduled ${task.sessions.length === 1 ? "session" : "sessions"}</small>` : ""}
       ${task.steps.length ? `<small>${count === task.steps.length ? "All steps checked" : `${count} of ${task.steps.length} steps checked`}</small>` : ""}
       ${task.passage ? `<small>Linked to ${escapeHtml(task.passage.file)}</small>` :
         task.legacy && !task.legacy.link_reviewed ? "<small>Passage changed — choose where this task belongs in Details.</small>" : ""}
@@ -132,6 +171,8 @@ window.WritingPlanner = (() => {
           ${!complete ? actionButton(task, "my_day", task.my_day === today ? "Remove from My Day" : "Add to My Day") : ""}
           ${actionButton(task, "important", task.important ? "★ Important" : "☆ Important", `aria-pressed="${task.important}" aria-label="Important"`)}
           ${actionButton(task, "details", "Details", `aria-expanded="${editing?.id === task.id}" aria-controls="writingTaskEditor"`)}
+          ${!complete ? actionButton(task, "focus", "Focus on task") : ""}
+          ${actionButton(task, "schedule", "Schedule session")}
           ${task.passage ? actionButton(task, "open", "Open linked passage") : ""}`}
       </div></li>`;
   }
@@ -139,6 +180,7 @@ window.WritingPlanner = (() => {
   function render() {
     if (!$("writingTaskList")) return;
     const now = new Date(), today = dayKey(0, now);
+    renderCounts(today);
     $("writingPlannerTitle").textContent = tab === "day" ? `My Day · ${today}` : "Planned";
     $("writingTaskUndo").hidden = !undo;
     if (undo) $("writingTaskUndo").textContent = undo.action === "restore" ? "Undo deletion" : "Undo completion";
@@ -262,12 +304,29 @@ window.WritingPlanner = (() => {
     });
   }
 
+  function returnToTask(task) {
+    if (!task) return;
+    select("planned");
+    const button = [...$("writingTaskList").querySelectorAll('button[data-action="details"]')].find(el => el.dataset.task === task.id);
+    if (button) {
+      const group = button.closest("details");
+      if (group) group.open = true;
+      button.focus();
+    } else {
+      report("The original task is not in this list. Refresh project tasks to check whether it still exists.");
+      $("writingPlannerTitle").focus();
+    }
+  }
+
   function install() {
     $("writingPlanner").innerHTML = `
       <nav class="calm-actions" aria-label="Writing planner">
         <button type="button" id="writingMyDay">My Day</button>
         <button type="button" id="writingPlanned">Planned</button>
+        <button type="button" id="writingFocusTab">Focus</button>
       </nav>
+      <section id="writingFocusPane" aria-label="Focus" hidden></section>
+      <div id="writingTaskPane">
       <h3 id="writingPlannerTitle" tabindex="-1"></h3>
       <form id="writingTaskAdd" class="writing-form">
         <label for="writingNewTask">Add a writing task</label>
@@ -275,7 +334,8 @@ window.WritingPlanner = (() => {
         <button type="submit" class="primary">Add task</button>
       </form>
       <div class="calm-actions"><button type="button" id="writingTaskRefresh">Refresh project tasks</button>
-        <button type="button" id="writingTaskUndo" hidden>Undo</button></div>
+        <button type="button" id="writingTaskUndo" hidden>Undo</button>
+        <button type="button" id="writingViewAdded" hidden>View in Planned</button></div>
       <p id="writingTaskStatus" role="status"></p>
       <form id="writingTaskEditor" class="writing-form" aria-label="Task details" hidden>
         <h4>Task details</h4>
@@ -295,11 +355,30 @@ window.WritingPlanner = (() => {
       </form>
       <div id="writingTaskList"></div>
       <details id="writingChapterTodo" hidden><summary>Chapter TODO.md</summary>
-        <p id="writingChapterLabel"></p><pre id="writingChapterText"></pre></details>`;
+        <p id="writingChapterLabel"></p><pre id="writingChapterText"></pre></details></div>`;
+    WritingFocus.install($("writingFocusPane"), returnToTask, () => {
+      select("day");
+      $("calmNextNote").focus();
+    });
+    WritingCalendar.install(async (task, session) => {
+      const result = await request("schedule", {id:task.id, revision:task.revision, session});
+      const updated = result.task;
+      rememberTask(updated);
+      if (editing?.id === task.id && editing.revision === task.revision) editing = updated;
+      render();
+      return result;
+    });
     $("writingMyDay").onclick = () => select("day");
     $("writingPlanned").onclick = () => select("planned");
+    $("writingFocusTab").onclick = () => select("focus");
     $("writingTaskRefresh").onclick = refresh;
     $("writingTaskUndo").onclick = () => { if (undo) change(undo.task, undo.action); };
+    $("writingViewAdded").onclick = () => {
+      select("planned");
+      const target = [...$("writingTaskList").querySelectorAll('button[data-action="details"]')]
+        .find(button => button.dataset.task === addedTask);
+      (target || $("writingPlannerTitle")).focus();
+    };
     $("writingConvertNote").onclick = () => {
       const input = $("writingNewTask"), note = $("calmNextNote").value.trim();
       if (!note) { report("Write a return note first."); $("calmNextNote").focus(); return; }
@@ -316,7 +395,7 @@ window.WritingPlanner = (() => {
         rememberTask(task);
         if (input.value === title) input.value = "";
         render();
-        report("Writing task added.");
+        report("Writing task added.", task.id);
         if (visible && document.activeElement === e.submitter) input.focus();
       });
     };
@@ -326,6 +405,8 @@ window.WritingPlanner = (() => {
       if (!task || busy) return;
       const action = button.dataset.action;
       if (action === "details") edit(task);
+      else if (action === "focus") { WritingFocus.choose(task); select("focus"); $("writingFocusTab").focus(); }
+      else if (action === "schedule") WritingCalendar.open(task, button);
       else if (action === "open") run(() => openPassage(task));
       else if (action === "my_day") change(task, action, {day:task.my_day === dayKey() ? null : dayKey()});
       else change(task, action);
@@ -353,14 +434,16 @@ window.WritingPlanner = (() => {
   function setProject(id) {
     if (project === id) return;
     project = id;
-    tasks = []; loaded = false; undo = null;
+    WritingFocus.setProject(id);
+    WritingCalendar.close();
+    tasks = []; loaded = false; undo = null; countState = "loading";
     if ($("writingTaskEditor")) {
       closeEditor();
       $("writingNewTask").value = "";
       report("");
-      if (visible) refresh();
+      if (project) refresh();
     }
   }
 
-  return {install, setProject, sync, toggle, togglePlanned};
+  return {install, setProject, sync, toggle, togglePlanned, openFocus, isPlanned:() => tab === "planned"};
 })();

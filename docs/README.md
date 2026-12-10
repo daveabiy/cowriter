@@ -77,7 +77,7 @@ The top bar provides **AI Review**, **Context**, **Citations**, **PDF**, and **T
 Click an active tool again to close its right-hand panel; click a different tool
 to switch directly. This also applies to **Notes** and the choices inside **Tools**.
 Closing a panel retains unsaved drafts.
-**LaTeX Source** edits the exact active passage, sharing Quick Edit's draft
+**LaTeX Source** edits the exact active passage, sharing **Edit**'s draft
 and save/recovery behavior. **Workspace View → Appearance** offers Follow Light/Dark,
 White, Black, Forest, Midnight and Parchment; selection persists independently
 of **Workspace View → Layout → Hide/Restore side panels** (Alt+Z).
@@ -95,9 +95,36 @@ Sentence question markers open a right-hand reading margin sharing the manuscrip
 scroll. Figures and captions stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
 the saved answer folds under the question without changing the manuscript.
 Only one answer editor opens at a time; switching tools retains its recovery draft.
-Opening **AI Review** replaces the margin with generation, lens and saved-answer
-controls. Its sentence index is available in a disclosure, not a row of always-visible
-chips. Select an unmarked sentence for **Ask about this sentence**.
+**AI Review** opens with **Review questions**. Choose a built-in perspective or
+select **Personalized** next to **Editor**, write what you want Cowriter to ask
+about, and select **Generate personalized questions**. Cowriter sends your
+prompt and passage context to the backend and model selected in **Models &
+Activity**, including a configured vLLM server. Generated questions are added to
+the existing question bank. Select an unmarked sentence for **Ask about this
+sentence**.
+
+Select **Project review** beside **Reviewed today** to browse saved questions
+grouped by source file, with section and line locations. **Σ Questions** opens
+the same list scoped to the current passage. Filter by scope or status, or
+open a question's source in AI Review. Browsing does not use a model. The
+toolbar count tracks saved cross-passage questions, not daily review progress.
+
+![Project review with a question grouped under its source file](images/current-project-review.png)
+
+**Generation options** is optional: only **Generate questions** sends evidence
+excerpts. Cross-passage questions keep both source links, and the author can
+confirm or reject proposed relationships. Generation requires a vLLM-compatible endpoint or OpenRouter;
+ChatGPT account sign-in and the VS Code bridge do not enforce this output limit.
+Project review allows up to 96,000 estimated input and 16,000 reserved output
+tokens per run for the local endpoint, versus 32,000 and 7,200 for OpenRouter.
+The default per-request context ceilings are 16,384 and 8,192 respectively.
+Set `COWRITER_THESIS_REVIEW_CONTEXT_TOKENS` to your server's actual context
+window if it is smaller. Passage review is unchanged.
+
+For a Figure block, **Figure review** below the caption opens **Tools → Figures**
+without calling a model. Select **Analyze Figure & Caption** to get clarifying
+questions, caption checks, and suggestions for connecting the figure to the
+prose. Cowriter labels text-only results when the image was not sent.
 
 This prototype places local questions only when their saved quote matches uniquely.
 Insertions before the quote do not change its identity. Missing or ambiguous targets
@@ -112,9 +139,26 @@ neighboring previews on request. To suppress previews entirely, use
 **Workspace View → Layout**. The upper navigation and bottom action bar stay
 aligned with the manuscript as it shifts.
 
+The passage toolbar offers **Read**, **Edit**, **AI Review**, **Grammar**,
+**Tasks**, and **Context**. **Add passage** is in the bottom action bar.
+Opening Context looks up related passages locally; **Compare with AI** is
+separate. The block navigation row shows the running or paused timer and
+**Reviewed today**. Click the review count to change its default target of
+five blocks.
+
 Open **Writing session** beside **Workspace View** to choose a small list in
 **My Day**. **Planned** (also **Tools → Tasks**) shows all project tasks, with
-dated and undated work separate. Task **Details** holds small steps, notes,
+dated and undated work separate. The **Tasks** and **Planned** badges count
+all open project tasks; **My Day** counts open tasks selected for today.
+After adding a task, select **View in Planned** to jump directly to it.
+
+![Planned with one open task, a due date, and a passage link](images/current-tasks.png)
+
+On a narrow screen, the same counts and task actions are available.
+
+![Narrow screen showing the task count and a Planned task card](images/current-tasks-narrow.png)
+
+Task **Details** holds small steps, notes,
 a due date, and an optional link to the current passage. Checking all steps
 doesn't complete the task; use **Complete** when you're done. Completion and
 deletion each offer immediate **Undo** and do not change source or review state.
@@ -125,12 +169,33 @@ imported once into project data without changing manuscript files. Chapter
 `TODO.md` remains read-only. If a passage link is no longer unambiguous, select
 the right manuscript block and use **Details → Link to current passage**.
 
-Your return note, review target and counts, opt-in reminders, and browser
+Your return note, review target settings, opt-in reminders, and browser
 recovery remain below My Day. **Turn into a task** prefills a title for you to
 review; the note itself stays in browser recovery. Click **Writing session**
 again to close it without losing your draft. Review counts show marked content
 blocks, not writing completeness. Desktop alerts require browser permission
 and enabled reminders; Cowriter must remain open.
+
+Open **Writing session → Focus** for an unassigned timer, or choose **Focus on
+task** from My Day or Planned. Set writing and break lengths, then start
+explicitly. Pause and resume work across reloads in the same browser profile.
+When writing time ends, choose a break, enter an extension, or finish. The
+timer never completes a task for you. If you switch projects, you can keep the
+timer with the original project, pause it, or cancel the switch. Timer-end
+messages are in-app only and are not replayed after reopening the page.
+
+![A focus session started for a task, with the countdown beside manuscript navigation](images/current-focus.png)
+
+Use a task's **Schedule session** to save a one-off appointment separately from
+its due date. Choose a date, local start time, and duration. The preview shows
+the time zone and end time and asks you to choose an offset if a clock time
+occurs twice. **Download calendar event** saves the schedule and exports an
+`.ics` file for manual import; it does not connect to a calendar. Re-exporting
+the same saved session keeps its event ID, though calendar apps handle
+reimports differently. Notes, the relative passage filename, and the calendar
+reminder are excluded unless you opt in for that export.
+
+![Calendar preview showing local start, time zone and the download button](images/current-calendar.png)
 
 The same panel can install a named Python package with pip after explicit confirmation. Cowriter must itself be running in the desired virtualenv or active Conda environment; system-wide installs are not available in the interface. Python packages and TeX packages are distinct.
 
@@ -207,7 +272,10 @@ Then open **`http://127.0.0.1:8765`** in your local browser.
 
 ## Choose & Set Up an AI Backend
 
-Cowriter works with any OpenAI-compatible chat endpoint. Pick **one** backend below—you can switch any time in **Models & Activity**. AI Review also links to that destination.
+Choose your backend and model in **Models & Activity**. Cowriter sends
+model-based requests to your selected backend, including a configured vLLM
+server. “OpenAI-compatible” describes the API format; it does not mean
+requests go to OpenAI. AI Review also links to **Models & Activity**.
 
 | Backend | Best for | Cost / Privacy | Setup |
 | :--- | :--- | :--- | :--- |

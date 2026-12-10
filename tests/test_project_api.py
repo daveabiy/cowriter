@@ -152,6 +152,28 @@ class TestWritingTasks(unittest.TestCase):
             self.send("create", title="Wrong project")
         self.assertFalse(app.STATE_FILE.exists())
 
+    def test_scheduled_session_updates_keep_identity_and_use_task_revisions(self):
+        source = self.source.read_bytes()
+        task = self.send("create", title="Check comparison")["task"]
+        self.assertNotIn("sessions", task)
+        start = 1793511000000
+        with self.assertRaises(app.WritingTaskError):
+            self.send("schedule", task, session={"start_ms": start, "minutes": 0})
+        with self.assertRaises(app.WritingTaskError):
+            self.send("schedule", task, session={"start_ms": start + 1, "minutes": 45})
+        first = self.send("schedule", task, session={"start_ms": start, "minutes": 45, "description": "Do not save export text"})
+        self.assertNotIn("description", first["session"])
+        with self.assertRaises(app.WritingTaskError) as stale:
+            self.send("schedule", task, session={"start_ms": start, "minutes": 45})
+        self.assertEqual(stale.exception.status, 409)
+        update = self.send("schedule", first["task"], session={"id": first["session"]["id"], "start_ms": start + 3600000, "minutes": 60})
+        self.assertEqual(update["session"]["id"], first["session"]["id"])
+        another = self.send("schedule", update["task"], session={"start_ms": start, "minutes": 30})
+        self.assertNotEqual(another["session"]["id"], first["session"]["id"])
+        self.assertEqual(self.send("list")["tasks"][0]["sessions"], [update["session"], another["session"]])
+        self.assertIsNone(another["task"]["completed_at"])
+        self.assertEqual(self.source.read_bytes(), source)
+
 
 if __name__ == "__main__":
     unittest.main()

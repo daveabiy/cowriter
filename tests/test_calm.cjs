@@ -15,31 +15,54 @@ const blocks = [block(0,'The first paragraph explains phase retrieval.','verifie
 const calls = [], errors = [];
 let questionRelease = null, lookupRelease = null, delayLookup = false, logRelease = null, delayLog = true;
 let failSave = false, failAnswer = false;
-let failTaskSave = false, projectTasks = [];
+let failTaskSave = false, projectTasks = [], projectId = 'isolated-browser-test';
+let contextResult = 'matches';
+const contextRequests = [];
 let figureReply = 'missing';
+let thesisQuestions = [];
+const thesisActions = [];
 let onLogStarted;
 const logStarted = new Promise(resolve => onLogStarted = resolve);
 const server = http.createServer((req,res) => {
   const filename = req.url === '/' ? 'index.html' : req.url.slice(1).split('?')[0];
-  if (!['index.html','calm.js','calm.css','writing-planner.js'].includes(filename)) {res.writeHead(404);res.end();return;}
+  if (!['index.html','calm.js','calm.css','writing-planner.js','writing-focus.js','writing-calendar.js','thesis-review.js'].includes(filename)) {res.writeHead(404);res.end();return;}
   res.setHeader('Content-Type', filename.endsWith('.js') ? 'text/javascript' : filename.endsWith('.css') ? 'text/css' : 'text/html');
   res.end(fs.readFileSync(path.join(__dirname, '..', 'cowriter', filename)));
 });
 async function main() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   const browser = await chromium.launch({headless:true,args:['--no-sandbox']});
-  const context = await browser.newContext({viewport:{width:1600,height:1100},reducedMotion:'reduce'});
+  const context = await browser.newContext({viewport:{width:1600,height:1100},reducedMotion:'reduce',timezoneId:'America/New_York'});
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url()), body = route.request().postDataJSON?.bind(route.request());
     calls.push(url.pathname);
     let data = {};
-    if (url.pathname === '/api/structure') data = {repository_id:'isolated-browser-test',chapters:[{id:'chapter_test',files:[file],todo_md:'A read-only chapter checklist.'}]};
+    if (url.pathname === '/api/structure') data = {repository_id:projectId,chapters:[{id:'chapter_test',files:[file],todo_md:'A read-only chapter checklist.'}]};
+    else if (url.pathname === '/api/project') data = {project_name:'Fixture manuscript'};
+    else if (url.pathname === '/api/project/open') projectId = body().path === 'return-project' ? 'isolated-browser-test' : 'other-browser-project';
     else if (url.pathname === '/api/llm_status') data = {online:true,available_models:['fixture'],config:{model:'fixture'}};
     else if (url.pathname === '/api/llm_diagnostics' && route.request().method() === 'GET') data = {calls:[],quality_mode:'fast'};
+    else if (url.pathname === '/api/thesis_review') {
+      const input = body();
+      assert.equal(input.project,projectId);
+      thesisActions.push(input.action);
+      if (input.action === 'start') {
+        const ref = b => ({file:b.file,start_line:b.start_line,end_line:b.end_line,quote:b.content});
+        thesisQuestions = [{id:'q-thesis',question:'Would a forward reference help?',why:'The next passage has the rationale.',
+          relationship:'inferred',pinned:false,revision:0,answer:'',sources:blocks.slice(0,2).map(ref)}];
+      } else if (input.action === 'dismiss') thesisQuestions = [];
+      data = {count:thesisQuestions.length,questions:thesisQuestions,run:null,provider:'local_vllm',model:'fixture',supported:true,context:4096,
+        limits:{input:96000,output:16000,call_input:3400,call_output:682}};
+      if (input.action === 'inventory') data.passage_questions = [{id:'q0',question:'Where is the evidence?',
+        answer:'See the next passage.',category:'Reader',sources:[{file:blocks[0].file,section:'Methods',
+          start_line:blocks[0].start_line,end_line:blocks[0].end_line,quote:blocks[0].content}]}];
+    }
     else if (url.pathname === '/api/file') {
       if (delayLookup) {delayLookup = false;await new Promise(resolve => lookupRelease = resolve);}
       data = {blocks:structuredClone(blocks),citations:{}};
     } else if (url.pathname === '/api/llm_questions') {
+      assert.equal(body().lens_focus,'personalized');
+      assert.equal(body().custom_prompt,'Ask for the evidence behind my claim.');
       await new Promise(resolve => questionRelease = resolve);
       data = {questions:structuredClone(blocks[0].questions),new_question_ids:[],source_hash:blocks[0].content_hash};
     } else if (url.pathname === '/api/voice/transcribe') data = {text:'A deliberately rough spoken answer.'};
@@ -51,10 +74,11 @@ async function main() {
     }
     else if (url.pathname === '/api/writing_tasks') {
       const input = body(), {action} = input;
-      assert.equal(input.project, 'isolated-browser-test');
+      assert.equal(input.project, projectId);
       const task = projectTasks.find(t => t.id === input.id);
       if (action === 'list') data = {tasks:projectTasks.filter(t => !t.deleted_at)};
       else if (action === 'create') {
+        if (failTaskSave) {await route.fulfill({status:500,json:{error:'Fixture task write failed. Retry.'}});return;}
         assert.ok(input.title.trim());
         const created = {id:crypto.randomUUID(), revision:0, title:input.title, my_day:input.day,
           important:false, notes:'', steps:[], due:null, passage:null, completed_at:null, deleted_at:null};
@@ -74,9 +98,34 @@ async function main() {
         else if (action === 'important') task.important = !task.important;
         else if (action === 'complete' || action === 'reopen') task.completed_at = action === 'complete' ? 'completed' : null;
         else if (action === 'delete' || action === 'restore') task.deleted_at = action === 'delete' ? 'deleted' : null;
+        else if (action === 'schedule') {
+          const {id, start_ms, minutes} = input.session;
+          assert.deepEqual(Object.keys(input.session).sort(),['id','minutes','start_ms']);
+          task.sessions ||= [];
+          const session = {id:id || crypto.randomBytes(16).toString('hex'),start_ms,minutes,updated_at:'2026-12-10T12:00:00Z'};
+          task.sessions = task.sessions.filter(s => s.id !== id).concat(session);
+          task.revision++;
+          await route.fulfill({json:{task,session}});return;
+        }
         else throw new Error('Unexpected task action: '+action);
         task.revision++;data = {task};
       }
+    }
+    else if (url.pathname === '/api/llm_analyze_figure') {
+      assert.match(body().draft,/\\label\{fig:inspection\}/);
+      data = {review_mode:'text', used_llm:true,
+        analysis:'### 1. Clarifying questions\n\n- What should readers notice first?\n### 2. Caption completeness\n\n% Look for the **answer area**.\n### 3. Main-text alignment\n% Add `Figure~\\ref{fig:inspection}`. <img src="bad">'};
+    }
+    else if (url.pathname === '/api/find_similar') {
+      const input = body();
+      contextRequests.push(input);
+      if (contextResult === 'error') {
+        await route.fulfill({status:503,json:{error:'Fixture lookup unavailable'}});return;
+      }
+      const target = blocks.find(b => b.index !== input.block_index);
+      data = {matches: contextResult === 'empty' || !target ? [] : [{file:target.file,block_index:target.index,
+        start_line:target.start_line,end_line:target.end_line,section:'Fixture section',score:0.65,
+        snippet:target.content,full_content:target.content,shared_terms:['explains']}]};
     }
     else if (url.pathname === '/api/save_question_answer') {
       if (failAnswer) {await route.fulfill({status:409,json:{error:'Answer revision changed'}});return;}
@@ -129,15 +178,65 @@ async function main() {
   try {
     await page.goto(url);
     await page.waitForFunction(() => typeof getActiveBlock === 'function' && getActiveBlock());
-    await page.evaluate(() => {partnerSubTab='interview';setInspector('partner');});
+    assert.equal(await page.locator('#dailyReviewTarget').textContent(),'Reviewed today: 0 / 5');
+    await page.waitForFunction(() => document.getElementById('passageTasks').textContent === 'Tasks · 0');
+    assert.deepEqual(await page.locator('.action-tabs button').allTextContents(),
+      ['Read','Edit','AI Review','Grammar','Tasks · 0','Context']);
+    await page.locator('#tab_edit').click();
+    assert.equal(await page.locator('#latexEditor').isVisible(),true);
+    await page.locator('#tab_view').click();
+    for (const [button, heading] of [['passageReview','AI Review'],['passageGrammar','Grammar'],['passageTasks','Writing session']]) {
+      await page.locator('#'+button).click();
+      assert.equal(await page.locator('#inspectorHeading').textContent(),heading);
+      assert.equal(await page.locator('#'+button).getAttribute('aria-expanded'),'true');
+      await page.locator('#'+button).click();
+      assert.equal(await page.locator('#inspectorPane').isVisible(),false);
+    }
+    const thesisButton = page.locator('#wholeThesisReview');
+    await thesisButton.getByText('Project review · 0',{exact:true}).waitFor();
+    await thesisButton.click();
+    await page.getByRole('heading',{name:'Project review',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Where is the evidence?'}).waitFor();
+    await page.getByText(/Methods · lines? .* · Reader · Answered/).waitFor();
+    await page.getByLabel('Status',{exact:true}).selectOption('open');
+    assert.equal(await page.getByRole('heading',{name:'Where is the evidence?'}).count(),0);
+    await page.getByLabel('Status',{exact:true}).selectOption('all');
+    assert.deepEqual([...new Set(thesisActions)],['status','inventory']);
+    await page.getByRole('button',{name:'Generation options',exact:true}).click();
+    await page.getByRole('button',{name:'Generate questions',exact:true}).click();
+    await thesisButton.getByText('Project review · 1',{exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Would a forward reference help?'}).waitFor();
+    await page.setViewportSize({width:390,height:768});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+    assert.ok(await page.locator('#dailyReviewTarget').isVisible());
+    await page.getByRole('button',{name:'Unnecessary',exact:true}).click();
+    await thesisButton.getByText('Project review · 0',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    await page.setViewportSize({width:1600,height:1100});
+    await page.getByText('Workspace View',{exact:true}).click();
+    await page.getByRole('button',{name:'Σ Questions',exact:true}).click();
+    await page.getByRole('heading',{name:'Where is the evidence?'}).waitFor();
+    assert.equal(await page.locator('#inspectorContent').getByLabel('Scope',{exact:true}).inputValue(),'passage');
+    await page.getByRole('button',{name:'Open in AI Review',exact:true}).click();
     await page.locator('#q_ans_q0').waitFor();
+    const review = page.getByRole('region',{name:'Review questions'});
+    await review.waitFor();
+    assert.equal(await page.locator('#inspectorContent .review-question-text').first().evaluate(el => getComputedStyle(el).fontSize),'18px');
+    assert.equal(await page.getByRole('region',{name:'Graph-informed questions'}).count(),0);
+    assert.equal(await review.getByText('Add Saved Options by Lens:').count(),0);
+    await review.getByRole('button',{name:'Personalized',exact:true}).click();
+    const generate = review.getByRole('button',{name:'Generate personalized questions'});
+    await generate.click();
+    await review.getByLabel('Your review prompt').fill('Ask for the evidence behind my claim.');
+    assert.equal(await page.locator('#q_ans_q0').count(),1);
     assert.equal(await page.locator('#calmReminders').isChecked(),false);
     assert.equal(await page.locator('#calmPercent').textContent(),'50%');
     assert.equal(calls.filter(p => p.includes('llm_') && p !== '/api/llm_status').length,0);
-    assert.equal(calls.includes('/api/writing_tasks'),false);
+    assert.equal(contextRequests.length,0);
     console.log('PASS idle UI: no inference/audio; review ring and opt-in defaults');
 
-    await page.evaluate(() => {runPartnerQuestions();runPartnerQuestions();});
+    await generate.click();
+    await page.evaluate(() => {runPartnerQuestions('personalized');});
     await page.waitForFunction(() => RefinerUX.debug().tasks.get('questions:' + getActiveBlock().id)?.running);
     await page.locator('#q_ans_q0').fill('Keep typing through background work.');
     await page.locator('#q_ans_q0').evaluate(el => {el.focus();el.setSelectionRange(5,5);});
@@ -287,9 +386,19 @@ async function main() {
     const inferenceBefore = calls.filter(p => p.startsWith('/api/llm_') && p !== '/api/llm_status').length;
     await page.locator('#navReview').click();
     await page.locator('#partnerChatInput').fill('Keep this discussion draft.');
-    await page.locator('#navContext').click();
+    await page.locator('#passageContext').click();
     assert.equal(await page.locator('#inspectorHeading').textContent(),'Context');
     assert.equal(await page.locator('#toolsBtn').getAttribute('aria-current'),null);
+    await page.getByText('65% Match',{exact:true}).waitFor();
+    assert.equal(contextRequests.at(-1).run_llm_synthesis,false);
+    assert.equal(contextRequests.at(-1).draft,changed);
+    contextResult = 'error';
+    await page.getByRole('button',{name:'Find related passages',exact:true}).click();
+    await page.getByText(/Context lookup failed: Fixture lookup unavailable/).waitFor();
+    contextResult = 'empty';
+    await page.getByRole('button',{name:'Find related passages',exact:true}).click();
+    await page.getByText('No related passages found for this passage.').waitFor();
+    contextResult = 'matches';
     await page.locator('#navReview').click();
     assert.equal(await page.locator('#partnerChatInput').inputValue(),'Keep this discussion draft.');
     assert.equal(calls.filter(p => p.startsWith('/api/llm_') && p !== '/api/llm_status').length,inferenceBefore);
@@ -342,6 +451,7 @@ async function main() {
     assert.equal(await marker.count(),1);
     await marker.focus(); await page.keyboard.press('Enter');
     assert.equal(await page.locator('#readingMargin .reading-question').count(),2);
+    assert.equal(await page.locator('#readingMargin .reading-question-text').first().evaluate(el => getComputedStyle(el).fontSize),'20px');
     assert.equal(await page.locator('#inspectorPane').isVisible(),false);
     const geometry = () => page.evaluate(() => ({
       prose:proseContainer.getBoundingClientRect().width,
@@ -466,6 +576,20 @@ async function main() {
     assert.deepEqual(await transform(),{scale:1,x:0,y:0,panel:1});
     await page.setViewportSize({width:1600,height:1100});
     console.log('PASS main-column image, caption below, pointer-centred zoom, keyboard pan/Fit, panel selection, studio return and narrow stacking');
+    const priorFigureCalls = calls.filter(call => call === '/api/llm_analyze_figure').length;
+    await figure.getByRole('button',{name:'Figure review',exact:true}).click();
+    await page.getByRole('heading',{name:'Figures',exact:true}).waitFor();
+    assert.equal(calls.filter(call => call === '/api/llm_analyze_figure').length,priorFigureCalls);
+    await page.getByRole('button',{name:/Analyze Figure & Caption/}).click();
+    const feedback = page.getByRole('region',{name:'Figure feedback'});
+    await feedback.getByRole('heading',{name:'Clarifying questions'}).waitFor();
+    assert.deepEqual(await feedback.getByRole('listitem').allTextContents(), [
+      'What should readers notice first?', 'Look for the answer area.',
+      'Add Figure~\\ref{fig:inspection}. <img src="bad">'
+    ]);
+    assert.equal(await feedback.locator('img').count(),0);
+    await feedback.getByText('Text-only review. No image was sent with this result.').waitFor();
+    await page.getByRole('button',{name:'Close tool',exact:true}).click();
     await page.evaluate(() => {allBlocks = allBlocks.slice(1); setFilter('table');});
     assert.equal(await page.locator('#steppingStones button').count(),0);
     assert.match(await page.locator('#activeBody').textContent(),/No blocks/);
@@ -572,7 +696,7 @@ async function main() {
     assert.deepEqual(errors,[]);
     console.log('PASS compact navigation, on-demand previews, Writing session draft preservation and 390px layout');
     await page.setViewportSize({width:1366,height:900});
-    await page.clock.install({time:new Date(2026,11,10,23,59,45)});
+    await page.clock.install({time:new Date('2026-12-10T23:59:45-05:00')});
     await page.evaluate(async file => {setMode('view'); await jumpToThesisBlock(file,0);},file);
     const saves = calls.filter(p => p === '/api/save_block').length;
     await page.locator('#navWriting').click();
@@ -580,9 +704,20 @@ async function main() {
     assert.equal(await page.locator('#writingSession').isVisible(),true);
     await page.getByRole('button',{name:'Turn into a task'}).click();
     assert.equal(await page.locator('#writingNewTask').inputValue(),'Explain the neighboring proof.');
+    failTaskSave = true;
+    await page.locator('#writingNewTask').press('Enter');
+    await page.getByText('Fixture task write failed. Retry.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#passageTasks').textContent(),'Tasks · 0');
+    failTaskSave = false;
     await page.locator('#writingNewTask').press('Enter');
     const task = page.locator('.writing-task').filter({hasText:'Explain the neighboring proof.'});
     await task.waitFor();
+    assert.equal(await page.locator('#passageTasks').textContent(),'Tasks · 1');
+    assert.equal(await page.locator('#writingMyDay').textContent(),'My Day · 1');
+    assert.equal(await page.locator('#writingPlanned').textContent(),'Planned · 1');
+    await page.getByRole('button',{name:'View in Planned'}).click();
+    assert.equal(await task.getByRole('button',{name:'Details'}).evaluate(el=>el===document.activeElement),true);
+    await page.locator('#writingMyDay').click();
     assert.equal(await page.locator('#calmNextNote').inputValue(),'Explain the neighboring proof.');
     await task.getByRole('button',{name:'Details'}).click();
     await page.locator('#writingEditNotes').fill('Keep this note through a failed save.');
@@ -603,9 +738,11 @@ async function main() {
     await task.locator('[aria-pressed=true]').waitFor();
     await task.getByRole('button',{name:'Complete',exact:true}).click();
     await page.locator('#writingCompleted').waitFor();
+    assert.equal(await page.locator('#passageTasks').textContent(),'Tasks · 0');
     assert.equal(await page.locator('#writingCompleted').evaluate(el=>el.open),false);
     await page.getByRole('button',{name:'Undo completion'}).click();
     await task.getByRole('button',{name:'Complete',exact:true}).waitFor();
+    assert.equal(await page.locator('#passageTasks').textContent(),'Tasks · 1');
     await task.getByRole('button',{name:'Details'}).click();
     await page.getByRole('button',{name:'Delete task'}).click();
     await page.getByRole('button',{name:'Undo deletion'}).click();
@@ -613,13 +750,14 @@ async function main() {
 
     await page.clock.fastForward(16000);
     await page.getByRole('heading',{name:'Suggestions for today'}).waitFor();
+    assert.equal(await page.locator('#writingMyDay').textContent(),'My Day · 0');
     assert.equal(await task.getByRole('button',{name:'Complete',exact:true}).count(),0);
     await task.getByRole('button',{name:'Add to My Day'}).click();
     await task.getByRole('button',{name:'Complete',exact:true}).waitFor();
     assert.equal(await page.getByRole('heading',{name:'Suggestions for today'}).count(),0);
 
     await page.locator('#toolsBtn').click();
-    await page.getByRole('button',{name:'Tasks',exact:true}).click();
+    await page.locator('#toolsMenu').getByRole('button',{name:'Tasks',exact:true}).click();
     await page.getByRole('heading',{name:'Planned',exact:true}).waitFor();
     await page.getByText('Chapter TODO.md',{exact:true}).click();
     await page.getByText('A read-only chapter checklist.').waitFor();
@@ -647,6 +785,156 @@ async function main() {
     assert.equal(await page.locator('#inspectorContent').isVisible(),true);
     assert.deepEqual(errors,[]);
     console.log('PASS planner lifecycle, write failure, local midnight, legacy read-only chapter list, passage links, and concurrent drafts');
+    await page.setViewportSize({width:1366,height:900});
+    await page.locator('#navWriting').click();
+    await page.locator('#writingPlanned').click();
+    await task.getByRole('button',{name:'Schedule session'}).click();
+    const schedule = page.getByRole('dialog',{name:'Schedule session'});
+    await schedule.getByLabel('Session date').fill('2027-03-14');
+    await schedule.getByLabel('Start time').fill('02:30');
+    await schedule.getByRole('button',{name:'Preview calendar event'}).click();
+    await schedule.getByText(/That local time does not exist/).waitFor();
+    assert.equal(await schedule.getByRole('button',{name:'Download calendar event'}).isEnabled(),false);
+    await schedule.getByLabel('Session date').fill('2027-11-07');
+    await schedule.getByLabel('Start time').fill('01:30');
+    await schedule.getByRole('button',{name:'Preview calendar event'}).click();
+    await schedule.getByText(/This clock time occurs twice/).waitFor();
+    await schedule.getByLabel('Which occurrence?').selectOption({label:'2: GMT-5'});
+    await schedule.getByRole('button',{name:'Preview calendar event'}).click();
+    assert.equal(await schedule.locator('#writingPreviewDescription').textContent(),'None');
+    assert.equal(await schedule.locator('#writingPreviewAlarm').textContent(),'None');
+    assert.match(await schedule.locator('#writingPreviewEnd').textContent(),/1:55 AM/);
+    const downloadEvent = async () => {
+      const download = page.waitForEvent('download');
+      await schedule.getByRole('button',{name:'Download calendar event'}).click();
+      return fs.readFileSync(await (await download).path(),'utf8').replace(/\r\n[ \t]/g,'');
+    };
+    failTaskSave = true;
+    await schedule.getByRole('button',{name:'Save schedule'}).click();
+    await schedule.getByText('Fixture task write failed. Retry.',{exact:true}).waitFor();
+    assert.equal(await schedule.getByLabel('Start time').inputValue(),'01:30');
+    failTaskSave = false;
+    const firstExport = await downloadEvent();
+    assert.match(firstExport,/DTSTART:20271107T063000Z\r\nDTEND:20271107T065500Z/);
+    assert.doesNotMatch(firstExport,/DESCRIPTION|VALARM|chapter_test|Keep this note/);
+    const uid = firstExport.match(/^UID:(.+)$/m)[1];
+    await schedule.getByText('Optional calendar export content',{exact:true}).click();
+    await schedule.getByLabel('Include task notes').check();
+    await schedule.getByLabel('Include relative passage filename').check();
+    await schedule.getByLabel('Add calendar reminder').check();
+    await schedule.getByRole('button',{name:'Preview calendar event'}).click();
+    const secondExport = await downloadEvent();
+    assert.equal(secondExport.match(/^UID:(.+)$/m)[1],uid);
+    assert.match(secondExport,/DESCRIPTION:Keep this note.+chapter_test\/sections\/test.tex/);
+    assert.match(secondExport,/BEGIN:VALARM\r\nTRIGGER:-PT10M/);
+    await page.keyboard.press('Escape');
+    await schedule.waitFor({state:'hidden'});
+    assert.ok(await page.locator('#inspectorPane').isVisible());
+    assert.equal(await task.getByRole('button',{name:'Schedule session'}).evaluate(el=>el===document.activeElement),true);
+    console.log('PASS scheduling dialog, DST choices, failed-save retry, stable downloads and export privacy');
+
+    await task.getByRole('button',{name:'Focus on task'}).click();
+    const focus = page.getByRole('region',{name:'Focus',exact:true});
+    assert.equal(await focus.locator('#writingFocusMinutes').inputValue(),'25');
+    assert.equal(await focus.locator('#writingBreakMinutes').inputValue(),'5');
+    await focus.getByLabel('Writing minutes').fill('1');
+    await focus.getByLabel('Break minutes').fill('1');
+    await page.evaluate(() => {
+      window.fixtureSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key,value) {
+        if (key.startsWith('cowriter:focus:')) throw new DOMException('Fixture denied timer storage','QuotaExceededError');
+        return window.fixtureSetItem.call(this,key,value);
+      };
+    });
+    await focus.getByRole('button',{name:'Start focus session'}).click();
+    await focus.getByRole('alert').filter({hasText:'Could not save the timer in browser storage.'}).waitFor();
+    assert.equal(await page.locator('#writingTimerBadge').isVisible(),false);
+    assert.equal(await focus.locator('#writingFocusMinutes').inputValue(),'1');
+    await page.evaluate(() => { Storage.prototype.setItem = window.fixtureSetItem; });
+    await focus.getByRole('button',{name:'Start focus session'}).press('Enter');
+    await focus.getByText('Focusing',{exact:true}).waitFor();
+    assert.match(await page.locator('#nextBlock + #writingTimerBadge').textContent(),/^Focus 0[01]:/);
+    await page.clock.fastForward(15000);
+    await focus.getByRole('button',{name:'Pause',exact:true}).click();
+    await focus.getByText('Paused',{exact:true}).waitFor();
+    const remaining = await focus.getByRole('timer').textContent();
+    await page.clock.fastForward(3600000);
+    assert.equal(await focus.getByRole('timer').textContent(),remaining);
+    await page.locator('#navWriting').click();
+    await page.locator('#writingTimerBadge').click();
+    assert.equal(await focus.getByRole('timer').textContent(),remaining);
+    await focus.getByRole('button',{name:'Resume timer'}).click();
+    await focus.getByText('Focusing',{exact:true}).waitFor();
+    await page.reload();
+    await page.waitForFunction(() => getActiveBlock() && !document.getElementById('writingTimerBadge').hidden);
+    await page.locator('#navWriting').click();
+    await focus.getByText('Focusing',{exact:true}).waitFor();
+
+    const twin = await context.newPage();
+    twin.on('pageerror', e => errors.push(e.message));
+    const now = await page.evaluate(()=>Date.now());
+    await twin.clock.install({time:now});
+    await twin.goto(url);
+    await twin.waitForFunction(() => getActiveBlock() && !document.getElementById('writingTimerBadge').hidden);
+    await twin.locator('#navWriting').click();
+    const twinFocus = twin.getByRole('region',{name:'Focus',exact:true});
+    await twinFocus.getByText('Focusing',{exact:true}).waitFor();
+    await Promise.all([page.clock.fastForward(60000),twin.clock.fastForward(60000)]);
+    await Promise.all([focus.getByText('Focus finished',{exact:true}).waitFor(),twinFocus.getByText('Focus finished',{exact:true}).waitFor()]);
+    assert.equal([await page.locator('#writingFocusAnnouncement').textContent(),await twin.locator('#writingFocusAnnouncement').textContent()].filter(Boolean).length,1);
+    assert.equal(await focus.getByRole('button',{name:'Start break'}).isVisible(),true);
+    assert.equal(projectTasks[0].completed_at,null);
+
+    await page.reload();
+    await page.waitForFunction(() => getActiveBlock());
+    await page.locator('#navWriting').click();
+    await focus.getByText('Focus finished',{exact:true}).waitFor();
+    assert.equal(await page.locator('#writingFocusAnnouncement').textContent(),'');
+    await focus.getByRole('button',{name:'Continue writing'}).click();
+    await focus.getByLabel('Extension in minutes').fill('2');
+    await focus.getByRole('button',{name:'Start extension'}).click();
+    await focus.getByText('Focusing',{exact:true}).waitFor();
+    assert.match(await focus.getByRole('timer').textContent(),/^0[12]:/);
+    const projectRequests = () => calls.filter(route => route === '/api/project/open').length;
+    const beforeSwitch = projectRequests();
+    await page.evaluate(() => { window.fixtureProjectSwitch = submitLocalProject('switch-project'); });
+    const switchDialog = page.getByRole('dialog',{name:'Switch projects during a focus session?'});
+    await switchDialog.getByRole('button',{name:'Cancel switch'}).click();
+    await page.evaluate(() => window.fixtureProjectSwitch);
+    assert.equal(projectRequests(),beforeSwitch);
+    await page.evaluate(() => { window.fixtureProjectSwitch = submitLocalProject('switch-project'); });
+    await switchDialog.getByRole('button',{name:'Pause before switching'}).click();
+    await page.evaluate(() => window.fixtureProjectSwitch);
+    assert.equal(projectRequests(),beforeSwitch+1);
+    assert.equal(await focus.locator('#writingFocusState').textContent(),'Ready', await page.locator('#toast').textContent());
+    await page.evaluate(() => submitLocalProject('return-project'));
+    await focus.getByText('Paused',{exact:true}).waitFor();
+    await focus.getByRole('button',{name:'Resume timer'}).click();
+    await focus.getByText('Focusing',{exact:true}).waitFor();
+    await page.evaluate(() => { window.fixtureProjectSwitch = submitLocalProject('switch-project'); });
+    await switchDialog.getByRole('button',{name:'Keep running for Fixture manuscript'}).click();
+    await page.evaluate(() => window.fixtureProjectSwitch);
+    assert.equal(await focus.locator('#writingFocusState').textContent(),'Ready');
+    assert.equal(await page.locator('#writingTimerBadge').isVisible(),false);
+    await page.evaluate(() => submitLocalProject('return-project'));
+    await focus.getByText('Focusing',{exact:true}).waitFor();
+    await page.clock.fastForward(121000);
+    await focus.getByRole('button',{name:'Start break'}).click();
+    await focus.getByText('On break',{exact:true}).waitFor();
+    await page.clock.fastForward(61000);
+    await focus.getByRole('button',{name:'Return to task'}).click();
+    await page.getByRole('heading',{name:'Planned',exact:true}).waitFor();
+    assert.equal(projectTasks[0].completed_at,null);
+    await twin.close();
+    await page.evaluate(async () => {
+      const target = allBlocks.findIndex(block => block.status !== 'verified');
+      if (target === -1) throw new Error('Expected an unreviewed fixture passage');
+      jumpToFilteredPos(filteredIndices.indexOf(target));
+      await saveCurrentBlock('verified');
+    });
+    assert.equal(await page.locator('#dailyReviewTarget').textContent(),'Reviewed today: 1 / 5');
+    assert.deepEqual(errors,[]);
+    console.log('PASS deadline timer, reload, pause/resume, explicit extensions and breaks, single expiry across tabs, and project switching');
     await page.screenshot({path:'/tmp/refiner-ui-test/calm-ui.png',fullPage:true});
     console.log('All calm UI browser regressions passed.');
   } finally {await browser.close();server.close();}

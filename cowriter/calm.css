@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Quiet, keyboard-accessible continuity tools. Existing studio layout is retained. */
 #calmRail { margin: 0 0 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 13px; }
-#calmRail [hidden], #writingSession [hidden], .inspector-content[hidden], .context-card[hidden], .streak-pill[hidden] { display: none !important; }
+#calmRail [hidden], #writingSession [hidden], .inspector-content[hidden], .context-card[hidden], #writingTimerBadge[hidden] { display: none !important; }
 .calm-topline, .calm-actions, .calm-statusline, #calmRecording { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #calmRing { --progress: 0%; background: conic-gradient(var(--accent) var(--progress), var(--border) 0); width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 64px; }
 #calmRing > span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--card); color: var(--text); font-weight: 800; }
@@ -25,6 +25,26 @@
 .writing-step { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
 .writing-step input[type="text"] { flex: 1 1 11ch; }
 #writingChapterText { white-space: pre-wrap; margin: 6px 0 0; }
+.writing-focus, #writingTaskPane { display: grid; gap: 10px; min-width: 0; }
+#writingFocusNotice:empty, .writing-focus .calm-actions:not(:has(button:not([hidden]))) { display: none; }
+#writingFocusClock { font: 650 2rem/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#writingFocusAnnouncement:not(:empty) { padding: 6px 0; }
+#writingFocusSwitch, #writingScheduleDialog {
+  width: min(30rem, calc(100% - 2rem)); max-height: 85dvh; overflow-y: auto;
+  padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text);
+}
+#writingFocusSwitch::backdrop, #writingScheduleDialog::backdrop { background: #0007; }
+#writingScheduleDialog p, #writingSchedulePreview dd { overflow-wrap: anywhere; }
+#writingScheduleDialog h2, #writingScheduleDialog p { margin: 0 0 8px; }
+#writingScheduleDialog #writingScheduleStatus { margin-top: 8px; }
+#writingScheduleDialog .calm-actions + p { margin-top: 8px; }
+#writingScheduleFields { min-width: 0; border: 1px solid var(--border); }
+.writing-schedule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 8px; }
+.writing-schedule-fields label { display: grid; align-content: start; gap: 4px; }
+#writingSchedulePrivacy summary { padding: 4px 0; cursor: pointer; }
+#writingSchedulePreview dl { display: grid; grid-template-columns: minmax(7ch, 1fr) 3fr; gap: 4px 10px; margin: 10px 0; }
+#writingSchedulePreview dt { font-weight: 650; }
+#writingSchedulePreview dd { margin: 0; min-width: 0; white-space: pre-wrap; }
 #calmRail button { font-size: 12px; padding: 5px 9px; }
 #calmResume, #calmReminder, #calmTranscript { border-left: 3px solid var(--accent); margin: 12px 0; padding: 8px 12px; background: var(--subtle); border-radius: 6px; }
 #calmTranscript h3 { margin: 0 0 6px; font-size: 14px; }
@@ -94,6 +114,8 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .quest-bar { padding: 2px 0; background: transparent; border: 0; box-shadow: none; min-height: 0; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
 .quest-bar > details { position: relative; }
 .quest-bar summary { cursor: pointer; padding: 6px; font-size: 13px; }
+#dailyReviewTarget, #writingTimerBadge { font-size: 12px; font-variant-numeric: tabular-nums; }
+#writingTimerBadge { color: var(--accent-dark); }
 #passageDetails { margin-inline-start: auto; }
 .quest-bar .stepping-stones, .passage-details-body { position: absolute; top: 100%; z-index: 5; padding: 10px; border: 1px solid var(--border); background: var(--panel); border-radius: 6px; box-shadow: 0 4px 12px #0002; }
 .quest-bar .stepping-stones { display: flex; flex-wrap: wrap; width: min(320px, calc(100vw - 115px)); max-height: 40vh; overflow-y: auto; gap: 5px; }
@@ -103,7 +125,7 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .sent-tag { font-size: 9px; opacity: .6; }
 .manuscript-first #calmRail { width: 100%; max-width: var(--reading-stack-width); margin: 0; padding: 6px 12px; border: 0; background: transparent; }
 .manuscript-first #calmRail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.manuscript-first #calmRail:not(:has(#calmReminder:not([hidden]), #calmTranscript:not([hidden]), #calmTasks:not(:empty), #calmRecording:not(:empty), #calmStorageWarning:not(:empty), #calmStatus:not(:empty), .calm-statusline button:not([hidden]))) { display: none; }
+.manuscript-first #calmRail:not(:has(#calmReminder:not([hidden]), #calmTranscript:not([hidden]), #calmTasks:not(:empty), #calmRecording:not(:empty), #calmStorageWarning:not(:empty), #calmStatus:not(:empty), #writingFocusAnnouncement:not(:empty), .calm-statusline button:not([hidden]))) { display: none; }
 .manuscript-first #calmTasks:empty, .manuscript-first #calmRecording:empty,
 .manuscript-first #calmStorageWarning:empty,
 .manuscript-first .calm-statusline:has(#calmStatus:empty):not(:has(button:not([hidden]))) { display: none; }
@@ -146,6 +168,13 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-figure figcaption { margin-top: 12px; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .figure-visual img { display: block; width: 100%; height: auto; max-height: 65vh; object-fit: contain; }
 .figure-visual a, .figure-visual button, .manuscript-figure figcaption button { font: 12px/1.5 system-ui, sans-serif; margin: 6px 6px 0 0; }
+.figure-review-link { display: none; }
+#proseContainer .figure-review-link { display: inline-block; }
+.figure-feedback { line-height: 1.55; overflow-wrap: anywhere; }
+.figure-feedback h3, .figure-feedback h4, .figure-feedback p { margin: 0 0 8px; }
+.figure-feedback h4 { margin-top: 12px; }
+.figure-feedback ul { margin: 0 0 12px; padding-inline-start: 1.35em; }
+.figure-feedback li + li { margin-top: 6px; }
 .figure-visual a { color: var(--text); text-decoration: underline; }
 .manuscript-first .active-card.has-reading-margin { align-self: stretch; }
 #readingLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); gap: 28px; align-items: start; }
@@ -155,7 +184,12 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .reading-margin-heading button { padding: 2px 6px; font-size: 12px; }
 #readingLayout:not(.inline-review) .reading-margin-heading { position: absolute; bottom: 100%; left: 0; right: 0; }
 #readingMargin .q-card { border: 0; border-left: 2px solid var(--accent); background: transparent; padding: 0 0 8px 12px; margin: 0 0 16px; box-shadow: none; }
-.reading-question-text { font: 16px/1.5 Georgia, serif; margin-bottom: 8px; }
+.reading-question-text { font: 20px/1.5 Georgia, serif; margin-bottom: 8px; overflow-wrap: anywhere; }
+.rendered-prose.review-question-text { font-size: 18px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.thesis-review-list { display: grid; gap: 10px; }
+.thesis-review-list article { overflow-wrap: anywhere; margin-block: 8px; }
+.project-review-file { margin: 8px 0; overflow-wrap: anywhere; }
+.project-review-meta { font-size: 0.8rem; color: var(--muted); margin: 0 0 6px; }
 .reading-question small { display: block; color: var(--muted); margin-bottom: 8px; }
 .reading-question button { font: 12px/1.5 system-ui, sans-serif; margin: 6px 6px 0 0; padding: 4px 8px; }
 .reading-question textarea { display: block; width: 100%; min-height: 80px; font: 14px/1.5 system-ui, sans-serif; }
