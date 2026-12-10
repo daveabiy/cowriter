@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-10)
+
+- Added previous and next section arrows beside the file selector. They follow
+  outline order without requiring review completion.
+- Refreshed the standalone LaTeX demo guide with newer screenshots,
+  Jupyter Notebook to LaTeX instructions, and walkthroughs for Two-pane
+  reading, figure review, focus sessions, and linked source and previews.
+
 ## 0.3.0 (2026-12-10)
 
 ### Highlight: Jupyter Notebook to LaTeX

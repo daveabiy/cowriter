@@ -84,22 +84,25 @@ In **Tools → LaTeX Diagnostics**, review repairs before applying them and rest
 ## 🧭 What to Click for Each Task
 
 Cowriter starts with the manuscript in the center and auxiliary tools closed.
-**Workspace View → Layout → Hide side panels** releases their space while retaining
+**View → Layout → Hide side panels** releases their space while retaining
 your draft and reading place. **Restore side panels** brings the arrangement back.
 
 | What you want to do | Where to click |
 | :--- | :--- |
-| **Hide/restore side panels without losing your place** | **Workspace View → Layout** (Alt+Z) |
-| **Change colors** | **Workspace View → Appearance**; six palettes, independent of layout |
+| **Hide/restore side panels without losing your place** | **View → Layout** (Alt+Z) |
+| **Change colors** | **View → Appearance**; six palettes, independent of layout |
 | **Open contextual tools** | Top bar: **Tools** |
 | **Jump to another chapter or paragraph** | Left **Outline** or stepping stones; **T** for tables, **F** for figures, with separate review marks |
-| **Change card size** *(whole section vs. single paragraph)* | **Workspace View**: **🦅 Eagle** · **📖 Normal** · **🔍 Zoomed** |
+| **Change reading size** | **View → Reading size**: **Section** · **Passage** · **Single block** |
+| **Read two blocks side by side** | **View → Layout → Two-pane**; **Choose block** pins a reference |
 | **Connect an AI model** | **Models & Activity** |
 | **Get questions & save your answers** | Top bar: **AI Review** |
 | **Compare related manuscript passages** | Top bar: **Context** |
-| **Edit exact passage LaTeX beside the manuscript** | **LaTeX Source**, sharing the Quick Edit draft |
+| **Edit exact passage LaTeX beside the manuscript** | **LaTeX Source**, sharing the **Edit** draft |
 | **Preview equations live as you type** | Central manuscript; **Show LaTeX** beneath display equations |
+| **Jump between source and previews** | **LaTeX Source → Show in Live Render** or **Show passage in PDF** |
 | **Compile & view the real PDF** | **PDF** → choose scope → **Compile PDF** |
+| **Start a writing timer** | **Focus session**, beside **Project review** |
 | **Check `\cite{...}` or find real papers** | Top bar: **Citations** |
 | **Save edits safely & track progress** | Bottom action strip: **Save** · **Needs work** · **Mark reviewed** |
 
@@ -114,7 +117,7 @@ Tufte-inspired serif prose, integrated evidence and a compact bottom action stri
 keep the manuscript central. Tables support basic `tabular` columns, math and
 captions; unsupported structures retain their exact source and a PDF-view hint.
 Every card retains its review status (`unreviewed` → `needs_work` → `verified`).
-Use **Workspace View** for **Eagle**, **Normal**, and **Zoomed** grouping.
+Use **View** for **Section**, **Passage**, and **Single block** grouping.
 Select **Edit** to work on the selected passage while keeping its navigation
 and review controls in reach.
 

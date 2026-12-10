@@ -217,6 +217,8 @@ default target of five blocks.
 
 At the last block, **Next section** becomes available once all blocks in the
 current file are marked reviewed. It opens the next file in outline order.
+The **<** and **>** buttons beside the **File** selector move between sections
+in outline order at any time, without waiting for review completion.
 
 Open **Writing session** in the top bar to choose a small list in
 **My Day**. **Planned** (also **Tools → Tasks**) shows all project tasks, with

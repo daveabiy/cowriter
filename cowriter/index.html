@@ -1366,7 +1366,11 @@
   <button id="returnNavBtn" class="return-nav-pill" onclick="popReturnHistory()" title="Return to your previous paragraph before jumping">⬅ Back</button>
 
   <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
-  <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
+  <div class="section-navigation" role="group" aria-label="Section navigation">
+    <button id="previousSection" type="button" aria-label="Previous section" title="Previous section" onclick="openAdjacentSection(-1)" disabled>&lt;</button>
+    <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
+    <button id="followingSection" type="button" aria-label="Next section" title="Next section" onclick="openAdjacentSection(1)" disabled>&gt;</button>
+  </div>
   <nav class="primary-tools" aria-label="Writing tools">
   <details class="workspace-options"><summary>View</summary><div class="workspace-options-body">
   <fieldset><legend>Appearance</legend>
@@ -2550,6 +2554,7 @@
     if (!chapters || chapters.length === 0) {
       showEmptyProjectState();
       renderReferencePane();
+      renderSectionNavigation();
       renderOutline();
       return;
     }
@@ -3273,50 +3278,61 @@
     triggerCardGlide(false);
   }
 
-  let nextSectionLoading = false;
+  let sectionNavigationPending = false;
+
+  function adjacentSectionFile(direction) {
+    const files = chapters.flatMap(chapter => chapter.files);
+    const index = files.indexOf(currentFile);
+    return index >= 0 ? files[index + direction] || null : null;
+  }
 
   function nextReviewedSectionFile() {
     if (!getActiveBlock() || activePos < filteredIndices.length - 1 ||
         !allBlocks.every(block => block.status === "verified")) return null;
-    const files = chapters.flatMap(chapter => chapter.files);
-    const index = files.indexOf(currentFile);
-    return index >= 0 ? files[index + 1] || null : null;
+    return adjacentSectionFile(1);
   }
 
-  function renderNextButton() {
+  function renderSectionNavigation() {
+    document.getElementById("previousSection").disabled = sectionNavigationPending || !adjacentSectionFile(-1);
+    document.getElementById("followingSection").disabled = sectionNavigationPending || !adjacentSectionFile(1);
     const button = document.getElementById("nextBlock");
     const nextFile = nextReviewedSectionFile();
     button.textContent = nextFile ? "Next section" : "Next";
-    button.disabled = nextSectionLoading || !getActiveBlock() ||
+    button.disabled = sectionNavigationPending || !getActiveBlock() ||
       (activePos >= filteredIndices.length - 1 && !nextFile);
   }
 
-  async function goNext() {
-    if (nextSectionLoading) return;
+  function goNext() {
+    if (sectionNavigationPending) return;
     const nextFile = nextReviewedSectionFile();
-    if (!nextFile) {
-      stepBlock(1);
-      return;
-    }
+    if (nextFile) openAdjacentSection(1);
+    else stepBlock(1);
+  }
+
+  async function openAdjacentSection(direction) {
+    const nextFile = adjacentSectionFile(direction);
+    if (sectionNavigationPending || !nextFile) return;
     const origin = getActiveBlock();
-    nextSectionLoading = true;
-    renderNextButton();
+    const originFile = currentFile;
+    const originChapters = chapters;
+    sectionNavigationPending = true;
+    renderSectionNavigation();
     try {
       const response = await fetch(`/api/file?path=${encodeURIComponent(nextFile)}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
-      if (getActiveBlock() !== origin || nextReviewedSectionFile() !== nextFile) return;
+      if (chapters !== originChapters || currentFile !== originFile || getActiveBlock() !== origin) return;
       if (!Array.isArray(data.blocks)) throw new Error(data.error || "No block list returned");
       const firstBlock = data.blocks.find(block => block.kind !== "comment") || data.blocks[0];
-      if (!firstBlock) throw new Error("The next section has no blocks");
+      if (!firstBlock) throw new Error("The selected section has no blocks");
       setFilter("all", false);
       activeMode = "view";
       await jumpToThesisBlock(nextFile, firstBlock.index, true, data);
     } catch (error) {
-      showToast(`Could not open the next section: ${error.message}.`);
+      showToast(`Could not open ${nextFile}: ${error.message}.`);
     } finally {
-      nextSectionLoading = false;
-      renderNextButton();
+      sectionNavigationPending = false;
+      renderSectionNavigation();
     }
   }
 
@@ -4630,7 +4646,7 @@
     const microBar = document.getElementById("microStepsBar");
     const revertBtn = document.getElementById("revertSnapshotBtn");
     document.getElementById("prevBlock").disabled = !b || activePos <= 0;
-    renderNextButton();
+    renderSectionNavigation();
     for (const mode of ["view", "edit", "add"]) {
       const button = document.getElementById("tab_" + mode);
       const selected = activeMode === mode || (mode === "edit" && activeMode === "rewrite");
