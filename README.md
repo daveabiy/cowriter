@@ -73,6 +73,8 @@ Stop the foreground server with Ctrl+C. To open a personal project, set
 
 To convert EPS images separately, run `python cowriter/eps_to_pdf.py path/to/image.eps`. The PDF is created alongside the EPS; existing PDFs are not overwritten. Ghostscript and bubblewrap are required.
 
+To turn a notebook's saved outputs into an editable, portable LaTeX project, run `python notebook_to_latex.py qr.ipynb --output qr_latex`. Cowriter also offers **Convert notebook to LaTeX** from the project dialog when the active folder contains notebooks. See the [notebook export guide](docs/notebook-to-latex.md) for table/code options and edit-preservation behavior.
+
 In **Tools → LaTeX Diagnostics**, review repairs before applying them and restore approved repairs to their previous or original versions. Python package installs require confirmation and run only in Cowriter's active virtualenv or Conda environment.
 
 > Need Conda/Mamba, HPC / DESY Maxwell setup, or remote SSH port forwarding? See **[Installation Options](docs/README.md#installation-options)** in the Detailed Guide.

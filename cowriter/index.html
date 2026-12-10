@@ -1368,6 +1368,47 @@
   <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
   <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
   <nav class="primary-tools" aria-label="Writing tools">
+  <details class="workspace-options"><summary>View</summary><div class="workspace-options-body">
+  <fieldset><legend>Appearance</legend>
+    <label for="focusThemeSelect">Palette</label>
+    <select id="focusThemeSelect" onchange="setFocusTheme(this.value)">
+      <option value="continuity">Follow Light/Dark</option>
+      <option value="white">White</option><option value="black">Black</option>
+      <option value="forest">Forest</option><option value="midnight">Midnight</option>
+      <option value="parchment">Parchment</option>
+    </select>
+    <button onclick="toggleTheme()" id="themeBtn" title="Switch Light/Dark and select Follow Light/Dark">Use dark appearance</button>
+  </fieldset>
+  <fieldset><legend>Layout</legend>
+    <button id="singlePaneView" onclick="setReadingPanes(false)" aria-pressed="true">Single pane</button>
+    <button id="twoPaneView" onclick="setReadingPanes(true)" aria-pressed="false">Two-pane</button>
+    <button onclick="toggleZenMode()" id="zenBtn" aria-pressed="false" title="Hide or restore side panels (Alt+Z)">Hide side panels</button>
+    <label><input type="checkbox" id="calmHideContext"> Hide previous/next previews</label>
+  </fieldset>
+  <fieldset><legend>Reading size</legend>
+    <div class="pill-group" id="viewModeGroup">
+      <button id="viewModeEagle" aria-pressed="false" onclick="setViewMode('eagle')" title="Whole section, including figures and tables">Section</button>
+      <button id="viewModeNormal" aria-pressed="true" class="active" onclick="setViewMode('normal')" title="About 300 words of prose per card">Passage</button>
+      <button id="viewModeZoomed" aria-pressed="false" onclick="setViewMode('zoomed')" title="One block per card, with its heading">Single block</button>
+    </div>
+    <button id="viewScopeBtn" onclick="toggleViewScope()" title="Apply reading size to all files or only this file">🌐 All files</button>
+  </fieldset>
+  <button onclick="this.closest('details').open=false; WholeThesisReview.open('passage')" title="View saved questions for this passage">Σ Questions</button>
+
+  <div class="pill-group">
+    <button id="filterAll" class="active" onclick="setFilter('all')">All Chunks</button>
+    <button id="filterFigures" onclick="setFilter('figure')">Figures</button>
+    <button id="filterTables" onclick="setFilter('table')">Tables</button>
+    <button id="filterComments" onclick="setFilter('comments')">TODOs & Notes</button>
+  </div>
+
+  <button onclick="openFullTextMapModal()" title="View entire chapter text with the current section & paragraph highlighted in distinct colors">🗺️ Full Text Map</button>
+
+  <div class="progress-wrap">
+    <span id="progressText">0 / 0 Verified</span>
+    <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+  </div>
+  </div></details>
     <button id="navSource" onclick="toggleInspector('source')">LaTeX Source</button>
     <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
     <button id="navModels" onclick="toggleInspector('partner','log')">Models &amp; Activity</button>
@@ -1385,46 +1426,9 @@
         <button onclick="toggleInspector('git')">Backups</button>
       </div>
     </details>
-    </nav>
-  <details class="workspace-options"><summary>Workspace View</summary><div class="workspace-options-body">
-  <fieldset><legend>Appearance</legend>
-    <label for="focusThemeSelect">Palette</label>
-    <select id="focusThemeSelect" onchange="setFocusTheme(this.value)">
-      <option value="continuity">Follow Light/Dark</option>
-      <option value="white">White</option><option value="black">Black</option>
-      <option value="forest">Forest</option><option value="midnight">Midnight</option>
-      <option value="parchment">Parchment</option>
-    </select>
-    <button onclick="toggleTheme()" id="themeBtn" title="Switch Light/Dark and select Follow Light/Dark">Use dark appearance</button>
-  </fieldset>
-  <fieldset><legend>Layout</legend>
-    <button onclick="toggleZenMode()" id="zenBtn" aria-pressed="false" title="Hide or restore side panels (Alt+Z)">Hide side panels</button>
-    <label><input type="checkbox" id="calmHideContext"> Hide previous/next previews</label>
-  </fieldset>
-  <div class="pill-group" id="viewModeGroup" title="Choose how many blocks appear in one card">
-    <button id="viewModeEagle" onclick="setViewMode('eagle')" title="Eagle view: whole section (including figures &amp; tables)">🦅 Eagle</button>
-    <button id="viewModeNormal" class="active" onclick="setViewMode('normal')" title="Normal view: ~300 words of prose per card">📖 Normal</button>
-    <button id="viewModeZoomed" onclick="setViewMode('zoomed')" title="Zoomed view: one block per card (headings attached)">🔍 Zoomed</button>
-  </div>
-  <button id="viewScopeBtn" onclick="toggleViewScope()" title="Click to switch between applying view size to all files or only this file" style="font-size:12px;padding:5px 9px;">🌐 All files</button>
-  <button onclick="this.closest('details').open=false; WholeThesisReview.open('passage')" title="View saved questions for this passage">Σ Questions</button>
-
-  <div class="pill-group">
-    <button id="filterAll" class="active" onclick="setFilter('all')">All Chunks</button>
-    <button id="filterFigures" onclick="setFilter('figure')">Figures</button>
-    <button id="filterTables" onclick="setFilter('table')">Tables</button>
-    <button id="filterComments" onclick="setFilter('comments')">TODOs & Notes</button>
-  </div>
-
-  <button onclick="openFullTextMapModal()" title="View entire chapter text with the current section & paragraph highlighted in distinct colors">🗺️ Full Text Map</button>
-
-  <div class="progress-wrap">
-    <span id="progressText">0 / 0 Verified</span>
-    <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
-    <button onclick="restartServer()" id="restartServerBtn" title="Stop all Thesis Refiner server instances and immediately restart with current settings">↻ Restart</button>
-  </div>
-  </div></details>
+  </nav>
   <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> · Resume</span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
+  <button onclick="restartServer()" id="restartServerBtn" title="Restart Cowriter with current settings">↻ Restart</button>
 </header>
 
 <div class="workspace">
@@ -1440,10 +1444,16 @@
         <summary id="blockPosIndicator">No blocks</summary>
         <div class="stepping-stones" id="steppingStones"></div>
       </details>
-      <button id="nextBlock" onclick="stepBlock(1)" disabled>Next</button>
-      <button type="button" id="writingTimerBadge" aria-label="Open focus timer" aria-controls="writingSession" onclick="WritingPlanner.openFocus()" hidden></button>
+      <button id="nextBlock" onclick="goNext()" disabled>Next</button>
       <button type="button" id="dailyReviewTarget" onclick="adjustDailyGoal()" title="Set the daily review target">Reviewed today: 0 / 5</button>
       <button type="button" id="wholeThesisReview" onclick="WholeThesisReview.toggle()" aria-label="Project review">Project review</button>
+      <button type="button" id="writingTimerBadge" aria-label="Focus session" aria-controls="writingSession"
+              aria-expanded="false" aria-describedby="writingTimerPhase writingTimerTime" onclick="WritingPlanner.openFocus()">
+        <span class="focus-session-icon" aria-hidden="true">◷</span>
+        <span>Focus session</span>
+        <span id="writingTimerPhase" hidden></span>
+        <span id="writingTimerTime" hidden></span>
+      </button>
       <details id="passageDetails">
         <summary>Passage details</summary>
         <div class="passage-details-body">
@@ -1469,6 +1479,7 @@
       <div id="prevContent"></div>
     </div>
 
+    <div id="readingSpread">
     <!-- Active Card -->
     <div class="active-card" id="activeCardEl">
       <div class="active-header">
@@ -1513,6 +1524,24 @@
 
       <div class="active-body" id="activeBody"></div>
 
+    </div>
+    <section id="referencePane" aria-labelledby="referenceHeading" hidden>
+      <div class="reference-heading">
+        <h2 id="referenceHeading">Next block</h2>
+        <button id="referenceFollow" onclick="followNextBlock()" hidden>Follow next block</button>
+      </div>
+      <details id="referencePicker" ontoggle="openReferencePicker(this)">
+        <summary>Choose block</summary>
+        <div class="reference-picker-fields">
+          <div><label for="referenceFile">File</label> <select id="referenceFile" onchange="loadReferenceChoices()"></select></div>
+          <div><label for="referenceBlock">Block</label> <select id="referenceBlock"></select></div>
+          <button id="referencePin" onclick="pinReferenceBlock()">Pin block</button>
+        </div>
+        <p id="referenceStatus" role="status"></p>
+      </details>
+      <p id="referenceLocation"></p>
+      <div id="referenceContent" class="rendered-prose"></div>
+    </section>
     </div>
 
     <!-- Neighboring prose remains in the same scrollable manuscript. -->
@@ -2235,6 +2264,29 @@
     const isGit = currentProjectInfo?.is_git;
     const projPath = currentProjectInfo?.project_path || "None";
     const projName = currentProjectInfo?.project_name || "Cowriter";
+    const notebooks = currentProjectInfo?.notebooks || [];
+    const notebookPanel = notebooks.length ? `
+        <div style="border:2px solid var(--accent);border-radius:10px;padding:16px;margin-bottom:16px;">
+          <div style="font-weight:800;font-size:14px;margin-bottom:8px;">Convert notebook to LaTeX</div>
+          <label style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin:8px 0 4px;">Notebook</label>
+          <select id="notebookSource" onchange="updateNotebookDestination()" style="width:100%;margin-bottom:8px;">
+            ${notebooks.map(file => `<option value="${escapeHtml(file)}">${escapeHtml(file)}</option>`).join("")}
+          </select>
+          <label for="notebookDestination" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin:8px 0 4px;">Destination (inside this project)</label>
+          <input id="notebookDestination" value="${escapeHtml(notebooks[0].replace(/\.ipynb$/i, "") + "_latex")}" style="width:100%;box-sizing:border-box;font-family:monospace;" />
+          <div style="display:flex;gap:8px;margin:8px 0;">
+            <label style="flex:1;font-size:11px;">Code placement
+              <select id="notebookCodeMode" style="width:100%;"><option value="inline">Inline</option><option value="appendix">Appendix</option><option value="hidden">Hidden (keep files)</option></select>
+            </label>
+            <label style="flex:1;font-size:11px;">Tables
+              <select id="notebookTableMode" style="width:100%;"><option value="auto">Auto</option><option value="latex">Editable LaTeX</option><option value="image">Image</option></select>
+            </label>
+          </div>
+          <button onclick="convertSelectedNotebook()" style="padding:8px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer;">Convert notebook to LaTeX</button>
+        </div>` : `
+        <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:16px;color:var(--muted);font-size:12px;">
+          <strong>Convert notebook to LaTeX</strong><br/>No .ipynb notebooks are in the current project folder.
+        </div>`;
 
     modal.innerHTML = `
       <div style="background:var(--card);border:2px solid var(--accent);border-radius:16px;max-width:680px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 20px 50px rgba(0,0,0,0.5);padding:24px;position:relative;">
@@ -2263,6 +2315,8 @@
             </div>
           ` : ''}
         </div>
+
+        ${notebookPanel}
 
         <!-- Switch to Overleaf -->
         <div style="border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;">
@@ -2313,6 +2367,46 @@
     if (modal) {
       modal.classList.remove("open");
       modal.innerHTML = "";
+    }
+  }
+
+  function updateNotebookDestination() {
+    const source = document.getElementById("notebookSource")?.value || "";
+    const destination = document.getElementById("notebookDestination");
+    if (destination && source) destination.value = source.replace(/\.ipynb$/i, "") + "_latex";
+  }
+
+  async function convertSelectedNotebook() {
+    const notebook = document.getElementById("notebookSource")?.value || "";
+    const output = document.getElementById("notebookDestination")?.value.trim() || "";
+    if (!notebook || !output) {
+      showToast("Choose a notebook and destination folder.");
+      return;
+    }
+    if (!await WritingFocus.beforeProjectSwitch(currentProjectInfo?.project_name)) return;
+    showToast("Converting saved notebook outputs...");
+    try {
+      const response = await fetch("/api/notebook_to_latex", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          notebook,
+          output,
+          code: document.getElementById("notebookCodeMode")?.value || "inline",
+          tables: document.getElementById("notebookTableMode")?.value || "auto"
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        showToast("Notebook conversion failed: " + (data.error || "Unknown error"));
+        return;
+      }
+      closeProjectModal();
+      await initApp();
+      const warnings = (data.warnings || []).map(w => `${w.cell_id || "project"}${w.asset ? ` (${w.asset})` : ""}: ${w.message}`);
+      showToast(`✓ Opened ${data.project_path}/main.tex in Cowriter${warnings.length ? " — " + warnings.join(" | ") : ""}`);
+    } catch (error) {
+      showToast("Notebook conversion failed: " + error.message);
     }
   }
 
@@ -2424,6 +2518,9 @@
   async function initApp() {
     draftHistory.clear();
     figurePreviewCache.clear();
+    referencePin = null;
+    document.getElementById("referencePicker").open = false;
+    referenceRequest++;
     similarCache = {};
     titleEdit = null;
     repairRestoreInfo = null;
@@ -2452,6 +2549,7 @@
 
     if (!chapters || chapters.length === 0) {
       showEmptyProjectState();
+      renderReferencePane();
       renderOutline();
       return;
     }
@@ -2499,6 +2597,114 @@
 
   let viewModeScope = "project";
   let lastGroupingState = null;
+  let twoPaneReading = false;
+  let referencePin = null;
+  let referenceChoices = [];
+  let referenceRequest = 0;
+
+  function setReadingPanes(enabled) {
+    twoPaneReading = enabled;
+    document.getElementById("singlePaneView").setAttribute("aria-pressed", String(!enabled));
+    document.getElementById("twoPaneView").setAttribute("aria-pressed", String(enabled));
+    const menu = document.querySelector(".workspace-options");
+    menu.open = false;
+    menu.querySelector("summary").focus({preventScroll:true});
+    if (!enabled) document.getElementById("referencePicker").open = false;
+    renderReferencePane();
+    layoutReadingMargin();
+  }
+
+  function openReferencePicker(picker) {
+    if (!picker.open) {
+      referenceRequest++;
+      return;
+    }
+    const select = document.getElementById("referenceFile");
+    const files = [...new Set(chapters.flatMap(chapter => chapter.files || []))];
+    select.replaceChildren(...files.map(file => new Option(file, file)));
+    select.value = referencePin?.file || currentFile;
+    if (!select.value) select.selectedIndex = 0;
+    loadReferenceChoices();
+  }
+
+  async function loadReferenceChoices() {
+    const file = document.getElementById("referenceFile").value;
+    const select = document.getElementById("referenceBlock");
+    const status = document.getElementById("referenceStatus");
+    const pin = document.getElementById("referencePin");
+    const request = ++referenceRequest;
+    const active = getActiveBlock();
+    referenceChoices = [];
+    select.replaceChildren();
+    select.disabled = pin.disabled = true;
+    status.textContent = "Loading blocks...";
+    try {
+      let blocks = allBlocks;
+      if (file !== currentFile) {
+        const response = await fetch(`/api/file?path=${encodeURIComponent(file)}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        ({blocks} = await response.json());
+        if (!Array.isArray(blocks)) throw new Error("No block list returned");
+      }
+      if (request !== referenceRequest) return;
+      referenceChoices = blocks.filter(block => block.id !== active?.id);
+      select.replaceChildren(...referenceChoices.map((block, index) => {
+        const label = (block.role || block.kind || "block").replaceAll("_", " ");
+        const excerpt = block.content.replace(/\s+/g, " ").trim().slice(0, 85);
+        return new Option(`Lines ${block.start_line}–${block.end_line} · ${label} · ${excerpt}`, index);
+      }));
+      const pinnedIndex = referenceChoices.findIndex(block => block.id === referencePin?.id);
+      if (pinnedIndex >= 0) select.selectedIndex = pinnedIndex;
+      select.disabled = pin.disabled = referenceChoices.length === 0;
+      status.textContent = referenceChoices.length ? "" : "No other blocks in this file.";
+    } catch (error) {
+      if (request !== referenceRequest) return;
+      status.textContent = `Could not load blocks: ${error.message}. Reopen the picker to retry.`;
+    }
+  }
+
+  function pinReferenceBlock() {
+    const choice = referenceChoices[document.getElementById("referenceBlock").selectedIndex];
+    if (!choice) return;
+    referencePin = choice;
+    document.getElementById("referencePicker").open = false;
+    renderReferencePane();
+    document.querySelector("#referencePicker summary").focus({preventScroll:true});
+  }
+
+  function followNextBlock() {
+    referencePin = null;
+    document.getElementById("referencePicker").open = false;
+    renderReferencePane();
+    document.querySelector("#referencePicker summary").focus({preventScroll:true});
+  }
+
+  function renderReferencePane() {
+    const active = getActiveBlock();
+    const pane = document.getElementById("referencePane");
+    pane.hidden = !twoPaneReading || !active || !chapters.length;
+    document.getElementById("readingSpread").classList.toggle("two-pane", !pane.hidden);
+    const content = document.getElementById("referenceContent");
+    if (pane.hidden) {
+      content.replaceChildren();
+      delete content.dataset.renderKey;
+      return;
+    }
+    const block = referencePin || allBlocks[filteredIndices[activePos + 1]];
+    document.getElementById("referenceHeading").textContent = referencePin ? "Pinned block" : "Next block";
+    document.getElementById("referenceFollow").hidden = !referencePin;
+    document.getElementById("referenceLocation").textContent = block
+      ? `${block.file} · Lines ${block.start_line}–${block.end_line} · Read only` : "";
+    const key = JSON.stringify([block?.id, block?.file, block?.content]);
+    if (content.dataset.renderKey === key) return;
+    content.dataset.renderKey = key;
+    if (!block) {
+      content.textContent = "No next block in this view. Choose another block to read alongside this one.";
+      return;
+    }
+    content.innerHTML = latexToReadableHtml(block.content, false, block.file, true);
+    typesetMath(content);
+  }
 
   async function loadGroupingControls() {
     try {
@@ -2518,10 +2724,10 @@
       btn.textContent = isOverride ? "📄 This file *" : "📄 This file";
       btn.title = isOverride
         ? "This file overrides the project view. Click to switch back to All files (resets override)."
-        : "Next Eagle/Normal/Zoomed click applies only to this file. Click to switch to All files.";
+        : "The next reading size change applies only to this file. Click to switch to All files.";
     } else {
       btn.textContent = "🌐 All files";
-      btn.title = "Eagle/Normal/Zoomed applies to the whole project. Click to override only this file.";
+      btn.title = "Reading size applies to the whole project. Click to override only this file.";
     }
   }
 
@@ -2532,7 +2738,10 @@
     const map = { eagle: "viewModeEagle", normal: "viewModeNormal", zoomed: "viewModeZoomed" };
     Object.entries(map).forEach(([id, elId]) => {
       const el = document.getElementById(elId);
-      if (el) el.classList.toggle("active", id === mode);
+      if (el) {
+        el.classList.toggle("active", id === mode);
+        el.setAttribute("aria-pressed", String(id === mode));
+      }
     });
     viewModeScope = g.file_override ? "file" : "project";
     updateViewScopeButton();
@@ -2658,6 +2867,71 @@
     return restored.length > 0 ? restored : [tex];
   }
 
+  function sourceSentenceSpans(tex, sentences = splitLatexIntoSentences(tex)) {
+    let cursor = 0;
+    return sentences.map(sentence => {
+      const start = tex.indexOf(sentence, cursor);
+      if (start < 0) return null;
+      cursor = start + sentence.length;
+      return {start, end:cursor};
+    });
+  }
+
+  function liveAnchorAtOffset(offset) {
+    if (offset === undefined) return null;
+    const spans = sourceSentenceSpans(draftContent);
+    const index = spans.findIndex(span => span && offset < span.end);
+    return document.getElementById("prose_sent_" + (index < 0 ? spans.length - 1 : index));
+  }
+
+  function revealLiveRender(offset = document.getElementById("sourceEditor")?.selectionStart) {
+    if (!getActiveBlock()) return;
+    if (activeMode !== "view") setMode("view");
+    const prose = document.getElementById("proseContainer");
+    if (!prose) return;
+    const anchor = liveAnchorAtOffset(offset) || prose;
+    prose.querySelector(".linked-source-location")?.classList.remove("linked-source-location");
+    prose.classList.remove("linked-source-location");
+    anchor.classList.add("linked-source-location");
+    anchor.scrollIntoView({block:"center"});
+    anchor.focus({preventScroll:true});
+  }
+
+  function revealLatexSource(sentence = null, offset = null) {
+    const block = getActiveBlock();
+    const span = Number.isInteger(sentence) ? sourceSentenceSpans(draftContent)[sentence] : null;
+    if (!sourcePaneVisible()) setInspector("source");
+    requestAnimationFrame(() => {
+      const editor = document.getElementById("sourceEditor");
+      if (!editor || !sourcePaneVisible() || block !== getActiveBlock()) return;
+      editor.focus({preventScroll:true});
+      if (!span && offset === null) return;
+      const start = span?.start ?? Math.min(offset, editor.value.length);
+      editor.setSelectionRange(start, span?.end ?? start);
+      // Textareas do not reliably scroll the selection into view when focused programmatically.
+      const line = editor.value.slice(0, start).split("\n").length - 1;
+      editor.scrollTop = Math.max(0, line * parseFloat(getComputedStyle(editor).lineHeight) - editor.clientHeight / 3);
+    });
+  }
+
+  function revealSourceFromLive(event) {
+    if (!sourcePaneVisible() || event.target.closest("button,a,summary,input,textarea,.cite-chip")) return;
+    if (event.type === "keydown" && (!event.altKey || event.key !== "Enter")) return;
+    const sentence = event.target.closest("[data-reader-sentence]");
+    if (!sentence) return;
+    event.preventDefault();
+    event.stopPropagation();
+    revealLatexSource(Number(sentence.dataset.readerSentence));
+  }
+
+  function getLiveSelectedSentence() {
+    const selected = getSelection()?.anchorNode;
+    const prose = document.getElementById("proseContainer");
+    const sentence = selected && prose?.contains(selected)
+      ? selected.parentElement?.closest("[data-reader-sentence]") : null;
+    return sentence ? Number(sentence.dataset.readerSentence) : null;
+  }
+
   function matchQuestionToSentenceIdx(q, sentences) {
     if (!q || !sentences || !sentences.length) return 0;
     const tq = (q.target_quote || "").trim();
@@ -2735,18 +3009,15 @@
       const reading = readerFile === currentFile && readerQueue[readerIndex]?.blockIndex === block.index && readerQueue[readerIndex]?.sentenceIndex === si;
       const id = usedAnchors.has(si) ? "" : `id="prose_sent_${si}"`;
       usedAnchors.add(si);
-      return `<${tag} ${id} data-reader-sentence="${si}" tabindex="0" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onkeydown="if(event.target===this && (event.key==='Enter'||event.key===' ')){event.preventDefault();onSentenceClick(${si}, event)}" onclick="onSentenceClick(${si}, event)">${latexToReadableHtml(sent, false, block?.file || currentFile)}${badgeHtml}</${tag}>`;
+      return `<${tag} ${id} data-reader-sentence="${si}" tabindex="0" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onkeydown="if(!event.altKey && event.target===this && (event.key==='Enter'||event.key===' ')){event.preventDefault();onSentenceClick(${si}, event)}" onclick="onSentenceClick(${si}, event)">${latexToReadableHtml(sent, false, block?.file || currentFile)}${badgeHtml}</${tag}>`;
     };
     const tables = evidenceSourceSpans(tex);
     if (!tables.length) return sentences.map((sent, si) => renderSentence(sent, si)).join(" ");
     // Keep the original sentence indices, but never project fragments of a table.
     let cursor = 0;
-    const offsets = sentences.map(sent => {
-      const start = tex.indexOf(sent, cursor);
-      cursor = start + sent.length;
-      return {start, end:cursor};
-    });
+    const offsets = sourceSentenceSpans(tex, sentences);
     const prose = (start, end) => offsets.map((span, si) => {
+      if (!span) return "";
       const text = tex.slice(Math.max(start, span.start), Math.min(end, span.end));
       return span.end > start && span.start < end && text.trim() ? renderSentence(text, si) : "";
     }).join(" ");
@@ -2754,7 +3025,7 @@
     let result = "";
     for (const table of tables) {
       result += prose(cursor, table.start);
-      const indices = offsets.flatMap((span, si) => span.end > table.start && span.start < table.end ? [si] : []);
+      const indices = offsets.flatMap((span, si) => span && span.end > table.start && span.start < table.end ? [si] : []);
       result += renderSentence(tex.slice(table.start, table.end), indices[0] ?? 0, "div");
       for (const si of indices.slice(1)) result += renderSentence("", si);
       cursor = table.end;
@@ -3000,6 +3271,53 @@
     syncDraftFromActive();
     renderAll();
     triggerCardGlide(false);
+  }
+
+  let nextSectionLoading = false;
+
+  function nextReviewedSectionFile() {
+    if (!getActiveBlock() || activePos < filteredIndices.length - 1 ||
+        !allBlocks.every(block => block.status === "verified")) return null;
+    const files = chapters.flatMap(chapter => chapter.files);
+    const index = files.indexOf(currentFile);
+    return index >= 0 ? files[index + 1] || null : null;
+  }
+
+  function renderNextButton() {
+    const button = document.getElementById("nextBlock");
+    const nextFile = nextReviewedSectionFile();
+    button.textContent = nextFile ? "Next section" : "Next";
+    button.disabled = nextSectionLoading || !getActiveBlock() ||
+      (activePos >= filteredIndices.length - 1 && !nextFile);
+  }
+
+  async function goNext() {
+    if (nextSectionLoading) return;
+    const nextFile = nextReviewedSectionFile();
+    if (!nextFile) {
+      stepBlock(1);
+      return;
+    }
+    const origin = getActiveBlock();
+    nextSectionLoading = true;
+    renderNextButton();
+    try {
+      const response = await fetch(`/api/file?path=${encodeURIComponent(nextFile)}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (getActiveBlock() !== origin || nextReviewedSectionFile() !== nextFile) return;
+      if (!Array.isArray(data.blocks)) throw new Error(data.error || "No block list returned");
+      const firstBlock = data.blocks.find(block => block.kind !== "comment") || data.blocks[0];
+      if (!firstBlock) throw new Error("The next section has no blocks");
+      setFilter("all", false);
+      activeMode = "view";
+      await jumpToThesisBlock(nextFile, firstBlock.index, true, data);
+    } catch (error) {
+      showToast(`Could not open the next section: ${error.message}.`);
+    } finally {
+      nextSectionLoading = false;
+      renderNextButton();
+    }
   }
 
   function jumpToFilteredPos(pos) {
@@ -3323,7 +3641,7 @@
     return spans;
   }
 
-  function renderFigureProjection(source, file, figureBlock = false) {
+  function renderFigureProjection(source, file, figureBlock = false, readOnly = false) {
     const captions = latexCommands(source).filter(c => c.name === "caption" && c.value !== null);
     const label = latexCommands(source).find(c => c.name === "label")?.value;
     return `<figure class="manuscript-figure" onclick="event.stopPropagation()">
@@ -3331,7 +3649,7 @@
         <p role="status">Preparing local figure preview...</p>
       </div>
       <figcaption><strong>Figure${label ? ` <small>${escapeHtml(label)}</small>` : ""}</strong>
-        <div class="figure-caption-text">${captions.map(c => `<div>${latexToReadableHtml(c.value, false, file)}</div>`).join("") || "No caption provided."}</div>
+        <div class="figure-caption-text">${captions.map(c => `<div>${latexToReadableHtml(c.value, false, file, readOnly)}</div>`).join("") || "No caption provided."}</div>
         <div class="figure-panel-list" aria-label="Figure panels"></div>
         <details class="source-disclosure"><summary>Show LaTeX</summary><pre>${escapeHtml(source)}</pre></details>
         <button onclick="retryFigurePreview(this.closest('figure'))">Refresh preview</button>
@@ -3400,7 +3718,8 @@
           <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0.25)">Zoom in</button>
           <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0,2)">200%</button>
           <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0,1)">Fit</button>
-          <button onclick="activateInlineFigure(this.closest('figure'));openFigureLightbox()">Open Figure Studio</button>
+          ${figure.closest("#referencePane") ? "" : `<button onclick="activateInlineFigure(this.closest('figure'));openFigureLightbox()">Open Figure Studio</button>`}
+          ${figure.querySelector(".figure-review-link") ? `<button onclick="openPartnerTool('figure')">Figure &amp; caption review</button>` : ""}
         </div>
       </div>`;
     const image = visual.querySelector("img");
@@ -3409,7 +3728,7 @@
     image.src = panels[0].url;
     const list = figure.querySelector(".figure-panel-list");
     if (panels.length > 1) list.innerHTML = panels.map((panel,index) =>
-      `<button data-panel="${index}" aria-pressed="${index===0}" onclick="selectInlineFigurePanel(this,${index})">${latexToReadableHtml(panel.label, false, visual.dataset.figureFile)}</button>`).join("");
+      `<button data-panel="${index}" aria-pressed="${index===0}" onclick="selectInlineFigurePanel(this,${index})">${latexToReadableHtml(panel.label, false, visual.dataset.figureFile, Boolean(figure.closest("#referencePane")))}</button>`).join("");
     const resize = new ResizeObserver(() => {
       if (!figure.isConnected) {resize.disconnect();return;}
       fitInlineFigure(figure);
@@ -3578,13 +3897,13 @@
   }
 
   // Convert LaTeX prose to clean readable HTML (strips raw figure/subfigure scaffolding so prose is clean)
-  function latexToReadableHtml(tex, isFigureBlock = false, sourceFile = currentFile) {
+  function latexToReadableHtml(tex, isFigureBlock = false, sourceFile = currentFile, readOnly = false) {
     if (!tex) return "";
     let s = tex;
     const evidenceSlots = [];
     for (const span of evidenceSourceSpans(tex).reverse()) {
       const source = tex.slice(span.start, span.end);
-      evidenceSlots.push(/^\\begin\{figure/.test(source) ? renderFigureProjection(source, sourceFile, isFigureBlock) : renderLatexTable(source));
+      evidenceSlots.push(/^\\begin\{figure/.test(source) ? renderFigureProjection(source, sourceFile, isFigureBlock, readOnly) : renderLatexTable(source));
       s = s.slice(0, span.start) + `\uE004${evidenceSlots.length - 1}\uE005` + s.slice(span.end);
     }
 
@@ -3689,6 +4008,7 @@
     s = s.replace(/\\(?:cite|citep|citet|parencite|textcite)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g, (_, keys) => {
       return keys.split(",").map(rawK => {
         const k = rawK.trim();
+        if (readOnly) return `<span class="ref-chip">${k}</span>`;
         const missing = fileCitations[k] && fileCitations[k].missing;
         return `<span class="cite-chip ${missing ? 'missing' : ''}" onclick="focusCitation('${k}'); event.stopPropagation();" title="Click to inspect & verify citation">${k}</span>`;
       }).join(" ");
@@ -3753,6 +4073,7 @@
     renderSideBySideDock();
     renderContextCards();
     renderActiveCard();
+    renderReferencePane();
     renderInspector();
     if (figLightboxOpen) {
       renderFigureLightbox();
@@ -3917,6 +4238,10 @@
   }
 
   function openFigureLightbox() {
+    if (activeInlineFigure?.closest("#referencePane")) {
+      activeInlineFigure = null;
+      figZoomState = {scale:1, x:0, y:0, activeImgIdx:0};
+    }
     if (!activeInlineFigure?.isConnected) activeInlineFigure = null;
     figureStudioReturn = {opener:document.activeElement, scroll:document.querySelector(".focus-pane").scrollTop};
     figLightboxOpen = true;
@@ -4305,7 +4630,7 @@
     const microBar = document.getElementById("microStepsBar");
     const revertBtn = document.getElementById("revertSnapshotBtn");
     document.getElementById("prevBlock").disabled = !b || activePos <= 0;
-    document.getElementById("nextBlock").disabled = !b || activePos >= filteredIndices.length - 1;
+    renderNextButton();
     for (const mode of ["view", "edit", "add"]) {
       const button = document.getElementById("tab_" + mode);
       const selected = activeMode === mode || (mode === "edit" && activeMode === "rewrite");
@@ -4397,7 +4722,15 @@
         ${bannersHtml}
         ${figureShowcase}
         ${controls ? `<div class="rendered-prose" id="titlePreview"></div>${controls}` : ""}
-        <div class="rendered-prose" id="proseContainer">${proseHtml}</div>
+        <div class="source-actions live-render-links">
+          <strong>Live Render</strong>
+          <div>
+            <button onclick="revealLatexSource(getLiveSelectedSentence())" title="Select rendered text, then jump to its LaTeX. You can also double-click a sentence or press Alt+Enter on it.">Go to LaTeX</button>
+            <button onclick="showPassageInPdf(getLiveSelectedSentence())">Show passage in PDF</button>
+          </div>
+        </div>
+        <div class="rendered-prose" id="proseContainer" tabindex="-1"
+          ondblclick="revealSourceFromLive(event)" onkeydown="revealSourceFromLive(event)">${proseHtml}</div>
         ${isFocusSplit ? `
           <div class="focus-writing-well" style="margin-top:18px;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
@@ -5269,12 +5602,35 @@
     await compileLatex(mode, "partner");
   }
 
-  async function compileLatex(mode, destination = "pdf") {
+  function showPassageInPdf(sentence = null) {
+    const editor = document.getElementById("sourceEditor");
+    const b = getActiveBlock();
+    if (!editor || !b) return;
+    // A block PDF includes the draft; file and chapter builds only include saved source.
+    const offset = Number.isInteger(sentence) ? sourceSentenceSpans(draftContent)[sentence]?.start : editor.selectionStart;
+    compileLatex(draftContent === b.content ? "section" : "snippet", "pdf", offset);
+  }
+
+  function returnFromPdf(toLiveRender) {
+    const b = getActiveBlock();
+    if (!b) return;
+    const request = lastPdfResult?.request;
+    const offset = request?.file === b.file && request.block === b.id && request.draft === getEffectiveCurrentTex(b)
+      ? request.sourceOffset : undefined;
+    if (toLiveRender) {
+      setInspector("source");
+      requestAnimationFrame(() => revealLiveRender(offset ?? 0));
+    } else {
+      revealLatexSource(null, offset ?? 0);
+    }
+  }
+
+  async function compileLatex(mode, destination = "pdf", sourceOffset = undefined) {
     const b = getActiveBlock();
     if (!b) return;
     pdfScope = mode;
     const serial = ++pdfRequestSerial;
-    const request = {file: b.file, block: b.id, mode, draft: getEffectiveCurrentTex(b),
+    const request = {file: b.file, block: b.id, mode, draft: getEffectiveCurrentTex(b), sourceOffset,
       version: JSON.stringify(allBlocks.map(block => block.content_hash))};
     lastPdfResult = { loading: true, mode, file: b.file, request };
     pdfErrorDiagnosis = null;
@@ -5732,7 +6088,7 @@
     }
     const b = getActiveBlock();
     if (!b && ["source", "partner", "comment"].includes(inspectorTab)) {
-      pane.innerHTML = "<p>No matching passage. Choose All Chunks in Workspace View or select another file.</p>";
+      pane.innerHTML = "<p>No matching passage. Choose All Chunks in View or select another file.</p>";
       return;
     }
     if (inspectorTab === "source") {
@@ -5747,6 +6103,8 @@
           data-block="${escapeHtml(b.id)}" data-file="${escapeHtml(b.file)}"
           oninput="onSourceInput(this)">${escapeHtml(draftContent)}</textarea>
         <div class="source-actions"><span id="sourcePaneStatus" role="status"></span>
+          <button onclick="revealLiveRender()">Show in Live Render</button>
+          <button onclick="showPassageInPdf()" title="Compile the saved file, or preview this block when it has unsaved changes">Show passage in PDF</button>
           <button onclick="saveCurrentBlock(getActiveBlock()?.status)">Save</button>
           <button onclick="undoDraftEdit()">Undo</button></div>
       `;
@@ -5837,6 +6195,8 @@
             <option value="snippet" ${pdfScope === "snippet" ? "selected" : ""}>Active block</option>
           </select></label>
           <button class="primary" onclick="compileLatex(pdfScope)">Compile PDF</button>
+          ${b ? `<button onclick="returnFromPdf(false)">Go to LaTeX</button>
+            <button onclick="returnFromPdf(true)">Go to Live Render</button>` : ""}
           <button onclick="closePdf()">Close PDF</button>
           <select style="font-size:11px;padding:4px 6px;width:auto;" title="Color Highlighting in Section / Chapter PDF" onchange="setPdfHighlightMode(this.value)">
             <option value="both" ${pdfHighlightMode === 'both' ? 'selected' : ''}>🎨 Highlight Sec + Block</option>
@@ -7414,6 +7774,12 @@
       return;
     }
     if (e.key === "Escape") {
+      const referencePicker = e.target.closest?.("#referencePicker[open]");
+      if (referencePicker) {
+        referencePicker.open = false;
+        referencePicker.querySelector("summary").focus({preventScroll:true});
+        return;
+      }
       if (projectModalOpen) {
         closeProjectModal();
       } else if (fullTextMapOpen) {
@@ -7435,7 +7801,7 @@
     }
     if (e.altKey && e.key === "ArrowDown") {
       e.preventDefault();
-      stepBlock(1);
+      goNext();
     } else if (e.altKey && e.key === "ArrowUp") {
       e.preventDefault();
       stepBlock(-1);

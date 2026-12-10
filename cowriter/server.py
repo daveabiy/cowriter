@@ -48,6 +48,10 @@ import latex_repair
 import manuscript_review
 import thesis_review
 import paper_suggest
+try:
+    from cowriter import notebook_to_latex
+except ImportError:
+    import notebook_to_latex
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -5826,6 +5830,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         if route == "/api/project":
             has_tex = bool(list(THESIS_ROOT.glob("*.tex")) or list(THESIS_ROOT.glob("*/*.tex")))
             chapters = discover_thesis_structure()
+            notebooks = sorted(path.name for path in THESIS_ROOT.glob("*.ipynb") if path.is_file())
             demo_dir = (REFINER_DIR.parent / "demo").resolve()
             self._send_json({
                 "project_path": str(THESIS_ROOT),
@@ -5835,6 +5840,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "chapters_count": len(chapters),
                 "demo_available": demo_dir.exists() and any(demo_dir.glob("*.tex")),
                 "demo_path": str(demo_dir),
+                "notebooks": notebooks,
             })
             return
 
@@ -6474,6 +6480,34 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     return
 
                 self._send_json({"ok": False, "error": "Neither path nor overleaf_id was provided."}, status=400)
+                return
+
+            if route == "/api/notebook_to_latex":
+                notebook_name = str(body.get("notebook") or "")
+                output_name = str(body.get("output") or "").strip()
+                try:
+                    notebook_path = _resolve_within(THESIS_ROOT, notebook_name)
+                    if not notebook_path.is_file() or notebook_path.suffix.lower() != ".ipynb":
+                        raise ValueError("Select an .ipynb notebook inside the current project.")
+                    if not output_name:
+                        output_name = f"{notebook_path.stem}_latex"
+                    destination = _resolve_within(THESIS_ROOT, output_name)
+                    result = notebook_to_latex.convert_notebook(
+                        notebook_path,
+                        destination,
+                        code=str(body.get("code") or "inline"),
+                        tables=str(body.get("tables") or "auto"),
+                        title=str(body.get("title") or "").strip() or None,
+                    )
+                    set_project_root(destination)
+                    self._send_json({
+                        "ok": True,
+                        "project_path": str(destination),
+                        "main_file": "main.tex",
+                        "warnings": result["warnings"],
+                    })
+                except (OSError, ValueError, json.JSONDecodeError) as error:
+                    self._send_json({"ok": False, "error": str(error)}, status=400)
                 return
 
             if route == "/api/project/sync":
