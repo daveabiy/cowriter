@@ -119,7 +119,7 @@ toolbar count tracks saved cross-passage questions, not daily review progress.
 
 For a targeted scientific review, select a sentence in a saved paragraph and
 choose **Trace evidence** in the reading margin. Cowriter checks a small set of
-related excerpts using your configured vLLM-compatible endpoint or OpenRouter.
+related excerpts using your configured local endpoint, OpenRouter, or ChatGPT sign-in.
 It saves at most one question in **Project review**, with a collapsed evidence
 trail beside the sentence. Relationships are inferred, not proof of scientific
 dependence. If the selected excerpts do not support a question, none is saved.
@@ -143,11 +143,12 @@ section or an enclosing section, not by symbol spelling across the project.
 **Generation options** is optional: only **Generate questions** sends evidence
 excerpts. Cross-passage questions keep both source links, and the author can
 confirm or reject proposed relationships. Cross-passage generation and **Trace
-evidence** require a local OpenAI-compatible endpoint (such as Ollama or vLLM)
-or OpenRouter. **Continue with ChatGPT** can generate passage questions in
-**AI Review**, but its sign-in connection does not expose the output cap
-required for these bounded workflows. The VS Code bridge is also excluded
-from bounded runs. Cowriter does not silently switch providers.
+evidence** work with a local OpenAI-compatible endpoint (such as Ollama or vLLM),
+OpenRouter, or **Continue with ChatGPT**. On ChatGPT, confirm before sending
+saved excerpts using your plan. Cowriter still limits input, calls, and saved
+questions, but ChatGPT sign-in does not enforce an output-token cap. Custom
+trace tone still requires a local endpoint or OpenRouter. The VS Code bridge
+does not support cross-passage generation. Cowriter does not switch providers.
 The run compares related claims, assumptions, and parameter choices in saved
 LaTeX, including nested literal `\input`, `\include`, and `\subfile` targets.
 Duplicate labels do not resolve to a unique passage, and Cowriter does not run

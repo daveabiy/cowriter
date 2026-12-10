@@ -92,6 +92,30 @@ def test_local_and_hosted_review_have_separate_budgets():
         assert limits["call_input"] + limits["call_output"] <= context
 
 
+def test_chatgpt_review_requires_consent_and_pins_the_model(project, monkeypatch):
+    _, query = project
+    monkeypatch.setattr(app, "get_effective_llm_config", lambda: {"provider": "chatgpt", "model": "exact-sol"})
+    calls = []
+
+    def model(messages, *, model):
+        calls.append(model)
+        item = ridge_item(json.loads(messages[-1]["content"]))
+        return json.dumps([item] if item else [])
+
+    monkeypatch.setattr(app, "_call_chatgpt", model)
+    assert query()["supported"]
+    with pytest.raises(ValueError, match="Confirm ChatGPT"):
+        query("start")
+    with pytest.raises(ValueError, match="selected model changed"):
+        query("start", allow_chatgpt=True, expected_model="wrong")
+    assert not calls
+    query("start", allow_chatgpt=True, expected_provider="chatgpt", expected_model="exact-sol")
+    result = wait(query)
+    assert calls and set(calls) == {"exact-sol"}
+    assert result["count"] == 1
+    assert result["run"]["provider"] == "chatgpt" and result["run"]["output"] == 0
+
+
 def test_inventory_lists_passage_questions_without_inference(project, monkeypatch):
     _, query = project
     file = "sections/methods.tex"
@@ -148,7 +172,7 @@ def test_project_question_export_is_opt_in_and_tracks_saved_answers(project, mon
     assert target.read_text() == "{}"
 
 
-@pytest.mark.parametrize("outcome", ["question", "abstain", "stale"])
+@pytest.mark.parametrize("outcome", ["question", "abstain", "stale", "chatgpt"])
 def test_trace_compares_illustrative_phase_retrieval_claim_with_scoped_assumption(project, monkeypatch, outcome):
     root, query = project
     methods = (r"Within material A, the retrieval assumes $\delta/\beta=r_A$ only in the segmented region of A"
@@ -181,6 +205,16 @@ def test_trace_compares_illustrative_phase_retrieval_claim_with_scoped_assumptio
 
     monkeypatch.setattr(app, "call_local_llm", model)
     payload = dict(file=file, block=card["id"], hash=card["content_hash"], quote=claim)
+    if outcome == "chatgpt":
+        monkeypatch.setattr(app, "get_effective_llm_config", lambda: {"provider": "chatgpt", "model": "exact-sol"})
+        monkeypatch.setattr(app, "_call_chatgpt", model)
+        with pytest.raises(ValueError, match="Confirm ChatGPT"):
+            query("trace", **payload)
+        assert not calls
+        result = query("trace", **payload, allow_chatgpt=True, expected_model="exact-sol")
+        assert result["question"]["provenance"]["provider"] == "chatgpt"
+        assert calls == [{"model": "exact-sol"}]
+        return
     if outcome == "stale":
         with pytest.raises(app.SourceConflictError):
             query("trace", **payload)

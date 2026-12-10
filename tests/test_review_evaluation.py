@@ -1,8 +1,13 @@
 import json
+import shutil
 import subprocess
 import sys
 from itertools import product
 from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import server
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/evaluate_review.py"
@@ -51,3 +56,63 @@ def test_blinded_review_scores_links_duplicates_abstentions_and_failures(tmp_pat
     study_path.write_text(json.dumps(study))
     rejected = run()
     assert rejected.returncode == 2 and "same ordered excerpts" in rejected.stderr
+
+
+def test_demo_runner_builds_paired_trials_without_writing_project_state(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    from run_review_study import RESULTS, collect
+
+    demo = tmp_path / "research"
+    shutil.copytree(SCRIPT.parents[1] / "demo/examples/research", demo)
+    monkeypatch.setattr(server, "THESIS_ROOT", demo)
+    monkeypatch.setattr(server, "STATE_FILE", tmp_path / "private" / "review_state.json")
+    calls = []
+
+    def model(messages):
+        calls.append(messages)
+        if len(calls) == 1:
+            return '[{"question":"What supports the conclusion?","target_quote":"should improve estimates"}]'
+        if len(calls) == 2:
+            return "not JSON"
+        return "[]"
+
+    study = collect(server, "fixture", 500, model)
+    assert len(calls) == 8
+    assert study["cases"]["qualified"]["silence"]
+    assert [run["outcome"] for run in study["runs"]] == ["questions", "failed"] + ["abstained"] * 6
+    for paragraph, trace in ((study["runs"][2], study["runs"][3]), (study["runs"][6], study["runs"][7])):
+        assert paragraph["received"] == trace["received"]
+        assert paragraph["messages"][1]["content"] == trace["messages"][-1]["content"]
+    assert "only for the two perturbations shown" in (demo / RESULTS).read_text()
+    assert not server.STATE_FILE.exists()
+
+
+def test_chatgpt_study_uses_exact_advertised_model_without_output_cap(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    from evaluate_review import prepare
+    from run_review_study import chatgpt_completion, collect
+
+    demo = tmp_path / "research"
+    shutil.copytree(SCRIPT.parents[1] / "demo/examples/research", demo)
+    monkeypatch.setattr(server, "THESIS_ROOT", demo)
+    monkeypatch.setattr(server, "STATE_FILE", tmp_path / "review_state.json")
+    auth = Mock()
+    auth.MANAGER.access_token.return_value = "fixture"
+    auth.list_models.return_value = [{"slug": "gpt-6.2-sol"}]
+    auth.messages_to_responses.return_value = ("rules", [])
+    auth.stream_response.return_value = "[]"
+    with pytest.raises(ValueError, match="does not list"):
+        chatgpt_completion(auth, 120, "unavailable")
+    auth.stream_response.assert_not_called()
+
+    model = "gpt-6.2-sol"
+    study = collect(server, model, None, chatgpt_completion(auth, 120, model))
+    assert study["mode"] == "exploratory"
+    assert study["output_cap"] is None
+    assert all(run["provider"] == "chatgpt" and run["model"] == model for run in study["runs"])
+    assert all(run["outcome"] == "abstained" for run in study["runs"])
+    assert set(prepare(study)) == {f"T{i:03d}" for i in range(1, 9)}
+    assert auth.stream_response.call_count == 8
+    auth.stream_response.assert_called_with("fixture", model=model, instructions="rules", input_items=[], timeout=120)
+    with pytest.raises(ValueError, match="output_cap"):
+        prepare({**study, "mode": "bounded"})

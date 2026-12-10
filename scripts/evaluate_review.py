@@ -17,7 +17,10 @@ OUTCOMES = ("questions", "abstained", "failed")
 
 def prepare(study):
     cases = study["cases"]
-    for field in ("display_cap", "output_cap"):
+    exploratory = study.get("mode") == "exploratory"
+    if exploratory and (study["provider"] != "chatgpt" or study["output_cap"] is not None):
+        raise ValueError("Exploratory mode requires ChatGPT sign-in and no claimed output cap.")
+    for field in (("display_cap",) if exploratory else ("display_cap", "output_cap")):
         if type(study[field]) is not int or study[field] < 1:
             raise ValueError(f"{field} must be a positive integer.")
     if not cases or not any(case["silence"] for case in cases.values()):
@@ -128,6 +131,8 @@ def main():
         rows = prepare(study)
         result = (score(study, rows, json.loads(args.ratings.read_text(encoding="utf-8")))
                   if args.ratings else blind(study, rows))
+        if args.ratings and study.get("mode") == "exploratory":
+            result = {"mode": "exploratory", "output_cap": None, "results": result}
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(2, f"Invalid review study: {error}\n")
     print(json.dumps(result, indent=2, ensure_ascii=False))

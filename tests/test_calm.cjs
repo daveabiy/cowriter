@@ -56,13 +56,14 @@ async function main() {
       assert.equal(input.project,projectId);
       thesisActions.push(input.action);
       if (input.action === 'start') {
+        assert.equal(input.allow_chatgpt, thesisProvider === 'chatgpt' ? true : undefined);
         const ref = b => ({file:b.file,start_line:b.start_line,end_line:b.end_line,quote:b.content});
         thesisQuestions = [{id:'q-thesis',question:'Would a forward reference help?',why:'The next passage has the rationale.',
           relationship:'inferred',pinned:false,revision:0,answer:'',sources:blocks.slice(0,2).map(ref)}];
       } else if (input.action === 'dismiss') thesisQuestions = [];
       if (input.action === 'set_auto_export') autoExportQuestions = input.enabled;
-      data = {count:thesisQuestions.length,questions:thesisQuestions,run:null,provider:thesisProvider,model:'fixture',supported:thesisProvider === 'local_vllm',context:4096,
-        limits:{input:96000,output:16000,call_input:3400,call_output:682},auto_export_questions:autoExportQuestions};
+      data = {count:thesisQuestions.length,questions:thesisQuestions,run:null,provider:thesisProvider,model:'fixture',supported:true,context:4096,
+        limits:{input:96000,output:16000,call_input:3400,call_output:682,calls:8},auto_export_questions:autoExportQuestions};
       if (input.action === 'export') data.export_result = {path:'cowriter-questions.json',count:1};
       if (input.action === 'trace') {
         assert.equal(input.quote,'The stepping stone represents a paragraph.');
@@ -191,7 +192,12 @@ async function main() {
   });
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
-  page.on('dialog', dialog => dialog.accept());
+  let dismissNextDialog = false;
+  page.on('dialog', dialog => {
+    const dismiss = dismissNextDialog;
+    dismissNextDialog = false;
+    return dismiss ? dialog.dismiss() : dialog.accept();
+  });
   await page.addInitScript(() => {
     window.__micRequests = 0;
     Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async () => {window.__micRequests++;return {getTracks:() => [{stop(){}}]};}}});
@@ -239,13 +245,13 @@ async function main() {
     thesisProvider = 'chatgpt';
     const generation = page.locator('#projectReviewGeneration');
     await generation.getByRole('button',{name:'Refresh',exact:true}).click();
-    await generation.getByText(/ChatGPT sign-in can generate passage questions/).waitFor();
-    assert.equal(await generation.getByRole('button',{name:'Generate questions'}).isDisabled(),true);
+    await generation.getByText(/ChatGPT uses your plan and does not enforce/).waitFor();
+    dismissNextDialog = true;
+    await generation.getByRole('button',{name:'Generate questions'}).click();
     assert.equal(thesisActions.includes('start'),false);
-    thesisProvider = 'local_vllm';
-    await generation.getByRole('button',{name:'Refresh',exact:true}).click();
-    await page.getByRole('button',{name:'Generate questions',exact:true}).click();
+    await generation.getByRole('button',{name:'Generate questions'}).click();
     await thesisButton.getByText('Project review · 1',{exact:true}).waitFor();
+    thesisProvider = 'local_vllm';
     await page.getByRole('heading',{name:'Would a forward reference help?'}).waitFor();
     await page.setViewportSize({width:390,height:768});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);

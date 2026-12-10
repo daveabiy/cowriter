@@ -50,6 +50,50 @@ should help the author improve the argument without overstating the evidence.
 
 ## Blind and score locally
 
+### Generate a study from the bundled demo
+
+With Ollama running and `qwen2.5:1.5b` installed, run from the repository root:
+
+```sh
+python scripts/run_review_study.py > /tmp/cowriter-study.json &&
+python scripts/evaluate_review.py /tmp/cowriter-study.json > /tmp/cowriter-blind.json
+```
+
+The runner makes eight requests to `127.0.0.1:11434`: two demo cases
+(an overclaim and a qualified control), two workflows, and two evidence arms.
+Use `--model` and `--port` for a different local OpenAI-compatible server.
+The runner uses a temporary copy of the demo, not your active project or question store.
+It records the full messages sent in `messages`, including native paragraph
+context, and checks that the matched trials use the same evidence packet.
+The prompts cap displayed output at one question; unfinished or unusable
+responses are logged as failures. An empty `trials` object in the blinded packet
+means there are no questions to rate. Inspect the private study's `runs` for
+the exact outcomes. If the local model is slow, raise `--timeout`; if it cannot
+produce valid structured replies, try a stronger local model with `--model`.
+The runner does not supply human ratings.
+
+### Use your ChatGPT sign-in for both workflows
+
+In **Models & Activity**, sign in with **Continue with ChatGPT**, allow plan
+usage, and copy the exact model ID listed for your account. Then run:
+
+```sh
+python scripts/run_review_study.py --provider chatgpt --model gpt-6.2-sol \
+  > /tmp/cowriter-chatgpt-study.json &&
+python scripts/evaluate_review.py /tmp/cowriter-chatgpt-study.json \
+  > /tmp/cowriter-chatgpt-blind.json
+```
+
+Replace `gpt-6.2-sol` if your account lists a different ID. This explicitly sends
+only the bundled research demo excerpts to ChatGPT using your plan; it does not
+send your active project or use Ollama or OpenRouter. Both workflows use the
+same selected model, but ChatGPT sign-in cannot enforce an output-token cap.
+Do not pass `--output-cap`. The evaluator labels any scores **exploratory**;
+do not compare them as if they came from a bounded study. In the app, ChatGPT
+Project review also requires confirmation and runs without an output cap.
+
+### Bring your own recorded runs
+
 From the repository root, run [the evaluator](../scripts/evaluate_review.py):
 
 ```sh

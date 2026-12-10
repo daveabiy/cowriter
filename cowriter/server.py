@@ -562,7 +562,26 @@ def _unindexed_includes(path, file, text, root, files):
             if not found or found.relative_to(root).as_posix() not in files]
 
 
+def _review_connection(body, config):
+    if any(key in body and body[key] != config[field]
+           for key, field in (("expected_provider", "provider"), ("expected_model", "model"))):
+        raise ValueError("The selected model changed. Refresh the review before generating questions.")
+    if config["provider"] == "chatgpt" and config["model"]:
+        if body.get("allow_chatgpt") is not True or body.get("expected_model") != config["model"]:
+            raise ValueError("Confirm ChatGPT plan usage for this review. ChatGPT sign-in has no enforced output-token cap.")
+    elif config["provider"] not in ("local_vllm", "openrouter") or not config["model"]:
+        raise ValueError("Select a configured local endpoint, OpenRouter, or ChatGPT sign-in for this review.")
+
+
+def _call_review_model(request, config, limits, version):
+    if config["provider"] == "chatgpt":
+        return _call_chatgpt(request, model=config["model"])
+    return call_local_llm(request, temperature=0.2, max_tokens=limits["call_output"],
+                          task="thesis_review", prompt_version=version, bounded_config=config)
+
+
 def _run_thesis_review(run, files, root, config, limits):
+    capped = config["provider"] != "chatgpt"
     try:
         root = root.resolve()
         nodes, indexed_files, hashes, excluded, unresolved = [], {}, {}, [], []
@@ -592,7 +611,7 @@ def _run_thesis_review(run, files, root, config, limits):
             with STATE_LOCK:
                 if run["stop"] or run["project"] != repository_id():
                     return
-                if (run["calls"] >= limits["calls"] or run["output"] + limits["call_output"] > limits["output"]
+                if (run["calls"] >= limits["calls"] or (capped and run["output"] + limits["call_output"] > limits["output"])
                         or run["added"] >= limits["questions"]):
                     break
                 pairs = [queue.pop(0)]
@@ -613,10 +632,10 @@ def _run_thesis_review(run, files, root, config, limits):
                         request, estimate = combined, thesis_review.estimated_tokens(combined)
                 run["calls"] += 1
                 run["input"] += estimate
-                run["output"] += limits["call_output"]
+                if capped:
+                    run["output"] += limits["call_output"]
             try:
-                raw = call_local_llm(request, temperature=0.2, max_tokens=limits["call_output"],
-                                     task="thesis_review", prompt_version=thesis_review.VERSION, bounded_config=config)
+                raw = _call_review_model(request, config, limits, thesis_review.VERSION)
                 parsed = _extract_json_from_llm(raw)
                 if isinstance(parsed, dict) and "questions" in parsed:
                     parsed = parsed["questions"]
@@ -626,7 +645,7 @@ def _run_thesis_review(run, files, root, config, limits):
                     run["failed"] += len(pairs)
                     run["error"] = str(error)[:400]
                 continue
-            usage = llm_diag.last()
+            usage = llm_diag.last() if capped else {}
             with STATE_LOCK:
                 if run["stop"] or run["project"] != repository_id():
                     return
@@ -777,10 +796,8 @@ def trace_scientific_claim(body):
     if not request:
         return result
     trace_key = hashlib.sha256(json.dumps(request, ensure_ascii=False).encode()).hexdigest()
-    if config["provider"] not in ("local_vllm", "openrouter") or not config["model"]:
-        raise ValueError("Trace evidence needs a vLLM-compatible endpoint or OpenRouter to enforce its output limit.")
-    raw = call_local_llm(request, temperature=0.2, max_tokens=limits["call_output"],
-                         task="thesis_review", prompt_version="evidence-trace-v1", bounded_config=config)
+    _review_connection(body, config)
+    raw = _call_review_model(request, config, limits, "evidence-trace-v1")
     parsed = _extract_json_from_llm(raw)
     if isinstance(parsed, dict) and "questions" in parsed:
         parsed = parsed["questions"]
@@ -855,22 +872,20 @@ def thesis_review_request(body):
 
         config = get_effective_llm_config()
         limits, context_limit = thesis_review.budget(config["provider"], os.environ.get("COWRITER_THESIS_REVIEW_CONTEXT_TOKENS"))
-        supported = config["provider"] in ("local_vllm", "openrouter") and bool(config["model"])
+        supported = config["provider"] in ("local_vllm", "openrouter", "chatgpt") and bool(config["model"])
         run = _thesis_review_run
         if run and run["project"] != project:
             run = None
         exported = {}
-        if action == "start" and any(key in body and body[key] != config[field]
-                                     for key, field in (("expected_provider", "provider"), ("expected_model", "model"))):
-            raise ValueError("The selected model changed. Refresh the review before generating questions.")
-        if action == "start" and not supported:
-            raise ValueError("Select a vLLM-compatible endpoint or OpenRouter to enforce the thesis review output limit.")
+        if action == "start":
+            _review_connection(body, config)
         if action == "start" and (not run or not run["running"]):
             files = {path: chapter["id"] for chapter in discover_thesis_structure() for path in chapter["files"]}
             run = {"project": project, "running": True, "stop": False, "phase": "Indexing",
                    "files": len(files), "indexed": 0, "excluded": [], "unresolved": [], "candidates": 0, "checked": 0,
                    "skipped": 0, "failed": 0, "stale": 0, "invalid": 0, "input": 0, "output": 0,
-                   "added": 0, "calls": 0, "reported": {}, "error": "", "model": config["model"]}
+                   "added": 0, "calls": 0, "reported": {}, "error": "", "model": config["model"],
+                   "provider": config["provider"]}
             _thesis_review_run = run
             threading.Thread(target=_run_thesis_review, args=(run, files, THESIS_ROOT, config, limits),
                              daemon=True, name="cowriter-thesis-review").start()
@@ -4009,14 +4024,14 @@ QUALITY_MODES = {"fast": 1.0, "scientific": 2.0, "deep": 4.0}  # output-budget m
 MAX_OUTPUT_TOKENS_CAP = 16384
 
 
-def _call_chatgpt(messages: List[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None) -> str:
+def _call_chatgpt(messages: List[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None, *, model=None) -> str:
     """ChatGPT-plan inference via the documented Responses API. Always streams; no silent fallback.
 
     temperature / max_output_tokens are unsupported on this route and are omitted.
     """
     mgr = chatgpt_auth.MANAGER
-    cfg = get_effective_llm_config()
-    model = cfg.get("model") or ""
+    if model is None:
+        model = get_effective_llm_config().get("model") or ""
     try:
         token = mgr.access_token()
         if not model:
@@ -4711,25 +4726,7 @@ QUESTION_OUTPUT_NOTE = (
 QUESTION_PROMPT_VERSION = "questions-2026-12"
 
 
-def generate_block_questions(
-    rel_file: str,
-    block_index: int,
-    draft_override: str = "",
-    lens_focus: str = "all",
-    append_mode: bool = True,
-    allow_offline: bool = False,
-    custom_prompt: str = "",
-) -> Dict[str, Any]:
-    project = repository_id()
-    lens_key = (lens_focus or "all").strip().lower()
-    if lens_key == "personalized":
-        custom_prompt = _task_text(custom_prompt, 2000, "Review prompt", required=True)
-    holistic = lens_key in ("holistic", "section_arc", "thesis_holistic")
-    pkt = build_thesis_block_context(rel_file, block_index, draft_override, context_tier="holistic" if holistic else "local")
-    b = pkt["block"]
-    if not b:
-        raise ValueError("Block not found")
-
+def block_question_messages(pkt, lens_key, custom_prompt=""):
     if lens_key == "personalized":
         prompt = (
             "Generate 3 to 4 review questions about the ACTIVE BLOCK. Use the author's instructions below "
@@ -4786,19 +4783,41 @@ def generate_block_questions(
             '[{"id": "q1", "category": "e.g. 🗺️ Entire Section Arc / 🏛️ Whole-Thesis View / 👨‍🏫 As the Advisor / 😈 As a Harsh Critic / 🌟 Positive Appreciation + Clarification", "scope": "local | section | thesis", "related_context": "...", "target_quote": "exact verbatim phrase from active block", "question": "...", "why": "1 short sentence explaining why this matters"}]'
         )
 
+    return [
+        {"role": "system", "content": PARTNER_SYSTEM_PROMPT},
+        {"role": "system", "content": pkt["context_text"]},
+        {"role": "user", "content": QUESTION_QUALITY_RULES + prompt + QUESTION_OUTPUT_NOTE},
+    ]
+
+
+def generate_block_questions(
+    rel_file: str,
+    block_index: int,
+    draft_override: str = "",
+    lens_focus: str = "all",
+    append_mode: bool = True,
+    allow_offline: bool = False,
+    custom_prompt: str = "",
+) -> Dict[str, Any]:
+    project = repository_id()
+    lens_key = (lens_focus or "all").strip().lower()
+    if lens_key == "personalized":
+        custom_prompt = _task_text(custom_prompt, 2000, "Review prompt", required=True)
+    holistic = lens_key in ("holistic", "section_arc", "thesis_holistic")
+    pkt = build_thesis_block_context(rel_file, block_index, draft_override, context_tier="holistic" if holistic else "local")
+    b = pkt["block"]
+    if not b:
+        raise ValueError("Block not found")
+    messages = block_question_messages(pkt, lens_key, custom_prompt)
+
     used_llm = False
     llm_error = None
     analysis: Any = None
     call_meta = {}
     questions: List[Dict[str, Any]] = []
-    prompt = QUESTION_QUALITY_RULES + prompt + QUESTION_OUTPUT_NOTE
     try:
         raw = call_local_llm(
-            messages=[
-                {"role": "system", "content": PARTNER_SYSTEM_PROMPT},
-                {"role": "system", "content": pkt["context_text"]},
-                {"role": "user", "content": prompt},
-            ],
+            messages=messages,
             temperature=0.5,
             max_tokens=3500,
             task="questions",
@@ -4926,7 +4945,7 @@ def generate_block_questions(
         "source_hash": hashlib.sha1(pkt["active_tex"].strip().encode("utf-8")).hexdigest()[:10],
         "questions": merged,
         "removed_questions": removed_list,
-        "vscode_prompt": f"{PARTNER_SYSTEM_PROMPT}\n\n{pkt['context_text']}\n\n{prompt}",
+        "vscode_prompt": "\n\n".join(message["content"] for message in messages),
     }
 
 

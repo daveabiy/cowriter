@@ -150,6 +150,11 @@ const WholeThesisReview = (() => {
     };
   }
 
+  function confirmChatgptReview(model) {
+    return window.confirm(`Send selected excerpts from saved LaTeX to ${model} using your ChatGPT plan? ` +
+      "ChatGPT sign-in does not enforce an output-token cap.");
+  }
+
   async function trace(sentence, button) {
     const block = getActiveBlock(), origin = project;
     const output = button.nextElementSibling;
@@ -158,11 +163,18 @@ const WholeThesisReview = (() => {
       return;
     }
     const quote = splitLatexIntoSentences(block.content)[sentence];
+    const config = llmStatus?.config;
+    const fields = config?.provider && config.model ?
+      {expected_provider:config.provider, expected_model:config.model} : {};
+    if (config?.provider === "chatgpt") {
+      if (!confirmChatgptReview(config.model)) return;
+      fields.allow_chatgpt = true;
+    }
     button.disabled = true;
     output.textContent = "Checking related passages…";
     try {
       const response = await fetch("/api/thesis_review", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action:"trace", project:origin, file:block.file, block:block.id, hash:block.content_hash, quote})});
+        body:JSON.stringify({action:"trace", project:origin, file:block.file, block:block.id, hash:block.content_hash, quote, ...fields})});
       if (!response.headers.get("Content-Type")?.includes("application/json")) {
         throw new Error("Evidence tracing is unavailable. Restart Cowriter and reload.");
       }
@@ -317,15 +329,16 @@ const WholeThesisReview = (() => {
       <p>Compare claims, assumptions, and methodological decisions from saved LaTeX across the project.
         Unsaved edits are not included. Questions are suggestions, not verification.</p>
       ${data ? `<p><strong>Selected model:</strong> ${escapeHtml(data.model || "None")} (${escapeHtml(data.provider)})</p>
-        <p>Only relevant excerpts and their source IDs are sent. Per run: up to ${data.limits.input.toLocaleString()} estimated input and
+        <p>Only relevant excerpts and their source IDs are sent. ${data.provider === "chatgpt" ?
+          `Per run: up to ${data.limits.input.toLocaleString()} estimated input tokens and ${data.limits.calls} calls.
+          ChatGPT uses your plan and does not enforce an output-token cap.` :
+          `Per run: up to ${data.limits.input.toLocaleString()} estimated input and
         ${data.limits.output.toLocaleString()} reserved output tokens.
         Per request: up to ${data.limits.call_input.toLocaleString()} estimated input and
-        ${data.limits.call_output.toLocaleString()} reserved output tokens within a ${data.context.toLocaleString()}-token context ceiling.
+        ${data.limits.call_output.toLocaleString()} reserved output tokens within a ${data.context.toLocaleString()}-token context ceiling.`}
         Images and the full manuscript are not sent.</p>` : ""}
-      ${data && !data.supported ? `<p>${data.provider === "chatgpt" ?
-        "ChatGPT sign-in can generate passage questions in AI Review, but this connection does not expose the output cap required for cross-passage generation and Trace evidence." :
-        "The selected connection cannot enforce the output cap required for cross-passage generation and Trace evidence."}
-        Select a configured local endpoint (such as Ollama or vLLM) or OpenRouter in <button type="button" onclick="openPartnerTool('log')">Models &amp; Activity</button>.</p>` : ""}
+      ${data && !data.supported ? `<p>Select a configured local endpoint, OpenRouter, or ChatGPT sign-in in
+        <button type="button" onclick="openPartnerTool('log')">Models &amp; Activity</button>.</p>` : ""}
       <div class="calm-actions">
         <button type="button" data-action="start" class="primary" ${!data?.supported || busy || run?.running ? "disabled" : ""}>Generate questions</button>
         ${run?.running ? `<button type="button" data-action="stop" ${busy || run.stop ? "disabled" : ""}>Stop</button>` : ""}
@@ -334,7 +347,8 @@ const WholeThesisReview = (() => {
       <div role="status">${run ? `<p><strong>${escapeHtml(run.phase)}</strong> · ${run.indexed}/${run.files} files indexed ·
         ${run.checked}/${run.candidates} comparisons checked · ${run.added} questions saved this run.</p>
         ${run.model !== data.model ? `<p>Run model: ${escapeHtml(run.model)}</p>` : ""}
-        <p>${run.input.toLocaleString()} estimated input tokens · ${run.output.toLocaleString()} output tokens reserved across ${run.calls} calls.</p>
+        <p>${run.input.toLocaleString()} estimated input tokens across ${run.calls} calls · ${run.provider === "chatgpt" ?
+          "ChatGPT plan; no enforced output-token cap" : `${run.output.toLocaleString()} output tokens reserved`}.</p>
         ${Object.keys(run.reported).length ? `<p>Provider reported: ${run.reported.input_tokens ?? "—"} input · ${run.reported.output_tokens ?? "—"} output tokens.</p>` : ""}
         ${run.excluded.length ? `<p>Excluded files: ${escapeHtml(run.excluded.join(", "))}</p>` : ""}
         ${run.unresolved?.length ? `<p>Unresolved LaTeX includes: ${escapeHtml(run.unresolved.join(", "))}. Reference-based comparisons were skipped.</p>` : ""}
@@ -370,7 +384,12 @@ const WholeThesisReview = (() => {
         const card = button.closest("article");
         const q = data?.questions.find(item => item.id === card?.dataset.id);
         if (!q) {
-          void request(action, action === "start" ? {expected_provider:data.provider, expected_model:data.model} : {});
+          const fields = action === "start" ? {expected_provider:data.provider, expected_model:data.model} : {};
+          if (action === "start" && data.provider === "chatgpt") {
+            if (!confirmChatgptReview(data.model)) return;
+            fields.allow_chatgpt = true;
+          }
+          void request(action, fields);
           return;
         }
         if (action === "rebase-answer") {
