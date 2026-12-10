@@ -14,12 +14,16 @@ const block = (index, content, status = 'unreviewed') => ({id:`${file}::block_${
 const blocks = [block(0,'The first paragraph explains phase retrieval.','verified'),block(1,'The second paragraph explains absorption.')];
 const calls = [], errors = [];
 let questionRelease = null, lookupRelease = null, delayLookup = false, logRelease = null, delayLog = true;
+let modelSettingsSaved = null;
 let failSave = false, failAnswer = false;
 let failTaskSave = false, projectTasks = [], projectId = 'isolated-browser-test';
 let contextResult = 'matches';
 const contextRequests = [];
 let figureReply = 'missing';
 let thesisQuestions = [];
+let autoExportQuestions = false;
+let thesisProvider = 'local_vllm';
+let traceFindsQuestion = false;
 const thesisActions = [];
 let onLogStarted;
 const logStarted = new Promise(resolve => onLogStarted = resolve);
@@ -41,6 +45,11 @@ async function main() {
     else if (url.pathname === '/api/project') data = {project_name:'Fixture manuscript'};
     else if (url.pathname === '/api/project/open') projectId = body().path === 'return-project' ? 'isolated-browser-test' : 'other-browser-project';
     else if (url.pathname === '/api/llm_status') data = {online:true,available_models:['fixture'],config:{model:'fixture'}};
+    else if (url.pathname === '/api/llm_settings') {
+      modelSettingsSaved = body();
+      data = {online:true,vllm_online:true,available_models:[modelSettingsSaved.model],
+        config:modelSettingsSaved,copilot_online:false,copilot_error:'Copilot bridge unavailable'};
+    }
     else if (url.pathname === '/api/llm_diagnostics' && route.request().method() === 'GET') data = {calls:[],quality_mode:'fast'};
     else if (url.pathname === '/api/thesis_review') {
       const input = body();
@@ -51,8 +60,26 @@ async function main() {
         thesisQuestions = [{id:'q-thesis',question:'Would a forward reference help?',why:'The next passage has the rationale.',
           relationship:'inferred',pinned:false,revision:0,answer:'',sources:blocks.slice(0,2).map(ref)}];
       } else if (input.action === 'dismiss') thesisQuestions = [];
-      data = {count:thesisQuestions.length,questions:thesisQuestions,run:null,provider:'local_vllm',model:'fixture',supported:true,context:4096,
-        limits:{input:96000,output:16000,call_input:3400,call_output:682}};
+      if (input.action === 'set_auto_export') autoExportQuestions = input.enabled;
+      data = {count:thesisQuestions.length,questions:thesisQuestions,run:null,provider:thesisProvider,model:'fixture',supported:thesisProvider === 'local_vllm',context:4096,
+        limits:{input:96000,output:16000,call_input:3400,call_output:682},auto_export_questions:autoExportQuestions};
+      if (input.action === 'export') data.export_result = {path:'cowriter-questions.json',count:1};
+      if (input.action === 'trace') {
+        assert.equal(input.quote,'The stepping stone represents a paragraph.');
+        assert.equal(input.hash, blocks[0].content_hash);
+        const question = traceFindsQuestion ? {
+          id:'q-trace',question:'Where is the paragraph mapping established?',why:'The related passage describes navigation.',
+          relationship:'inferred',pinned:false,revision:0,answer:'',
+          target_quote:input.quote,
+          sources:blocks.slice(0,2).map(b => ({file:b.file,start_line:b.start_line,end_line:b.end_line,quote:b.content}))
+        } : null;
+        if (question) thesisQuestions = [question];
+        data = {question,checked:1,excluded:[]};
+      } else if (input.action === 'trace_tone') {
+        assert.equal(input.instruction,'Use a gentle tone.');
+        assert.deepEqual(Object.keys(input).sort(),['action','instruction','project']);
+        data = {tone:'supportive'};
+      }
       if (input.action === 'inventory') data.passage_questions = [{id:'q0',question:'Where is the evidence?',
         answer:'See the next passage.',category:'Reader',sources:[{file:blocks[0].file,section:'Methods',
           start_line:blocks[0].start_line,end_line:blocks[0].end_line,quote:blocks[0].content}]}];
@@ -202,7 +229,21 @@ async function main() {
     assert.equal(await page.getByRole('heading',{name:'Where is the evidence?'}).count(),0);
     await page.getByLabel('Status',{exact:true}).selectOption('all');
     assert.deepEqual([...new Set(thesisActions)],['status','inventory']);
+    await page.getByText('Share questions with Git',{exact:true}).click();
+    await page.getByRole('button',{name:'Export now',exact:true}).click();
+    await page.getByText('Saved 1 questions to cowriter-questions.json.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Enable auto-export',exact:true}).click();
+    await page.getByRole('button',{name:'Disable auto-export',exact:true}).waitFor();
+    assert.equal(autoExportQuestions,true);
     await page.getByRole('button',{name:'Generation options',exact:true}).click();
+    thesisProvider = 'chatgpt';
+    const generation = page.locator('#projectReviewGeneration');
+    await generation.getByRole('button',{name:'Refresh',exact:true}).click();
+    await generation.getByText(/ChatGPT sign-in can generate passage questions/).waitFor();
+    assert.equal(await generation.getByRole('button',{name:'Generate questions'}).isDisabled(),true);
+    assert.equal(thesisActions.includes('start'),false);
+    thesisProvider = 'local_vllm';
+    await generation.getByRole('button',{name:'Refresh',exact:true}).click();
     await page.getByRole('button',{name:'Generate questions',exact:true}).click();
     await thesisButton.getByText('Project review · 1',{exact:true}).waitFor();
     await page.getByRole('heading',{name:'Would a forward reference help?'}).waitFor();
@@ -287,6 +328,24 @@ async function main() {
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.equal(await page.locator('#q_ans_q1').count(),1);
     console.log('PASS late Log response cannot replace Interview');
+
+    await page.evaluate(() => {
+      llmStatus = {online:false,vllm_online:false,error:'HTTP Error 401: Unauthorized',
+        config:{provider:'local_vllm',base_url:'http://127.0.0.1:8001/v1',model:'fixture'}};
+      openPartnerTool('log');
+    });
+    await page.getByText('The configured endpoint rejected the credentials.',{exact:false}).waitFor();
+    await page.getByRole('button',{name:'Use local Ollama defaults'}).click();
+    assert.equal(await page.locator('#llmBaseUrlInput').inputValue(),'http://127.0.0.1:11434/v1');
+    assert.equal(await page.locator('#llmModelInput').inputValue(),'qwen2.5:1.5b');
+    assert.equal(modelSettingsSaved,null);
+    await page.getByRole('button',{name:'Save & Probe'}).click();
+    await page.getByText('Local model: Online',{exact:true}).waitFor();
+    assert.equal(modelSettingsSaved.base_url,'http://127.0.0.1:11434/v1');
+    assert.equal(modelSettingsSaved.model,'qwen2.5:1.5b');
+    assert.equal(Object.hasOwn(modelSettingsSaved,'api_key'),false);
+    assert.equal(await page.getByText('Copilot bridge unavailable',{exact:false}).count(),0);
+    console.log('PASS local Ollama defaults and provider-specific connection errors');
 
     await page.evaluate(() => compileLatex('section'));
     assert.equal(calls.filter(p => p === '/api/llm_diagnose_compile_error').length,0);
@@ -452,6 +511,9 @@ async function main() {
     await marker.focus(); await page.keyboard.press('Enter');
     assert.equal(await page.locator('#readingMargin .reading-question').count(),2);
     assert.equal(await page.locator('#readingMargin .reading-question-text').first().evaluate(el => getComputedStyle(el).fontSize),'20px');
+    assert.equal(thesisActions.includes('trace'),false);
+    await page.getByRole('button',{name:'Trace evidence',exact:true}).click();
+    await page.getByText('No grounded issue found in the passages checked. 1 comparison checked.',{exact:true}).waitFor();
     assert.equal(await page.locator('#inspectorPane').isVisible(),false);
     const geometry = () => page.evaluate(() => ({
       prose:proseContainer.getBoundingClientRect().width,
@@ -494,7 +556,52 @@ async function main() {
     assert.equal(await page.locator('#readingMargin').count(),0);
     assert.ok(await stackAligned(),'Reading controls remain aligned when a tool replaces the margin');
     assert.equal(await page.locator('#q_ans_margin-one').inputValue(),blocks[0].questions[0].answer);
-    await page.evaluate(() => closeInspector());
+    await page.locator('#prose_sent_0').click();
+    await page.locator('#readingMargin').waitFor();
+    assert.equal(await page.locator('#navReview').getAttribute('aria-expanded'),'true');
+    await page.locator('#reading-answer-margin-one').click();
+    assert.equal(await page.locator('#q_ans_margin-one').count(),1);
+    assert.equal(await page.locator('#q_ans_margin-one').evaluate(el => el === document.activeElement),true);
+    await page.locator('#navSource').click();
+    const sourceEditor = page.locator('#sourceEditor');
+    const divider = page.getByRole('separator',{name:'Manuscript width'});
+    const width = () => page.locator('#manuscriptPane').evaluate(el => el.clientWidth);
+    const defaultWidth = await width();
+    await divider.press('ArrowRight');
+    assert.ok(await width() >= defaultWidth + 50);
+    const bounds = await divider.boundingBox();
+    const dragX = bounds.x + bounds.width / 2, dragY = bounds.y + 100;
+    await page.mouse.move(dragX, dragY);
+    await page.mouse.down();
+    const wide = await width();
+    await page.mouse.move(dragX - 100, dragY, {steps:4});
+    await page.mouse.up();
+    assert.ok(Math.abs(await width() - (wide - 100)) <= 2);
+    const customWidth = await width();
+    await page.locator('#navSource').click();
+    assert.equal(await divider.isVisible(),false);
+    await page.locator('#navSource').click();
+    await divider.waitFor();
+    await page.waitForFunction(expected => Math.abs(manuscriptPane.clientWidth - expected) <= 2, customWidth);
+    await page.setViewportSize({width:700,height:768});
+    assert.equal(await divider.isVisible(),false);
+    await page.setViewportSize({width:1600,height:1100});
+    await page.waitForFunction(expected => Math.abs(manuscriptPane.clientWidth - expected) <= 2, customWidth);
+    await divider.press('Enter');
+    assert.equal(await width(),defaultWidth);
+    console.log('PASS manuscript resizing by drag or keyboard, with mobile fallback');
+    await sourceEditor.fill(blocks[0].content + ' An unsaved source edit.');
+    await page.locator('#prose_sent_0').click();
+    const closeMargin = page.getByRole('button',{name:'Close reading margin'});
+    await closeMargin.waitFor();
+    assert.equal(await page.locator('#navSource').getAttribute('aria-expanded'),'true');
+    assert.match(await sourceEditor.inputValue(),/An unsaved source edit\.$/);
+    await closeMargin.press('Escape');
+    assert.equal(await page.locator('#readingMargin').count(),0);
+    assert.equal(await page.locator('#inspectorPane').isVisible(),true);
+    await sourceEditor.fill(blocks[0].content);
+    await page.locator('#navSource').click();
+    console.log('PASS sentence selection preserves AI Review and LaTeX Source');
     await marker.click();
     await page.setViewportSize({width:700,height:768});
     await page.waitForFunction(() => document.getElementById('prose_sent_0').nextElementSibling?.id === 'readingMargin');
@@ -518,6 +625,34 @@ async function main() {
     assert.equal(await page.locator('.review-marker').count(),0);
     await page.evaluate(() => {onEditorInput(getActiveBlock().content);closeReadingMargin();});
     console.log('PASS shared-scroll anchored questions, one answer editor, conflict retention, saved answers, narrow fallback and changed passage');
+
+    traceFindsQuestion = true;
+    await marker.click();
+    const trace = page.locator('#readingMargin');
+    await trace.getByRole('button',{name:'Trace evidence',exact:true}).click();
+    await trace.getByText('Where is the paragraph mapping established?',{exact:true}).waitFor();
+    const tone = trace.getByLabel('Question tone');
+    await tone.selectOption('direct');
+    await trace.getByText('Please address this directly:',{exact:true}).waitFor();
+    assert.equal(thesisActions.includes('trace_tone'),false);
+    await tone.selectOption('custom');
+    await trace.getByLabel('Framing instructions').fill('Use a gentle tone.');
+    await trace.getByRole('button',{name:'Apply tone',exact:true}).click();
+    await trace.getByText('To help readers follow your reasoning:',{exact:true}).waitFor();
+    await trace.getByText('Where is the paragraph mapping established?',{exact:true}).waitFor();
+    await trace.getByText('Evidence trail',{exact:true}).click();
+    await trace.getByRole('button',{name:'Open related passage',exact:true}).waitFor();
+    await trace.getByRole('button',{name:'Open in Project review',exact:true}).click();
+    const savedTrace = page.locator('#inspectorPane article[data-id="q-trace"]');
+    await savedTrace.getByText('Where is the paragraph mapping established?',{exact:true}).waitFor();
+    assert.equal(await savedTrace.getByLabel('Answer scope').inputValue(),'These linked passages');
+    await page.evaluate(() => closeInspector());
+    await marker.click();
+    await trace.getByRole('button',{name:'Trace evidence',exact:true}).click();
+    await trace.getByText('Evidence trail',{exact:true}).click();
+    await trace.getByRole('button',{name:'Open related passage',exact:true}).click();
+    await page.waitForFunction(id => getActiveBlock()?.id === id, blocks[1].id);
+    console.log('PASS selected evidence trace, abstention, canonical Project review, and source navigation');
 
     await page.evaluate(() => {
       const base = allBlocks[0];

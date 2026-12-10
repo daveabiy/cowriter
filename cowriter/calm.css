@@ -136,7 +136,16 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .outline-item { text-align: left; background: transparent; width: 100%; border-width: 1px; }
 .manuscript-first .outline-item.active { border-color: var(--border); }
 .manuscript-first .outline-meta { text-transform: none; font-weight: 400; }
-.manuscript-first .inspector-pane { width: 38%; min-width: 320px; border-left-width: 1px; }
+.manuscript-first .inspector-pane { width: var(--resized-tool-width, 38%); min-width: 320px; border-left-width: 1px; }
+#manuscriptResize { display: none; flex: 0 0 10px; cursor: col-resize; touch-action: none; color: var(--muted); }
+#manuscriptResize::after { content: ""; width: 2px; height: 32px; border-radius: 2px; background: currentColor; }
+#manuscriptResize:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent-dark); }
+#manuscriptResize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (min-width: 901px) {
+  body.manuscript-first:not(.pdf-full-window, .spotlight-focus) #manuscriptResize:has(+ .inspector-pane:not(.collapsed)) {
+    display: grid; place-items: center;
+  }
+}
 .primary-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: auto; }
 .primary-tools [aria-current="true"], #navNotes[aria-current="true"], #navWriting[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); color: var(--text); }
 .tools-menu { position: relative; }
@@ -185,6 +194,8 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 #readingLayout:not(.inline-review) .reading-margin-heading { position: absolute; bottom: 100%; left: 0; right: 0; }
 #readingMargin .q-card { border: 0; border-left: 2px solid var(--accent); background: transparent; padding: 0 0 8px 12px; margin: 0 0 16px; box-shadow: none; }
 .reading-question-text { font: 20px/1.5 Georgia, serif; margin-bottom: 8px; overflow-wrap: anywhere; }
+.science-trace-result { margin-block: 8px; overflow-wrap: anywhere; }
+.science-trace-result blockquote { margin-inline: 0; white-space: pre-wrap; max-height: 12rem; overflow: auto; }
 .rendered-prose.review-question-text { font-size: 18px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
 .thesis-review-list { display: grid; gap: 10px; }
 .thesis-review-list article { overflow-wrap: anywhere; margin-block: 8px; }

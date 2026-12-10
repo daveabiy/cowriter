@@ -7,14 +7,17 @@ from collections import Counter
 
 import journal_blocks
 from parser import extract_citations, extract_labels, extract_refs, segment_lines
-from parser.tokenizer import split_comment
+from parser.tokenizer import MATH_ENVIRONMENTS, find_all_macro_calls, split_comment
 
 SCOPES = ("paragraph", "section", "chapter", "thesis")
 PERSPECTIVES = ("advisor", "referee", "reader", "reproducibility", "editor", "physics", "strengths", "argument")
 TONES = ("neutral", "direct", "supportive", "socratic", "custom")
 HEADING = re.compile(r"\\(chapter|section|subsection|subsubsection)\*?\b")
+DISPLAY_ENVS = "|".join(re.escape(name) for name in sorted(MATH_ENVIRONMENTS)
+                        if name.rstrip("*") in {"equation", "align", "alignat", "flalign", "gather",
+                                                "multline", "displaymath", "eqnarray"})
 MATH = re.compile(
-    r"\\begin\{(?P<env>equation\*?|align\*?|gather\*?|multline\*?|displaymath)\}.*?\\end\{(?P=env)\}"
+    rf"\\begin\{{(?P<env>{DISPLAY_ENVS})\}}.*?\\end\{{(?P=env)\}}"
     r"|(?<!\\)\$\$.+?(?<!\\)\$\$|(?<!\\)\$(?!\$).+?(?<!\\)\$"
     r"|\\\[.*?\\\]|\\\(.*?\\\)", re.S,
 )
@@ -26,10 +29,14 @@ REASON = re.compile(r"\b(?:because|so that|in order to|based on|chosen to|select
                     r"to keep|to make|to avoid)\b", re.I)
 NEGATED_REASON = re.compile(r"\b(?:unknown|unstated|not (?:given|known|reported|documented|specified|chosen|selected|used))\b", re.I)
 ASSUMPTION = re.compile(r"\b(?:assume[ds]?|assumption|suppose|neglect(?:ed)?)\b", re.I)
-CLAIM = re.compile(r"\b(?:suggests?|indicates?|shows?|demonstrates?|improves?|reduces?|supports?|increases?|conclude[ds]?)\b", re.I)
+CLAIM = re.compile(r"\b(?:suggests?|indicates?|shows?|demonstrates?|improves?|reduces?|supports?|increases?|"
+                   r"conclude[ds]?|attribute[ds]?|interpret(?:s|ed)?)\b", re.I)
 DEFINITION = re.compile(r"\s*(?:denotes|represents|is defined as|is the|means)\s+([^.;]+)", re.I)
 UNITS = re.compile(r"\s*(?:\(([^()]+)\)|\\si\{([^{}]+)\})\s*$")
 STOP = set("this that these those where which with from have were then over into under section chapter observe equation".split())
+MACRO_DEFINITION = re.compile(r"\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator|"
+                              r"(?:New|Renew|Provide|Declare)DocumentCommand|(?:g|e|x)?def|let)\b")
+LITERAL_LABEL = re.compile(r"[^\\{}#\s]+")
 
 
 def _sentences(text):
@@ -61,6 +68,7 @@ def index_file(file, chapter, text):
     lines = text.splitlines()
     section = "Root"
     section_path = []
+    scope_headings = []
     document_chapter = chapter
     duplicates = Counter()
     nodes = []
@@ -69,6 +77,7 @@ def index_file(file, chapter, text):
             continue
         original = "\n".join(lines[start - 1:end]).strip()
         body = "\n".join(split_comment(line)[0] for line in lines[start - 1:end]).strip()
+        opaque = bool(MACRO_DEFINITION.search(body))
         heading = HEADING.match(body)
         if heading:
             title = journal_blocks.section_heading_title(body)
@@ -77,6 +86,8 @@ def index_file(file, chapter, text):
                 level = ("chapter", "section", "subsection", "subsubsection").index(heading[1])
                 section_path = [(depth, ident) for depth, ident in section_path if depth < level]
                 section_path.append((level, f"{file}:{start}"))
+                scope_headings = [(depth, name) for depth, name in scope_headings if depth < level]
+                scope_headings.append((level, body))
                 if heading[1] == "chapter":
                     document_chapter = f"{chapter}/{file}:{start}"
         signature = _digest(file, original)
@@ -86,10 +97,15 @@ def index_file(file, chapter, text):
         nodes.append({"id": f"{signature}-{duplicates[signature]}", "file": file,
                       "start_line": start, "end_line": end, "chapter": document_chapter,
                       "section": section, "section_path": [f"{file}:root", *(ident for _, ident in section_path)],
+                      "scope_headings": [name for _, name in scope_headings],
                       "kind": kind, "text": original,
-                      "summary": summary, "keywords": _keywords(body), "sentences": sentences,
-                      "labels": extract_labels(body), "refs": extract_refs(body), "citations": extract_citations(body),
-                      "math": list(MATH.finditer(body))})
+                      "summary": summary, "keywords": [] if opaque else _keywords(body),
+                      "sentences": [] if opaque else sentences, "opaque": opaque,
+                      "labels": [] if opaque else [key for call in find_all_macro_calls(body, "label")
+                                                   if LITERAL_LABEL.fullmatch(key := call["req_arg"].strip())],
+                      "refs": [] if opaque else [key for key in extract_refs(body) if LITERAL_LABEL.fullmatch(key)],
+                      "citations": [] if opaque else extract_citations(body),
+                      "math": [] if opaque else list(MATH.finditer(body))})
     return nodes
 
 
@@ -102,6 +118,8 @@ def _facts(node):
     for match in node["math"]:
         latex = match[0]
         content = re.sub(r"\\(?:begin|end|label|text|operatorname)\{[^{}]*\}", "", latex)
+        content = re.sub(r"\\[A-Za-z]+(?:_(?:\{[^{}]+\}|\w))?",
+                         lambda match: match[0] if re.fullmatch(SYMBOL, match[0]) else " ", content)
         symbols = list(dict.fromkeys(_symbol_key(s[0]) for s in re.finditer(SYMBOL, content)
                                      if not (s.start() and content[s.start() - 1].isalpha())
                                      and not (s.end() < len(content) and content[s.end()].isalpha())
@@ -119,17 +137,27 @@ def _facts(node):
                 units = UNITS.search(meaning)
                 facts.append({"kind": "variable", "symbol": _symbol_key(symbol[0]), "meaning": meaning,
                               "units": next((g for g in units.groups() if g), None) if units else None,
-                              "chapter": node["chapter"], "section": node["section"], "source": source(node, sentence)})
+                              "chapter": node["chapter"], "section": node["section"],
+                              "scope": node["section_path"], "source": source(node, sentence)})
             for value in PARAMETER.finditer(match[0]):
                 if CHOICE.search(sentence):
                     facts.append({"kind": "parameter", "symbol": _symbol_key(value["symbol"]), "value": value["value"],
                                   "latex": value[0], "source": source(node, sentence)})
-        if ASSUMPTION.search(_prose(sentence)):
+        if ASSUMPTION.search(_prose(sentence)) or re.search(r"\\begin\{assumption\*?\}", sentence):
             facts.append({"kind": "assumption", "source": source(node, sentence)})
         if CLAIM.search(_prose(sentence)):
             facts.append({"kind": "claim", "refs": extract_refs(sentence), "citations": extract_citations(sentence),
                           "source": source(node, sentence)})
     return facts
+
+
+def scoped_definitions(definitions, node, symbol):
+    path = node["section_path"]
+    for depth in range(len(path), 0, -1):
+        found = definitions.get((tuple(path[:depth]), symbol))
+        if found:
+            return found
+    return []
 
 
 def build(nodes):
@@ -147,29 +175,29 @@ def build(nodes):
                 links.append({"kind": "references", "from": source(node), "to": source(targets[0]),
                               "label": ref, "confidence": "explicit"})
     explicit = list(links)
-    scopes = {node["id"]: node["chapter"] for node in nodes}
+    by_id = {node["id"]: node for node in nodes}
     definitions = {}
     for fact in facts:
         if fact["kind"] == "variable":
-            definitions.setdefault((fact["chapter"], fact["symbol"]), []).append(fact)
+            definitions.setdefault((tuple(fact["scope"]), fact["symbol"]), []).append(fact)
     for fact in facts:
         if fact["kind"] == "parameter":
-            for rationale in _rationale(fact, facts, scopes, definitions):
+            for rationale in _rationale(fact, facts, by_id, definitions):
                 links.append({"kind": "explains choice", "from": fact["source"], "to": rationale,
                               "topic": (fact["symbol"], fact["value"]), "confidence": "inferred"})
         elif fact["kind"] == "equation":
             for link in explicit:
                 if link["label"] in fact["labels"] and link["to"]["node"] == fact["source"]["node"]:
-                    links.append({**link, "kind": "applies", "to": fact["source"]})
+                    links.append({**link, "kind": "applies", "to": fact["source"], "confidence": "inferred"})
             for symbol in fact["symbols"]:
-                found = definitions.get((scopes[fact["source"]["node"]], symbol), [])
-                if len(found) == 1:
+                found = scoped_definitions(definitions, by_id[fact["source"]["node"]], symbol)
+                if len(found) == 1 and found[0]["source"]["node"] != fact["source"]["node"]:
                     links.append({"kind": "defines", "from":fact["source"], "to":found[0]["source"],
                                   "topic":symbol, "confidence":"inferred"})
         elif fact["kind"] == "claim":
             for link in explicit:
                 if link["from"]["node"] == fact["source"]["node"] and link["label"] in fact["refs"]:
-                    links.append({**link, "kind":"supports", "from":fact["source"]})
+                    links.append({**link, "kind": "claim references", "from": fact["source"]})
     return {"passages": passages, "facts": facts, "links": links}
 
 
@@ -185,10 +213,10 @@ PREFERENCES = {
 }
 
 
-def _rationale(fact, facts, scopes, definitions):
+def _rationale(fact, facts, by_id, definitions):
     def meanings(parameter):
-        chapter = scopes[parameter["source"]["node"]]
-        return {item["meaning"].casefold() for item in definitions.get((chapter, parameter["symbol"]), [])}
+        return {item["meaning"].casefold()
+                for item in scoped_definitions(definitions, by_id[parameter["source"]["node"]], parameter["symbol"])}
 
     original_meanings = meanings(fact)
     evidence = []

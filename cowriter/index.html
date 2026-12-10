@@ -1432,7 +1432,7 @@
   <aside class="outline-pane" id="outlinePane" aria-label="Document outline"></aside>
 
   <!-- Center Focus View (Bite-Sized Stepping Stones + Side-by-Side Comparison + Active Card) -->
-  <main class="focus-pane">
+  <main class="focus-pane" id="manuscriptPane">
     <!-- Duolingo-Inspired Section Stepping-Stone Path ("The Ticks") + Compact Focus Studio Controls -->
     <nav class="quest-bar" aria-label="Block navigation">
       <button id="prevBlock" onclick="stepBlock(-1)" disabled>Previous</button>
@@ -1536,6 +1536,8 @@
       </div>
   </main>
 
+  <div id="manuscriptResize" role="separator" aria-label="Manuscript width" aria-orientation="vertical"
+       aria-controls="manuscriptPane" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
   <!-- Right Side Panel: Houses Live Instant Render (KaTeX), AI Writing Partner, Citations, PDF Preview, Notes, Todo, and Git/Backups -->
   <aside class="inspector-pane collapsed" id="inspectorPane" aria-labelledby="inspectorHeading">
     <div class="inspector-tabs">
@@ -1941,6 +1943,7 @@
   let fullTextMapOpen = false;
   let fullTextChapterCache = {}; // chId -> overview data
   let llmStatus = null;
+  const LOCAL_OLLAMA = {baseUrl:"http://127.0.0.1:11434/v1", model:"qwen2.5:1.5b"};
   let currentProjectInfo = null;
   let projectModalOpen = false;
   let similarCache = {};         // block_id -> {matches, synthesis}
@@ -2768,8 +2771,9 @@
 
   function openReadingArea(selection, opener) {
     window.RefinerUX?.captureInputs();
-    closeInspector();
-    document.getElementById("inspectorContent").replaceChildren();
+    if (document.getElementById("inspectorPane").classList.contains("collapsed")) {
+      document.getElementById("inspectorContent").replaceChildren();
+    }
     readingSelection = selection;
     readingAnswerId = null;
     readingOpener = opener;
@@ -2856,6 +2860,8 @@
           <button data-question="${escapeHtml(q.id)}" onclick="manageQuestionOption('remove', this.dataset.question)">Dismiss</button>
         </section>`;
       }).join("") || (activeSentIdx >= 0 ? `<button onclick="askPartnerAboutSentence(${activeSentIdx})">Ask about this sentence</button>` : "<p>Passage changed. Select the wording again.</p>");
+      if (activeSentIdx !== null && activeSentIdx >= 0) content += `<button type="button" onclick="WholeThesisReview.trace(${activeSentIdx}, this)">Trace evidence</button>
+        <div class="science-trace-result" aria-live="polite"></div>`;
     }
     margin.innerHTML = `<div class="reading-margin-heading"><span id="readingMarginHeading" tabindex="-1">Review margin</span><button aria-label="Close reading margin" onclick="closeReadingMargin()">Close</button></div>${content}`;
     layout.append(margin);
@@ -2874,6 +2880,16 @@
   }
 
   function editReadingAnswer(id) {
+    const existing = document.getElementById("q_ans_" + id);
+    const inspector = existing?.closest("#inspectorPane");
+    if (inspector) {
+      if (!inspector.classList.contains("collapsed")) {
+        existing.focus();
+        return;
+      }
+      window.RefinerUX?.captureInputs();
+      document.getElementById("inspectorContent").replaceChildren();
+    }
     readingAnswerId = id;
     renderReadingMargin();
     document.getElementById("q_ans_" + id)?.focus({preventScroll:true});
@@ -5938,9 +5954,13 @@
 
   async function refreshLlmStatus() {
     try {
-      const res = await fetch("/api/llm_status");
-      if (res.ok) llmStatus = await res.json();
-    } catch (e) {}
+      const res = await fetch("/api/llm_status", {cache:"no-store"});
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      llmStatus = await res.json();
+    } catch (e) {
+      showToast(`Could not check model status: ${e.message}`);
+      return;
+    }
     if (inspectorTab === "partner") renderInspector();
   }
 
@@ -6080,6 +6100,13 @@
     }
   }
 
+  function fillLocalOllamaSettings(button) {
+    document.getElementById("llmBaseUrlInput").value = LOCAL_OLLAMA.baseUrl;
+    document.getElementById("llmModelInput").value = LOCAL_OLLAMA.model;
+    document.getElementById("llmApiKeyInput").value = "";
+    button.parentElement.querySelector("[role=status]").textContent = "Local Ollama settings filled in. Click Save & Probe to connect.";
+  }
+
   async function saveLlmSettingsFromUi() {
     const base_url = document.getElementById("llmBaseUrlInput")?.value.trim();
     const model = document.getElementById("llmModelInput")?.value.trim();
@@ -6088,21 +6115,24 @@
     const apiKeyEl = document.getElementById("llmApiKeyInput");
     const api_key = apiKeyEl ? apiKeyEl.value.trim() : "";
     const payload = { model, provider, routine_model };
-    if (provider !== "vscode_bridge") payload.base_url = base_url;
+    if (provider === "local_vllm") payload.base_url = base_url || LOCAL_OLLAMA.baseUrl;
     if (api_key) {
       payload.api_key = api_key;
       apiKeyEl.value = "";
     }
-    const res = await fetch("/api/llm_settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/llm_settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       llmStatus = await res.json();
       const provName = llmProvName(llmStatus.config.provider);
       showToast(llmStatus.online ? `✓ Connected to ${provName}: ${llmStatus.config.model}` : `Saved settings (${provName} offline)`);
       renderInspector();
+    } catch (e) {
+      showToast(`Could not save and probe model settings: ${e.message}`);
     }
   }
 
@@ -6125,6 +6155,7 @@
         })
       });
       const out = await res.json();
+      if (out.export_warning) showToast(out.export_warning);
       if (out.questions) {
         b.questions = out.questions;
         b.removed_questions = out.removed_questions || b.removed_questions || [];
@@ -6254,7 +6285,9 @@
       if (b !== getActiveBlock()) return;
       renderActiveCard();
       renderInspector();
-      if (action === "remove") {
+      if (out.export_warning) {
+        showToast(out.export_warning);
+      } else if (action === "remove") {
         showToast("🗑 Removed unnecessary question from saved options (can restore below)");
       } else if (action === "restore") {
         showToast("↺ Restored question option to active list!");
@@ -7203,6 +7236,8 @@
       const copilotModels = (llmStatus && llmStatus.copilot_models) || [];
       const isCopilot = cfg.provider === "vscode_bridge";
       const isOpenRouter = cfg.provider === "openrouter";
+      const isLocal = !isCopilot && !isOpenRouter && cfg.provider !== "chatgpt";
+      const connectionError = llmStatus?.error || (isCopilot ? llmStatus?.copilot_error : "");
       if (!cgStatus) refreshChatgpt();
       let diag = { calls: [], quality_mode: "fast" };
       try {
@@ -7233,10 +7268,11 @@
           <div style="font-weight:800;font-size:13px;color:var(--accent-dark);">5. Model Connection (Switch Local vLLM &amp; VS Code GitHub Copilot)</div>
           <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span class="badge ${llmStatus && llmStatus.vllm_online ? 'verified' : 'unreviewed'}">Local model: ${llmStatus && llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
-              <span class="badge ${llmStatus && llmStatus.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot: ${llmStatus && llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
+              <span class="badge ${llmStatus?.vllm_online ? 'verified' : 'unreviewed'}">Local model: ${llmStatus?.vllm_online == null ? 'Not checked' : llmStatus.vllm_online ? 'Online' : 'Offline'}</span>
+              <span class="badge ${llmStatus?.copilot_online ? 'verified' : 'unreviewed'}">VS Code Copilot: ${llmStatus?.copilot_online == null ? 'Not checked' : llmStatus.copilot_online ? `Online (${copilotModels.length} models)` : 'Offline'}</span>
             </div>
-            ${(llmStatus?.error || llmStatus?.copilot_error) ? `<div role="status">${escapeHtml(llmStatus.error || llmStatus.copilot_error)}</div>` : ""}
+            ${connectionError ? `<div role="status">${escapeHtml(llmProvName(cfg.provider))}: ${escapeHtml(connectionError)}
+              ${isLocal && /\b401\b/.test(connectionError) ? `<p>The configured endpoint rejected the credentials. If Ollama runs on the same machine as Cowriter, choose <strong>Use local Ollama defaults</strong> below. For a shared server, check its URL and API key.</p>` : ""}</div>` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Active LLM Backend:</label>
               <select id="llmProviderSelect" style="width:100%;margin-top:3px;" onchange="quickSwitchLlmBackend(this.value)">
@@ -7269,9 +7305,13 @@
               </div>
             ` : ""}
             <div>
-              <label style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local vLLM'}):</label>
-              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" ${isCopilot ? 'readonly' : ''} value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8003/v1' : 'http://127.0.0.1:11434/v1'))}" />
+              <label for="llmBaseUrlInput" style="font-weight:700;color:var(--muted);">OpenAI-Compatible Base URL (${isCopilot ? 'VS Code Copilot Bridge' : 'Local model'}):</label>
+              <input id="llmBaseUrlInput" style="width:100%;margin-top:3px;" ${isCopilot ? 'readonly' : ''} value="${escapeHtml(cfg.base_url || (isCopilot ? 'http://127.0.0.1:8003/v1' : LOCAL_OLLAMA.baseUrl))}" />
               ${isCopilot ? '<small>Uses the bridge address registered by VS Code unless COPILOT_BRIDGE_URL is set.</small>' : ''}
+              ${isLocal ? `<p><button type="button" onclick="fillLocalOllamaSettings(this)">Use local Ollama defaults</button>
+                <small role="status"></small></p>
+                <small>For Ollama running on the same machine as Cowriter, use <code>${LOCAL_OLLAMA.baseUrl}</code> and leave the API key field blank.
+                  If Ollama is not running, start it first. If the model is missing, run <code>ollama pull ${LOCAL_OLLAMA.model}</code>.</small>` : ""}
             </div>
             ${(!isCopilot && cfg.provider !== "openrouter" && cfg.provider !== "chatgpt") ? `
             <div>
@@ -7384,6 +7424,8 @@
         closeSideBySideComparison();
       } else if (inspectorTab === "pdf" && pdfFullWindow) {
         togglePdfFullWindow();
+      } else if (e.target.closest?.("#readingMargin")) {
+        closeReadingMargin();
       } else if (!document.getElementById("inspectorPane").classList.contains("collapsed")) {
         closeInspector();
       }
@@ -7414,6 +7456,67 @@
       document.addEventListener("scroll", scheduleFigurePreviews, {capture:true, passive:true});
     });
   }
+  function installManuscriptResize() {
+    const divider = document.getElementById("manuscriptResize");
+    const workspace = divider.parentElement, inspector = document.getElementById("inspectorPane");
+    const outline = workspace.querySelector(".outline-pane");
+    const key = "cowriter_manuscript_split";
+    let preference = Number(localStorage.getItem(key)) || null;
+    let drag = null;
+    const available = () => workspace.clientWidth - outline.offsetWidth - divider.offsetWidth;
+    const current = () => (available() - inspector.offsetWidth) / available();
+    const clamp = value => {
+      const minimum = Math.min(0.5, 320 / available());
+      return Math.min(1 - minimum, Math.max(minimum, value));
+    };
+    const percent = value => Math.round(value * 100);
+    function render() {
+      if (!divider.offsetWidth) return;
+      if (preference === null) workspace.style.removeProperty("--resized-tool-width");
+      else workspace.style.setProperty("--resized-tool-width", `${available() * (1 - clamp(preference))}px`);
+      divider.setAttribute("aria-valuemin", percent(clamp(0)));
+      divider.setAttribute("aria-valuemax", percent(clamp(1)));
+      divider.setAttribute("aria-valuenow", percent(current()));
+      divider.setAttribute("aria-valuetext", `${percent(current())}% manuscript`);
+    }
+    function save() {
+      if (preference === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, preference);
+    }
+    function reset() { preference = null; render(); save(); }
+    divider.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      drag = {x:event.clientX, width:current(), moved:false};
+      divider.setPointerCapture(event.pointerId);
+      divider.focus({preventScroll:true});
+    });
+    divider.addEventListener("pointermove", event => {
+      if (!drag || !divider.hasPointerCapture(event.pointerId) || !divider.offsetWidth) return;
+      const delta = event.clientX - drag.x;
+      if (!delta && !drag.moved) return;
+      drag.moved = true;
+      preference = clamp(drag.width + delta / available());
+      render();
+    });
+    divider.addEventListener("lostpointercapture", () => {
+      if (drag?.moved) save();
+      drag = null;
+    });
+    divider.addEventListener("dblclick", reset);
+    divider.addEventListener("keydown", event => {
+      const next = {ArrowLeft:current() - 0.05, ArrowRight:current() + 0.05, Home:0, End:1};
+      if (!Object.hasOwn(next, event.key) && event.key !== "Enter") return;
+      event.preventDefault();
+      if (event.key === "Enter") return reset();
+      preference = clamp(next[event.key]);
+      render();
+      save();
+    });
+    const observer = new ResizeObserver(render);
+    for (const element of [workspace, outline, divider]) observer.observe(element);
+  }
+
+  installManuscriptResize();
   document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");
   setFocusTheme(localStorage.getItem("phd_refiner_focus_palette") || "continuity");
   RefinerUX.install();

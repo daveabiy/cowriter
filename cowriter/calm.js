@@ -291,6 +291,7 @@ window.RefinerUX = (() => {
       if (live) { live.answer = text; live.answer_revision = revision; }
       setAnswerStatus(qid, record.state === "saved" ? "Answer saved" : "Newer answer draft · save again");
       if (!silent) message("Answer saved. Your thesis text was not changed.");
+      if (out.export_warning) message(out.export_warning);
       return record.state === "saved";
     } catch (error) {
       record.state = error.status === 409 ? "conflict" : "local";

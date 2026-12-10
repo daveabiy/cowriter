@@ -91,10 +91,16 @@ The [Tufte CSS](https://edwardtufte.github.io/tufte-css/) inspiration is limited
 reading typography and integrated evidence; no external stylesheet or fonts are
 required.
 
-Sentence question markers open a right-hand reading margin sharing the manuscript's
-scroll. Figures and captions stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
+Selecting a sentence or question marker opens a reading margin without closing
+AI Review, LaTeX Source, or another open tool. The margin shares the manuscript's
+scroll and appears below the sentence when space is tight. Figures and captions
+stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
 the saved answer folds under the question without changing the manuscript.
-Only one answer editor opens at a time; switching tools retains its recovery draft.
+On desktop, drag the divider next to an open tool to adjust the manuscript width.
+You can also focus it with Tab and use Left or Right. Double-click or press Enter
+on the divider to restore the default. Cowriter remembers the split in your browser.
+If AI Review already shows the answer editor, **Answer** focuses it instead of
+opening a second copy. Switching tools retains the recovery draft.
 **AI Review** opens with **Review questions**. Choose a built-in perspective or
 select **Personalized** next to **Editor**, write what you want Cowriter to ask
 about, and select **Generate personalized questions**. Cowriter sends your
@@ -111,15 +117,60 @@ toolbar count tracks saved cross-passage questions, not daily review progress.
 
 ![Project review with a question grouped under its source file](images/current-project-review.png)
 
+For a targeted scientific review, select a sentence in a saved paragraph and
+choose **Trace evidence** in the reading margin. Cowriter checks a small set of
+related excerpts using your configured vLLM-compatible endpoint or OpenRouter.
+It saves at most one question in **Project review**, with a collapsed evidence
+trail beside the sentence. Relationships are inferred, not proof of scientific
+dependence. If the selected excerpts do not support a question, none is saved.
+
+**Question tone** changes the framing, not the saved question or its evidence.
+Neutral, Direct, Supportive, and Socratic work without a model call. **Custom
+prompt… → Apply tone** sends only the instructions you enter and asks the model
+to select the closest framing. Do not include manuscript excerpts in that field.
+
+In **Project review**, record an answer with its scope and confirm, reject,
+or correct the proposed relationship. A correction records your relationship
+type and scope without changing the linked passages, and keeps prior decisions
+and answers in **Decision history**. An answer is not manuscript verification.
+If an evidence paragraph moves but can be uniquely located in the same heading
+scope, its link follows it. If reviewed evidence changes or becomes ambiguous,
+the old trace shows **Needs recheck** and retains its answer. Select the current
+sentence and trace it again; old answers are not applied automatically to new
+evidence. Symbol definitions found in the LaTeX are matched within the formula's
+section or an enclosing section, not by symbol spelling across the project.
+
 **Generation options** is optional: only **Generate questions** sends evidence
 excerpts. Cross-passage questions keep both source links, and the author can
-confirm or reject proposed relationships. Generation requires a vLLM-compatible endpoint or OpenRouter;
-ChatGPT account sign-in and the VS Code bridge do not enforce this output limit.
+confirm or reject proposed relationships. Cross-passage generation and **Trace
+evidence** require a local OpenAI-compatible endpoint (such as Ollama or vLLM)
+or OpenRouter. **Continue with ChatGPT** can generate passage questions in
+**AI Review**, but its sign-in connection does not expose the output cap
+required for these bounded workflows. The VS Code bridge is also excluded
+from bounded runs. Cowriter does not silently switch providers.
+The run compares related claims, assumptions, and parameter choices in saved
+LaTeX, including nested literal `\input`, `\include`, and `\subfile` targets.
+Duplicate labels do not resolve to a unique passage, and Cowriter does not run
+TeX to expand custom macros. If an include is missing or a file is unreadable,
+the run reports partial coverage and skips reference-based comparisons. A shared
+reference or a different parameter value only proposes a comparison; it does
+not establish scientific support or a contradiction.
 Project review allows up to 96,000 estimated input and 16,000 reserved output
 tokens per run for the local endpoint, versus 32,000 and 7,200 for OpenRouter.
 The default per-request context ceilings are 16,384 and 8,192 respectively.
 Set `COWRITER_THESIS_REVIEW_CONTEXT_TOKENS` to your server's actual context
 window if it is smaller. Passage review is unchanged.
+See the [Phase 4 evaluation protocol](scientific-review-evaluation.md) for a
+controlled comparison of passage questions and evidence tracing.
+
+To share saved review questions, open **Project review → Share questions with
+Git → Export now**. Cowriter writes `cowriter-questions.json` in the LaTeX
+project root with questions, saved answers, and relative source locations.
+**Enable auto-export** to refresh it when questions are generated or answers
+are saved. Review the diff before committing and pushing, especially on a
+public remote. Disabling auto-export leaves the existing file in place.
+This one-way snapshot does not import questions from Git, sync review state,
+or serve as input to the Phase 4 evaluator.
 
 For a Figure block, **Figure review** below the caption opens **Tools → Figures**
 without calling a model. Select **Analyze Figure & Caption** to get clarifying
@@ -428,10 +479,12 @@ the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
    COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
    ```
 
-   Open **Models & Activity** and select **Local model**. If the
-   project has older settings saved, set the base URL to
-   `http://127.0.0.1:11434/v1` and the model ID to `qwen2.5:1.5b`.
-   Leave the API key field blank and click **Save & Probe**. When the local
+   Open **Models & Activity** and select **Local model**. Click
+   **Use local Ollama defaults** to fill in `http://127.0.0.1:11434/v1`
+   and `qwen2.5:1.5b` without saving. Leave the API key field blank and
+   click **Save & Probe**. This address is for Ollama running on the same
+   machine as Cowriter. For a shared server, use its own URL and API key;
+   a **401 Unauthorized** means that endpoint rejected the credentials. When the local
    model shows **Online**, select a paragraph and request a question in
    **AI Review**.
 
@@ -673,7 +726,7 @@ git -C ~/cowriter-projects/<project-id> push origin main
 ## Privacy, Security & Backups
 
 - **Localhost by default:** Cowriter binds strictly to `127.0.0.1`.
-- **Clean Git repo:** Review states, questions, chat logs, and rolling backups are stored in `~/.cowriter/<project>-<hash>/`, never inside your thesis folder.
+- **Private working state:** Review state, the question store, chat logs, and backups stay in `~/.cowriter/<project>-<hash>/`. The optional `cowriter-questions.json` export is a separate, Git-trackable project file.
 - **Safe line-range saves & conflict checks:** Before saving, Cowriter verifies the file hasn't changed on disk since you loaded it. If it has, it asks before overwriting.
 - **Automatic rolling backups:** Every save creates a timestamped backup in `~/.cowriter/<project>-<hash>/state/backups/` named `YYYYMMDD_HHMMSS__<path with / replaced by __>` (keeping the newest 50 per file). To restore one, copy it over the file in your project.
 - **Where your text goes:** When you request AI assistance, Cowriter sends the task

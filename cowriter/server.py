@@ -501,14 +501,77 @@ class WritingTaskError(ValueError):
         self.status = status
 
 
+REVIEW_EXPORT_FILE = "cowriter-questions.json"
+
+
+def _passage_review_inventory(state):
+    files = dict.fromkeys(path for chapter in discover_thesis_structure() for path in chapter["files"])
+    return [
+        {"id": question.get("id"), "question": question["question"], "answer": question.get("answer") or "",
+         "pinned": bool(question.get("pinned")), "category": question.get("category") or "Passage review",
+         "sources": [{"file": file, "section": block["section"], "start_line": block["start_line"],
+                      "end_line": block["end_line"], "quote": block["content"]}]}
+        for file in files for block in parse_tex_into_blocks(file, state)
+        for question in block["questions"] if question.get("question")
+    ]
+
+
+def _export_review_questions(state, *, automatic=False):
+    if automatic and not state.get("auto_export_questions"):
+        return {}
+    try:
+        target = THESIS_ROOT / REVIEW_EXPORT_FILE
+        if target.is_symlink():
+            raise ValueError("The export destination must not be a symbolic link.")
+        previous = None
+        if target.exists():
+            previous = target.read_text(encoding="utf-8")
+            existing = json.loads(previous)
+            if (not isinstance(existing, dict) or existing.get("format") != "cowriter-review-questions"
+                    or existing.get("version") != 1):
+                raise ValueError("The destination already contains a file that is not a Cowriter export.")
+        cache = {}
+        comparisons = [_refresh_trace(q, lambda file: _trace_source_nodes(THESIS_ROOT, cache, file))
+                       for q in state.get("thesis_review_questions", [])
+                       if not q["dismissed"] and q.get("relationship") != "rejected"]
+        rows = []
+        for kind, questions in (("passage", _passage_review_inventory(state)), ("cross-passage", comparisons)):
+            for q in questions:
+                row = {"id": q.get("id"), "kind": kind, "question": q["question"], "answer": q.get("answer") or "",
+                       "sources": [{key: ref[key] for key in ("file", "section", "start_line", "end_line") if key in ref}
+                                   for ref in q["sources"]]}
+                if q.get("answer_scope"):
+                    row["answer_scope"] = q["answer_scope"]
+                if q.get("needs_recheck"):
+                    row["needs_recheck"] = True
+                rows.append(row)
+        rows.sort(key=lambda row: (row["sources"][0]["file"], row["sources"][0]["start_line"],
+                                   row["kind"], row["id"] or ""))
+        payload = {"format": "cowriter-review-questions", "version": 1, "questions": rows}
+        text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+        if text != previous:
+            _write_text_atomic(target, text)
+        return {"path": REVIEW_EXPORT_FILE, "count": len(rows)}
+    except (OSError, ValueError) as error:
+        logger.warning("Could not export review questions: %s", error)
+        return {"error": f"Could not export {REVIEW_EXPORT_FILE}: {error}"}
+
+
+def _unindexed_includes(path, file, text, root, files):
+    return [f"{file}: {target}" for target, found in _tex_includes(text, path, root)
+            if not found or found.relative_to(root).as_posix() not in files]
+
+
 def _run_thesis_review(run, files, root, config, limits):
     try:
-        nodes, hashes, excluded = [], {}, []
+        root = root.resolve()
+        nodes, indexed_files, hashes, excluded, unresolved = [], {}, {}, [], []
         for file, chapter in files.items():
             if run["stop"]:
                 return
             try:
-                text = _read_text_exact(_resolve_within(root, file))
+                path = _resolve_within(root, file)
+                text = _read_text_exact(path)
                 digest = hashlib.sha256(text.encode()).hexdigest()
                 indexed = thesis_review.index(file, chapter, digest, text)
             except (OSError, UnicodeError, ValueError) as error:
@@ -516,12 +579,15 @@ def _run_thesis_review(run, files, root, config, limits):
                 logger.warning("Whole-thesis review could not index %s: %s", file, error)
                 continue
             hashes[file] = digest
+            indexed_files[file] = indexed
             nodes.extend(indexed)
+            unresolved.extend(_unindexed_includes(path, file, text, root, files))
             with STATE_LOCK:
                 run["indexed"] += 1
-        queue, total = thesis_review.candidates(nodes)
+        partial = bool(excluded or unresolved)
+        queue, total = thesis_review.candidates(nodes, partial=partial)
         with STATE_LOCK:
-            run.update(candidates=total, excluded=excluded, phase="Comparing passages")
+            run.update(candidates=total, excluded=excluded, unresolved=unresolved, phase="Comparing passages")
         while queue:
             with STATE_LOCK:
                 if run["stop"] or run["project"] != repository_id():
@@ -531,17 +597,17 @@ def _run_thesis_review(run, files, root, config, limits):
                     break
                 pairs = [queue.pop(0)]
                 input_limit = min(limits["call_input"], limits["input"] - run["input"])
-                request = thesis_review.messages(pairs)
+                request = thesis_review.messages(pairs, partial=partial)
                 estimate = thesis_review.estimated_tokens(request)
                 if estimate > input_limit:
-                    request = thesis_review.messages(pairs, compact=True)
+                    request = thesis_review.messages(pairs, compact=True, partial=partial)
                     estimate = thesis_review.estimated_tokens(request)
                 if estimate > input_limit:
                     run["skipped"] += 1
                     continue
                 # Batch only when a neighboring comparison shares an excerpt.
                 if queue and {p["id"] for p in pairs[0][1:]} & {p["id"] for p in queue[0][1:]}:
-                    combined = thesis_review.messages(pairs + [queue[0]])
+                    combined = thesis_review.messages(pairs + [queue[0]], partial=partial)
                     if thesis_review.estimated_tokens(combined) <= input_limit:
                         pairs.append(queue.pop(0))
                         request, estimate = combined, thesis_review.estimated_tokens(combined)
@@ -569,23 +635,27 @@ def _run_thesis_review(run, files, root, config, limits):
                         run["reported"][key] = run["reported"].get(key, 0) + usage[key]
                 run["checked"] += len(pairs)
                 run["invalid"] += len(parsed) - len(items)
+                dependencies = list({ref["id"]: ref for _, a, b in pairs for ref in (a, b)}.values())
+                try:
+                    current = all(hashlib.sha256(_read_text_exact(_resolve_within(root, file)).encode()).hexdigest()
+                                  == hashes[file] for file in {ref["file"] for ref in dependencies})
+                except (OSError, UnicodeError, ValueError):
+                    current = False
                 for item in items:
                     if run["added"] >= limits["questions"]:
                         break
-                    try:
-                        current = all(hashlib.sha256(_read_text_exact(_resolve_within(root, source["file"])).encode()).hexdigest()
-                                      == hashes[source["file"]] for source in item["sources"])
-                    except (OSError, UnicodeError, ValueError):
-                        current = False
                     if not current:
                         run["stale"] += 1
                         continue
                     with state_transaction(strict=True) as state:
                         questions = state.setdefault("thesis_review_questions", [])
-                        if any(thesis_review.identity(q) == thesis_review.identity(item) for q in questions):
+                        if any(thesis_review.identity(q) == thesis_review.identity(item)
+                               and not _refresh_trace(q, lambda file: indexed_files.get(file, [])).get("needs_recheck")
+                               for q in questions):
                             continue
                         item.update(id=uuid.uuid4().hex, answer="", revision=0, pinned=False, dismissed=False,
-                                    relationship="inferred", provenance={"provider": config["provider"],
+                                    relationship="inferred", trace_dependencies=dependencies,
+                                    partial_index=partial, answer_scope="", history=[], provenance={"provider": config["provider"],
                                     "model": config["model"], "prompt_version": thesis_review.VERSION})
                         questions.append(item)
                     run["added"] += 1
@@ -596,25 +666,200 @@ def _run_thesis_review(run, files, root, config, limits):
             run["failed"] += 1
     finally:
         with STATE_LOCK:
+            if run["added"] and run["project"] == repository_id():
+                run["export_warning"] = _export_review_questions(load_state(strict=True), automatic=True).get("error")
             run["phase"] = ("Stopped" if run["stop"] else "Failed" if run["failed"] and not run["checked"] else
-                            "Partial" if run["excluded"] or run["checked"] < run["candidates"] or
+                            "Partial" if run["excluded"] or run["unresolved"] or run["checked"] < run["candidates"] or
                             run["invalid"] or run["stale"] or run["failed"] else "Completed")
             run["running"] = False
+
+
+def _trace_source_nodes(root, cache, file):
+    if file not in cache:
+        try:
+            text = _read_text_exact(_resolve_within(root, file))
+        except (OSError, UnicodeError, ValueError):
+            cache[file] = []
+        else:
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            cache[file] = thesis_review.index(file, file, digest, text)
+    return cache[file]
+
+
+def _refresh_trace(item, nodes_for):
+    if "trace_dependencies" not in item and "trace_key" not in item:
+        return item
+    def attach(ref):
+        return thesis_review.reattach(ref, nodes_for(ref["file"]))
+
+    sources = [attach(ref) for ref in item["sources"]]
+    stale = any(ref is None for ref in sources) or any(
+        attach(ref) is None for ref in item.get("trace_dependencies", []))
+    return {**item, "sources": [current or saved for current, saved in zip(sources, item["sources"])],
+            "needs_recheck": stale}
+
+
+def trace_scientific_claim(body):
+    file = _task_text(body.get("file"), 1000, "Source file", required=True)
+    quote = _task_text(body.get("quote"), 1500, "Selected claim", required=True)
+    with STATE_LOCK:
+        project, root = repository_id(), THESIS_ROOT.resolve()
+        if body.get("project") != project:
+            raise SourceConflictError({"file": file})
+        state = load_state(strict=True)
+        cards = parse_tex_into_blocks(file, state)
+        card = next((b for b in cards if b["id"] == body.get("block") and b["content_hash"] == body.get("hash")), None)
+        if card is None or card["content"].count(quote) != 1:
+            raise ValueError("Select a unique sentence in the current saved passage.")
+        files = {path: chapter["id"] for chapter in discover_thesis_structure() for path in chapter["files"]}
+        config = get_effective_llm_config()
+    if file not in files:
+        raise ValueError("The selected passage is not in the discovered manuscript.")
+    nodes, hashes, excluded, indexed, unresolved = [], {}, [], {}, []
+    for path, chapter in files.items():
+        try:
+            full_path = _resolve_within(root, path)
+            text = _read_text_exact(full_path)
+        except (OSError, UnicodeError, ValueError):
+            excluded.append(path)
+            continue
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        hashes[path] = digest
+        indexed[path] = thesis_review.index(path, chapter, digest, text)
+        nodes.extend(indexed[path])
+        unresolved.extend(_unindexed_includes(full_path, path, text, root, files))
+    active = [n for n in nodes if n["file"] == file and n["kind"] == "paragraph"
+              and card["start_line"] <= n["start_line"] <= n["end_line"] <= card["end_line"]
+              and n["text"].count(quote) == 1]
+    if len(active) != 1:
+        raise ValueError("Select one complete sentence inside a saved paragraph.")
+    limits, _ = thesis_review.budget(config["provider"], os.environ.get("COWRITER_THESIS_REVIEW_CONTEXT_TOKENS"))
+    partial = bool(excluded or unresolved)
+    pairs, request = thesis_review.trace_packets(active[0], quote, nodes, limits["call_input"], partial=partial)
+    result = {"question": None, "checked": 0, "excluded": excluded, "unresolved": unresolved}
+    checked_files = {s["file"] for _, a, b in pairs for s in (a, b)}
+    dependencies = list({ref["id"]: ref for _, a, b in pairs for ref in (a, b)}.values())
+
+    def reusable(questions):
+        for q in reversed(questions):
+            if "trace_key" not in q or q.get("target_quote") != quote or bool(q.get("partial_index")) != partial:
+                continue
+            current = _refresh_trace(q, lambda path: indexed.get(path, []))
+            ref = current["sources"][0]
+            if (not current["needs_recheck"] and ref["file"] == file and
+                    ref["start_line"] == active[0]["start_line"] and
+                    ref["quote"] == active[0]["text"]):
+                return current
+        return None
+
+    def verify_snapshot():
+        if project != repository_id():
+            raise SourceConflictError({"file": file})
+        for path in checked_files:
+            try:
+                text = _read_text_exact(_resolve_within(root, path))
+            except (OSError, UnicodeError, ValueError) as error:
+                raise SourceConflictError({"file": path}) from error
+            if hashlib.sha256(text.encode()).hexdigest() != hashes[path]:
+                raise SourceConflictError({"file": path})
+
+    with STATE_LOCK:
+        prior = reusable(load_state(strict=True).get("thesis_review_questions", []))
+        if prior:
+            checked_files.update(ref["file"] for ref in prior["sources"] + prior.get("trace_dependencies", []))
+        verify_snapshot()
+        if not any(b["id"] == card["id"] and b["content_hash"] == card["content_hash"]
+                   for b in parse_tex_into_blocks(file, load_state(strict=True))):
+            raise SourceConflictError({"file": file})
+    if prior:
+        return {**result, "question": None if prior["dismissed"] or prior["relationship"] == "rejected" else prior,
+                "checked": prior.get("trace_checked", len(pairs))}
+    if not request:
+        return result
+    trace_key = hashlib.sha256(json.dumps(request, ensure_ascii=False).encode()).hexdigest()
+    if config["provider"] not in ("local_vllm", "openrouter") or not config["model"]:
+        raise ValueError("Trace evidence needs a vLLM-compatible endpoint or OpenRouter to enforce its output limit.")
+    raw = call_local_llm(request, temperature=0.2, max_tokens=limits["call_output"],
+                         task="thesis_review", prompt_version="evidence-trace-v1", bounded_config=config)
+    parsed = _extract_json_from_llm(raw)
+    if isinstance(parsed, dict) and "questions" in parsed:
+        parsed = parsed["questions"]
+    if not isinstance(parsed, list) or len(parsed) > 1:
+        raise ValueError("Expected one grounded question or an empty list. No question was saved.")
+    items = thesis_review.accepted(parsed, pairs)
+    if parsed and not items:
+        raise ValueError("The model did not return a question with valid evidence links.")
+    result["checked"] = len(pairs)
+    with STATE_LOCK:
+        verify_snapshot()
+        if not items:
+            return result
+        item = items[0]
+        item.update(id=uuid.uuid4().hex, answer="", revision=0, pinned=False, dismissed=False, relationship="inferred",
+                    trace_key=trace_key, target_quote=quote, evidence_hashes={path: hashes[path] for path in checked_files},
+                    trace_dependencies=dependencies, trace_checked=len(pairs), history=[], answer_scope="",
+                    partial_index=partial,
+                    provenance={"provider": config["provider"], "model": config["model"], "prompt_version": "evidence-trace-v1"})
+        with state_transaction(strict=True) as state:
+            questions = state.setdefault("thesis_review_questions", [])
+            prior = reusable(questions)
+            if prior is None:
+                questions.append(item)
+                result["question"] = item
+            else:
+                checked_files.update(ref["file"] for ref in prior["sources"] + prior.get("trace_dependencies", []))
+                verify_snapshot()
+                if not prior["dismissed"] and prior["relationship"] != "rejected":
+                    result["question"] = prior
+        if result["question"] is item:
+            result["export_warning"] = _export_review_questions(state, automatic=True).get("error")
+    return result
+
+
+def custom_trace_tone(body):
+    instruction = _task_text(body.get("instruction"), 500, "Tone prompt", required=True)
+    with STATE_LOCK:
+        if body.get("project") != repository_id():
+            raise SourceConflictError({"file": ""})
+        config = get_effective_llm_config()
+    if config["provider"] not in ("local_vllm", "openrouter") or not config["model"]:
+        raise ValueError("Custom tone needs a vLLM-compatible endpoint or OpenRouter.")
+    request = [{"role": "system", "content": "Choose the closest framing style. Return only one word: "
+                "neutral, direct, supportive, or socratic. If the request changes the question's meaning, choose neutral."},
+               {"role": "user", "content": instruction}]
+    limits, _ = thesis_review.budget(config["provider"], os.environ.get("COWRITER_THESIS_REVIEW_CONTEXT_TOKENS"))
+    if thesis_review.estimated_tokens(request) > limits["call_input"]:
+        raise ValueError("The tone prompt exceeds the configured context limit. Shorten it and try again.")
+    style = call_local_llm(request, temperature=0, max_tokens=32, task="thesis_review",
+                           prompt_version="trace-tone-v1", bounded_config=config).strip().lower()
+    if style not in thesis_review.TONE_LEADS:
+        raise ValueError("The model did not select a supported framing. The question is unchanged.")
+    return {"tone": style}
 
 
 def thesis_review_request(body):
     global _thesis_review_run
     action = body.get("action")
+    if action == "trace":
+        return trace_scientific_claim(body)
+    if action == "trace_tone":
+        return custom_trace_tone(body)
     with STATE_LOCK:
         project = repository_id()
         if body.get("project") != project:
             raise SourceConflictError({"file": ""})
+        source_cache = {}
+
+        def nodes_for(file):
+            return _trace_source_nodes(THESIS_ROOT, source_cache, file)
+
         config = get_effective_llm_config()
         limits, context_limit = thesis_review.budget(config["provider"], os.environ.get("COWRITER_THESIS_REVIEW_CONTEXT_TOKENS"))
         supported = config["provider"] in ("local_vllm", "openrouter") and bool(config["model"])
         run = _thesis_review_run
         if run and run["project"] != project:
             run = None
+        exported = {}
         if action == "start" and any(key in body and body[key] != config[field]
                                      for key, field in (("expected_provider", "provider"), ("expected_model", "model"))):
             raise ValueError("The selected model changed. Refresh the review before generating questions.")
@@ -623,7 +868,7 @@ def thesis_review_request(body):
         if action == "start" and (not run or not run["running"]):
             files = {path: chapter["id"] for chapter in discover_thesis_structure() for path in chapter["files"]}
             run = {"project": project, "running": True, "stop": False, "phase": "Indexing",
-                   "files": len(files), "indexed": 0, "excluded": [], "candidates": 0, "checked": 0,
+                   "files": len(files), "indexed": 0, "excluded": [], "unresolved": [], "candidates": 0, "checked": 0,
                    "skipped": 0, "failed": 0, "stale": 0, "invalid": 0, "input": 0, "output": 0,
                    "added": 0, "calls": 0, "reported": {}, "error": "", "model": config["model"]}
             _thesis_review_run = run
@@ -633,38 +878,62 @@ def thesis_review_request(body):
             if run and run["running"]:
                 run["stop"] = True
                 run["phase"] = "Stopping"
-        elif action in ("answer", "pin", "dismiss", "confirm", "reject"):
+        elif action in ("answer", "pin", "dismiss", "confirm", "reject", "correct"):
             with state_transaction(strict=True) as state:
                 item = next((q for q in state.get("thesis_review_questions", [])
                              if q["id"] == body.get("id") and not q["dismissed"]), None)
                 if not item or item["revision"] != body.get("revision"):
                     raise ValueError("The question changed. Reload the review before editing it.")
+                is_trace = "trace_dependencies" in item or "trace_key" in item
+                if action == "correct" and not is_trace:
+                    raise ValueError("Only evidence traces support relationship corrections.")
+                if is_trace and action in ("answer", "confirm", "reject", "correct"):
+                    if _refresh_trace(item, nodes_for)["needs_recheck"]:
+                        raise ValueError("The evidence changed. Trace the current claim before recording a new decision.")
+                    item.setdefault("history", []).append({
+                        **{key: item.get(key) for key in ("revision", "answer", "answer_scope",
+                                                          "relationship", "correction")},
+                        "changed_at": _task_now(),
+                    })
                 if action == "answer":
                     item["answer"] = _task_text(body.get("answer"), 12000, "Answer")
+                    if is_trace:
+                        item["answer_scope"] = (_task_text(body.get("answer_scope", "These linked passages"),
+                                                           500, "Answer scope", required=True) if item["answer"] else "")
                 elif action == "pin":
                     item["pinned"] = not item["pinned"]
                 elif action == "dismiss":
                     item["dismissed"] = True
+                elif action == "correct":
+                    edge_type = body.get("edge_type")
+                    if edge_type not in thesis_review.EDGE_TYPES:
+                        raise ValueError("Select a relationship type.")
+                    item["correction"] = {"type": edge_type,
+                                          "scope": _task_text(body.get("edge_scope"), 500, "Relationship scope", required=True)}
+                    item["relationship"] = "corrected"
+                    item["answer"] = item["answer_scope"] = ""
                 else:
                     item["relationship"] = "confirmed" if action == "confirm" else "rejected"
                 item["revision"] += 1
-        elif action not in ("status", "start", "inventory"):
+        elif action == "set_auto_export":
+            if type(body.get("enabled")) is not bool:
+                raise ValueError("Choose whether to enable automatic question export.")
+            with state_transaction(strict=True) as state:
+                state["auto_export_questions"] = body["enabled"]
+        elif action not in ("status", "start", "inventory", "export"):
             raise ValueError("Unknown thesis review action.")
         state = load_state(strict=True)
-        questions = [q for q in state.get("thesis_review_questions", []) if not q["dismissed"]]
+        questions = [_refresh_trace(q, nodes_for) for q in state.get("thesis_review_questions", []) if not q["dismissed"]]
+        if action == "export":
+            exported = _export_review_questions(state)
+        elif action in ("answer", "dismiss", "confirm", "reject", "correct"):
+            exported = _export_review_questions(state, automatic=True)
         result = {"questions": questions, "count": len(questions), "run": dict(run) if run else None,
+                "auto_export_questions": bool(state.get("auto_export_questions")), "export_result": exported,
                 "provider": config["provider"], "model": config["model"], "supported": supported,
                 "context": context_limit, "limits": limits}
         if action == "inventory":
-            files = dict.fromkeys(path for chapter in discover_thesis_structure() for path in chapter["files"])
-            result["passage_questions"] = [
-                {"id": question.get("id"), "question": question["question"], "answer": question.get("answer") or "",
-                 "pinned": bool(question.get("pinned")), "category": question.get("category") or "Passage review",
-                 "sources": [{"file": file, "section": block["section"], "start_line": block["start_line"],
-                              "end_line": block["end_line"], "quote": block["content"]}]}
-                for file in files for block in parse_tex_into_blocks(file, state)
-                for question in block["questions"] if question.get("question")
-            ]
+            result["passage_questions"] = _passage_review_inventory(state)
         return result
 
 
@@ -1055,6 +1324,7 @@ def save_interview_answer(
     if block_index is not None and (type(block_index) is not int or block_index < 0):
         raise ValueError("block_index must be a non-negative integer")
     with state_transaction() as state:
+        project = repository_id()
         b_state = state.get("blocks", {}).get(block_id, {})
         questions = b_state.get("questions", [])
         question = next((q for q in questions if q.get("id") == question_id), None)
@@ -1115,7 +1385,11 @@ def save_interview_answer(
         })
     ch_id = block_id.split("/")[0] if "/" in block_id else "thesis"
     log_file = export_chapter_qa_log_markdown(ch_id, state)
+    with STATE_LOCK:
+        warning = (_export_review_questions(load_state(strict=True), automatic=True).get("error")
+                   if project == repository_id() else None)
     return {"ok": True, "block_id": block_id, "question_id": question_id,
+            "export_warning": warning,
             "answer": question["answer"], "answer_revision": revision + 1, "updated_revision": revision + 1,
             "source_hash": source_hash, "questions": questions,
             "removed_questions": b_state.get("removed_questions", []), "log_file": log_file}
@@ -1886,10 +2160,39 @@ def parse_tex_into_blocks(rel_path: str, state: Dict[str, Any]) -> List[Dict[str
     return blocks
 
 
+_LITERAL_TEX_INCLUDE = re.compile(r"^[ \t]*\\(?:input|include|subfile)[ \t]*\{([^}\n]*)\}", re.MULTILINE)
+
+
+def _tex_includes(text, parent, root):
+    for match in _LITERAL_TEX_INCLUDE.finditer(text):
+        target = match[1].strip()
+        path = resolve_include_path(target, parent, root) if target and not any(c in target for c in "\\{#%") else None
+        yield target, path if path and path.suffix == ".tex" else None
+
+
+def _expand_tex_files(root, seeds, includes):
+    files = dict.fromkeys(seeds)
+    pending = list(files)
+    for file in pending:
+        if file not in includes:
+            try:
+                path = _resolve_within(root, file)
+                includes[file] = [found.relative_to(root).as_posix()
+                                  for _, found in _tex_includes(_read_text_exact(path), path, root) if found]
+            except (OSError, UnicodeError, ValueError):
+                includes[file] = []
+        for child in includes[file]:
+            if child not in files:
+                files[child] = None
+                pending.append(child)
+    return list(files)
+
+
 def discover_thesis_structure() -> List[Dict[str, Any]]:
     """Find all chapters and their section .tex files in the workspace."""
     chapters: List[Dict[str, Any]] = []
-    input_pat = re.compile(r"^\s*\\(?:input|include)\{([^}]+)\}", re.MULTILINE)
+    root = THESIS_ROOT.resolve()
+    includes = {}
     ignored_dirs = {
         "cache", "build", "typings", "node_modules", "voices", "__pycache__",
         "bridge", "cowriter", "tests", "figures", "figures_placeholder",
@@ -1908,27 +2211,8 @@ def discover_thesis_structure() -> List[Dict[str, Any]]:
         if not (has_tex or is_ch_named):
             continue
 
-        tex_files: List[str] = []
-        main_candidates = sorted(cdir.glob("*.tex"))
-        for mc in main_candidates:
-            rel_mc = mc.relative_to(THESIS_ROOT).as_posix()
-            if rel_mc not in tex_files:
-                tex_files.append(rel_mc)
-            try:
-                content = mc.read_text(encoding="utf-8", errors="replace")
-                for im in input_pat.finditer(content):
-                    inp = im.group(1).strip()
-                    if not inp.endswith(".tex"):
-                        inp += ".tex"
-                    inp_path = THESIS_ROOT / inp
-                    if not inp_path.exists():
-                        inp_path = cdir / inp
-                    if inp_path.exists():
-                        rel_inp = inp_path.relative_to(THESIS_ROOT).as_posix()
-                        if rel_inp not in tex_files:
-                            tex_files.append(rel_inp)
-            except Exception:
-                pass
+        tex_files = [path.relative_to(THESIS_ROOT).as_posix() for path in sorted(cdir.glob("*.tex"))]
+        tex_files = _expand_tex_files(root, tex_files, includes)
 
         sec_dir = cdir / "sections"
         if sec_dir.exists():
@@ -1939,6 +2223,7 @@ def discover_thesis_structure() -> List[Dict[str, Any]]:
 
         if not tex_files:
             continue
+        tex_files = _expand_tex_files(root, tex_files, includes)
 
         todo_md_path = cdir / "TODO.md"
         todo_md = todo_md_path.read_text(encoding="utf-8", errors="replace") if todo_md_path.exists() else ""
@@ -1953,28 +2238,11 @@ def discover_thesis_structure() -> List[Dict[str, Any]]:
     # 2. Top-level / Root .tex files (e.g. main.tex, paper.tex, demo/main.tex)
     root_tex = sorted([f for f in THESIS_ROOT.glob("*.tex") if not f.name.startswith(".")])
     if root_tex:
-        doc_files: List[str] = []
         ordered_roots = sorted(
             root_tex,
             key=lambda f: (0 if f.stem.lower() in ("main", "paper", "article", "thesis") else 1, f.name)
         )
-        for rf in ordered_roots:
-            rel_rf = rf.relative_to(THESIS_ROOT).as_posix()
-            if rel_rf not in doc_files:
-                doc_files.append(rel_rf)
-            try:
-                content = rf.read_text(encoding="utf-8", errors="replace")
-                for im in input_pat.finditer(content):
-                    inp = im.group(1).strip()
-                    if not inp.endswith(".tex"):
-                        inp += ".tex"
-                    inp_path = THESIS_ROOT / inp
-                    if inp_path.exists():
-                        rel_inp = inp_path.relative_to(THESIS_ROOT).as_posix()
-                        if rel_inp not in doc_files:
-                            doc_files.append(rel_inp)
-            except Exception:
-                pass
+        doc_files = _expand_tex_files(root, [path.relative_to(THESIS_ROOT).as_posix() for path in ordered_roots], includes)
 
         root_sec_dir = THESIS_ROOT / "sections"
         if root_sec_dir.exists():
@@ -1982,6 +2250,7 @@ def discover_thesis_structure() -> List[Dict[str, Any]]:
                 rel_sf = sf.relative_to(THESIS_ROOT).as_posix()
                 if rel_sf not in doc_files:
                     doc_files.append(rel_sf)
+        doc_files = _expand_tex_files(root, doc_files, includes)
 
         if not chapters:
             chapters.append({
@@ -2984,7 +3253,7 @@ def _read_text_exact(path: Path) -> str:
 
 
 def _write_text_atomic(path: Path, text: str) -> None:
-    """Write via temp file + os.replace, keeping mode and exact line endings."""
+    """Write via temp file + os.replace, preserving an existing file's mode."""
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -2993,7 +3262,8 @@ def _write_text_atomic(path: Path, text: str) -> None:
         ) as handle:
             tmp = Path(handle.name)
             handle.write(text)
-        shutil.copymode(path, tmp)
+        if path.exists():
+            shutil.copymode(path, tmp)
         os.replace(tmp, path)
         tmp = None
     finally:
@@ -3700,9 +3970,11 @@ def probe_local_llm_models() -> Dict[str, Any]:
     else:
         online, models, err = vllm_ok, vllm_models, vllm_err
         if _uses_default_ollama(cfg, cfg["model"]):
-            if not online or cfg["model"] not in models:
+            if online and cfg["model"] not in models:
                 online = False
-                err = f"Start Ollama locally and run: ollama pull {DEFAULT_LOCAL_LLM_MODEL}"
+                err = f"Ollama is reachable but the model is missing. Run: ollama pull {DEFAULT_LOCAL_LLM_MODEL}"
+            elif not online and "HTTP Error 401" not in (err or ""):
+                err = f"Cannot reach Ollama at {DEFAULT_LOCAL_LLM_BASE_URL}. Start Ollama and click Ping. {err or ''}".strip()
         elif models and cfg["model"] not in models:
             cfg["model"] = models[0]
 
@@ -4448,6 +4720,7 @@ def generate_block_questions(
     allow_offline: bool = False,
     custom_prompt: str = "",
 ) -> Dict[str, Any]:
+    project = repository_id()
     lens_key = (lens_focus or "all").strip().lower()
     if lens_key == "personalized":
         custom_prompt = _task_text(custom_prompt, 2000, "Review prompt", required=True)
@@ -4602,6 +4875,8 @@ def generate_block_questions(
 
     # ALWAYS save questions as persistent options in `b_state["questions"]` unless the user removes them as unnecessary!
     with state_transaction() as state:
+        if project != repository_id():
+            raise SourceConflictError({"file": rel_file})
         b_state = state.setdefault("blocks", {}).setdefault(b["id"], {})
         existing_all = b_state.get("questions") or []
         removed_list = b_state.get("removed_questions") or []
@@ -4632,9 +4907,13 @@ def generate_block_questions(
         b_state["questions"] = merged
     export_chapter_qa_log_markdown(pkt["chapter_id"], state)
     save_file_questions(rel_file, merged)
+    with STATE_LOCK:
+        warning = (_export_review_questions(load_state(strict=True), automatic=True).get("error")
+                   if new_unique and project == repository_id() else None)
 
     return {
         "ok": True,
+        "export_warning": warning,
         "source": (call_meta.get("provider") or "local_vllm") if used_llm else ("heuristic" if allow_offline else "none"),
         "used_llm": used_llm,
         "llm_error": llm_error,
@@ -6502,8 +6781,12 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 rel_file = block_id.rpartition("::block_")[0] if "::block_" in block_id else ""
                 if rel_file:
                     save_file_questions(rel_file, b_state.get("questions", []) + b_state.get("removed_questions", []))
+                with STATE_LOCK:
+                    warning = (_export_review_questions(load_state(strict=True), automatic=True).get("error")
+                               if action in ("remove", "restore", "add_custom") else None)
                 self._send_json({
                     "ok": True,
+                    "export_warning": warning,
                     "action": action,
                     "questions": b_state.get("questions", []),
                     "removed_questions": b_state.get("removed_questions", []),
