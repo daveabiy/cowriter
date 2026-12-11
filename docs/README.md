@@ -344,6 +344,20 @@ ssh -L 8765:127.0.0.1:8765 user@host
 
 Then open **`http://127.0.0.1:8765`** in your local browser.
 
+From outside DESY, including when you start Cowriter in a FastX4 session, you
+can ask Cowriter to print a forwarding command through a DESY SSH jump host.
+Start Cowriter on the node hosting your project session:
+
+```bash
+COWRITER_PROJECT=/path/to/your/thesis ./run.sh --ssh-jump YOUR_DESY_USER@bastion.desy.de
+```
+
+Run the printed SSH command in a terminal on your own computer, keep it
+running, and open the printed local browser URL. If the printed destination
+hostname is unqualified, substitute the node's full hostname. Add
+`--share` when you also need direct access from the trusted cluster network.
+See [DESY's external access instructions](https://it.desy.de/services/uco/documentation/external_access).
+
 ---
 
 ## Choose & Set Up an AI Backend

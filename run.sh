@@ -4,6 +4,7 @@
 #
 # Usage: COWRITER_PROJECT=/path/to/latex/project ./run.sh [--fg] [--share] [--stop] [--restart]
 #                [--copilot|--vllm] [--port N] [--model M] [--base-url URL]
+#                [--ssh-jump [USER@]HOST]
 # Environment: see .env.example. Python: COWRITER_PYTHON (default: python3 on PATH).
 #
 # If the specified port is in use, automatically tries up to 5 random ports.
