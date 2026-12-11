@@ -572,6 +572,20 @@ class InterviewTests(unittest.TestCase):
                 self.assertIsNone(result["llm_error"])
                 self.assertEqual(self.question()["answer_revision"], 1)
 
+    def test_figure_review_targets_one_figure_inside_a_grouped_draft(self):
+        first = r"\begin{figure}\caption{First figure.}\label{fig:first}\end{figure}"
+        selected = r"\begin{figure}\caption{Selected figure.}\label{fig:selected}\end{figure}"
+        draft = f"A passage.\n{first}\n{selected}"
+        with patch.object(app, "call_local_llm", return_value="Figure review") as model:
+            result = app.analyze_figure_block(self.file, 0, draft, figure_source=selected)
+            self.assertTrue(app.analyze_figure_block(self.file, 0, draft, figure_source=selected)["cached"])
+        context = model.call_args.kwargs["messages"][1]["content"]
+        self.assertIn(selected, context)
+        self.assertNotIn(first, context)
+        self.assertEqual(result["figure_source"], selected)
+        with self.assertRaisesRegex(ValueError, "no longer in this passage"):
+            app.analyze_figure_block(self.file, 0, first, figure_source=selected)
+
     def test_structure_repository_id_uses_resolved_root(self):
         self.patch("discover_thesis_structure", return_value=[])
         status, result = self.request("/api/structure")

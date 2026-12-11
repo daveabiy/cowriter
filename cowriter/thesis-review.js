@@ -338,7 +338,7 @@ const WholeThesisReview = (() => {
         ${data.limits.call_output.toLocaleString()} reserved output tokens within a ${data.context.toLocaleString()}-token context ceiling.`}
         Images and the full manuscript are not sent.</p>` : ""}
       ${data && !data.supported ? `<p>Select a configured local endpoint, OpenRouter, or ChatGPT sign-in in
-        <button type="button" onclick="openPartnerTool('log')">Models &amp; Activity</button>.</p>` : ""}
+        <button type="button" onclick="openPartnerTool('log')">Models</button>.</p>` : ""}
       <div class="calm-actions">
         <button type="button" data-action="start" class="primary" ${!data?.supported || busy || run?.running ? "disabled" : ""}>Generate questions</button>
         ${run?.running ? `<button type="button" data-action="stop" ${busy || run.stop ? "disabled" : ""}>Stop</button>` : ""}

@@ -74,7 +74,7 @@ The runner does not supply human ratings.
 
 ### Use your ChatGPT sign-in for both workflows
 
-In **Models & Activity**, sign in with **Continue with ChatGPT**, allow plan
+In **Model**, sign in with **Continue with ChatGPT**, allow plan
 usage, and copy the exact model ID listed for your account. Then run:
 
 ```sh

@@ -817,7 +817,8 @@ window.RefinerUX = (() => {
       });
     };
     runPartnerGrammarCheck = () => partnerTask("grammar", "/api/llm_grammar", {}, (out,b) => { b.grammar_suggestions = out.suggestions || []; });
-    runPartnerFigureAnalysis = () => partnerTask("figure", "/api/llm_analyze_figure", {}, (out,b) => { b.figure_analysis = out; });
+    runPartnerFigureAnalysis = () => partnerTask("figure", "/api/llm_analyze_figure",
+      {figure_source:selectedFigureSource(getActiveBlock()) || undefined}, (out,b) => { b.figure_analysis = out; });
     sendPartnerChat = (mode = "discuss") => {
       const input = $("partnerChatInput"), text = input?.value.trim() || "";
       if (mode === "discuss" && !text) return;

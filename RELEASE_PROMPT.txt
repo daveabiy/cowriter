@@ -468,7 +468,7 @@ Do not introduce misleading names for modes that compile the same underlying doc
 
 Ensure that compilation:
 
-- Uses the intended LaTeX source.
+- Uses the intended LaTeX.
 - Resolves parent document dependencies correctly.
 - Uses the appropriate document class.
 - Resolves notation and preamble files.

@@ -214,7 +214,7 @@ anchor excerpt using existing origin conventions. On return:
 Microsoft To Do informs task selection and gentle planning here. The timer and
 break design below are Cowriter additions, not claims about Microsoft features.
 
-Offer **Start focus session** from a selected task or an unassigned session.
+Offer **Start focus** from a selected task or an unassigned session.
 Provide editable defaults of **25 minutes writing** and **5 minutes break**.
 Nothing starts automatically.
 

@@ -77,7 +77,7 @@ The top bar provides **AI Review**, **Context**, **Citations**, **PDF**, and **T
 Click an active tool again to close its right-hand panel; click a different tool
 to switch directly. This also applies to **Notes** and the choices inside **Tools**.
 Closing a panel retains unsaved drafts.
-**LaTeX Source** edits the exact active passage, sharing **Edit**'s draft
+**LaTeX** edits the exact active passage, sharing **Edit**'s draft
 and save/recovery behavior. **Show in Live Render** highlights the sentence at
 the source caret. In Live Render, select text and choose **Go to LaTeX**, or
 focus a sentence and press **Alt+Enter**, to select its source.
@@ -108,7 +108,7 @@ reading typography and integrated evidence; no external stylesheet or fonts are
 required.
 
 Selecting a sentence or question marker opens a reading margin without closing
-AI Review, LaTeX Source, or another open tool. The margin shares the manuscript's
+AI Review, LaTeX, or another open tool. The margin shares the manuscript's
 scroll and appears below the sentence when space is tight. Figures and captions
 stay in the main column. Select a marker to read its questions, choose **Answer**, then **Save answer**;
 the saved answer folds under the question without changing the manuscript.
@@ -250,7 +250,7 @@ again to close it without losing your draft. Review counts show marked content
 blocks, not writing completeness. Desktop alerts require browser permission
 and enabled reminders; Cowriter must remain open.
 
-Open **Focus session** from the manuscript (or **Writing session → Focus**)
+Open **focus** from the manuscript (or **Writing session → Focus**)
 for an unassigned timer, or choose **Focus on task** from My Day or Planned.
 Set writing and break lengths, then start explicitly. The manuscript button
 shows the countdown and reopens the timer controls. Pause and resume work
@@ -260,7 +260,7 @@ timer never completes a task for you. If you switch projects, you can keep the
 timer with the original project, pause it, or cancel the switch. Timer-end
 messages are in-app only and are not replayed after reopening the page.
 
-![A focus session started for a task, with the countdown beside manuscript navigation](images/current-focus.png)
+![A focus started for a task, with the countdown beside manuscript navigation](images/current-focus.png)
 
 Use a task's **Schedule session** to save a one-off appointment separately from
 its due date. Choose a date, local start time, and duration. The preview shows
@@ -362,10 +362,10 @@ See [DESY's external access instructions](https://it.desy.de/services/uco/docume
 
 ## Choose & Set Up an AI Backend
 
-Choose your backend and model in **Models & Activity**. Cowriter sends
+Choose your backend and model in **Model**. Cowriter sends
 model-based requests to your selected backend, including a configured vLLM
 server. “OpenAI-compatible” describes the API format; it does not mean
-requests go to OpenAI. AI Review also links to **Models & Activity**.
+requests go to OpenAI. AI Review also links to **Model**.
 
 | Backend | Best for | Cost / Privacy | Setup |
 | :--- | :--- | :--- | :--- |
@@ -378,7 +378,7 @@ requests go to OpenAI. AI Review also links to **Models & Activity**.
 
 1. Create an account and API key at [openrouter.ai](https://openrouter.ai) (Keys page; add credit for paid models).
 2. Start Cowriter and open the web UI (press `Ctrl+Shift+R` if you just updated Cowriter).
-3. Open **Models & Activity**.
+3. Open **Model**.
 4. Set *Active LLM Backend* to **OpenRouter**.
 5. Click **Log in with OpenRouter**, or paste your key into the password box and click **Save key**.
 6. Pick a model from the dropdown (for example `anthropic/claude-sonnet-4`, `openai/gpt-4o`, or `openrouter/auto`).
@@ -404,7 +404,7 @@ retention guarantee. This route surfaces authorization and usage-limit errors
 instead of switching to a paid API key.
 
 1. Install `cryptography` so Cowriter can verify the ID-token signature: `pip install cryptography`.
-2. Open **Models & Activity**, select **Continue with ChatGPT**, click **Continue with ChatGPT**, and allow plan usage.
+2. Open **Model**, select **Continue with ChatGPT**, click **Continue with ChatGPT**, and allow plan usage.
 3. Pick a model from the list. Headless launch: `./run.sh --provider chatgpt`.
 
 Credentials live in `~/.config/cowriter/chatgpt/` (override with `COWRITER_CHATGPT_DIR`) with `0700` folder / `0600` file permissions, outside your LaTeX project and Git, and are never sent to the browser, logs, or prompts. **Sign out** revokes the refresh token at OpenAI and clears local tokens.
@@ -439,7 +439,7 @@ eligible account to sign in, list models, request a question, and sign out.
    that window and complete sign-in/consent. This command can send a short
    live test prompt to GPT-4o mini; just checking status sends no prompt.
 5. Launch with `./run.sh --fg --copilot`, or choose **GitHub Copilot** in
-   **Models & Activity**. Cowriter requests GPT-4o mini by default.
+   **Model**. Cowriter requests GPT-4o mini by default.
    Model access and usage limits depend on your account. If it is unavailable,
    select a model explicitly after checking your plan.
 
@@ -518,7 +518,7 @@ the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
    COWRITER_PROJECT="$PWD/demo" ./run.sh --fg
    ```
 
-   Open **Models & Activity** and select **Local model**. Click
+   Open **Model** and select **Local model**. Click
    **Use local Ollama defaults** to fill in `http://127.0.0.1:11434/v1`
    and `qwen2.5:1.5b` without saving. Leave the API key field blank and
    click **Save & Probe**. This address is for Ollama running on the same
@@ -571,7 +571,7 @@ You can also set `MODELS_DIR` or `VLLM_MODELS_DIR` in `.env`. Both Hugging Face 
 MODEL=Qwen/Qwen3-32B TP=2 GPU=0,1 ./serve_llm.sh --share
 ```
 
-`--share` binds `0.0.0.0`, requires an API key, and creates or reuses a `0600` key file at `~/.cowriter/vllm_api_key` (never inside the repo). The key is passed via the `VLLM_API_KEY` environment variable so it stays hidden from `ps`. Colleagues point Cowriter at `http://<gpu-node>:8001/v1` and enter the key in **Models & Activity** (or in their git-ignored `.env` as `LLM_BASE_URL` and `LLM_API_KEY`). Never commit internal hostnames or API keys to Git.
+`--share` binds `0.0.0.0`, requires an API key, and creates or reuses a `0600` key file at `~/.cowriter/vllm_api_key` (never inside the repo). The key is passed via the `VLLM_API_KEY` environment variable so it stays hidden from `ps`. Colleagues point Cowriter at `http://<gpu-node>:8001/v1` and enter the key in **Model** (or in their git-ignored `.env` as `LLM_BASE_URL` and `LLM_API_KEY`). Never commit internal hostnames or API keys to Git.
 
 ---
 
@@ -626,7 +626,7 @@ Cowriter separates its **zero-dependency LaTeX parser** (`cowriter/parser/`) fro
 ```mermaid
 flowchart TB
     subgraph Storage ["📁 Local Project and State"]
-        TEX["📄 LaTeX Source<br/>(main.tex + chapters/*.tex)"]
+        TEX["📄 LaTeX<br/>(main.tex + chapters/*.tex)"]
         BIB["📚 Bibliography<br/>(references.bib)"]
         CORPUS["📑 Paper Corpus<br/>(OpenAlex CSV Exports)"]
         STATE["💾 Review State &amp; Backups<br/>(~/.cowriter/&lt;project&gt;-&lt;hash&gt;/)"]
@@ -642,7 +642,7 @@ flowchart TB
     subgraph Studio ["🖥️ Cowriter Web App (http://127.0.0.1:8765)"]
         OUTLINE["📑 Outline<br/>(Chapters &amp; Progress)"]
         FOCUS["🎯 Stepping-Stone Editor<br/>(One Card at a Time)"]
-        INSPECTOR["Right Panel<br/>(LaTeX Source, PDF, AI Review, Citations)"]
+        INSPECTOR["Right Panel<br/>(LaTeX, PDF, AI Review, Citations)"]
     end
 
     subgraph Intelligence ["🧠 Pluggable AI Backends"]

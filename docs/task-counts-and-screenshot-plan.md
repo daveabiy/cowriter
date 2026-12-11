@@ -46,7 +46,7 @@ relevant control state before capturing.
 | AI Review and anchored question | Open **AI Review** to show **Review questions**, **Personalized**, and an example saved question. Capture a separate view of a sentence marker and its reading-margin answer workflow if one frame cannot show both clearly. | Replace the old “Interview” screenshot and captions in the [root README](../README.md) and [demo walkthrough](../demo/README.md). |
 | Project review | Open **Project review** and show questions grouped by file, section/line locations, statuses, and a source link. Keep **Generation options** collapsed. | [AI Review guide](README.md) and [demo walkthrough](../demo/README.md). |
 | Figure inspection | Open a multi-panel figure, select a panel and show **Inspect figure**, the caption below, and **Figure review**. | [Demo walkthrough](../demo/README.md). |
-| Citations and model setup | Open **Citations** on a cited passage; capture **Models & Activity** separately with example settings and no secrets. | Refresh the shared citation and model screenshots in the [root README](../README.md) and [demo walkthrough](../demo/README.md). |
+| Citations and model setup | Open **Citations** on a cited passage; capture **Model** separately with example settings and no secrets. | Refresh the shared citation and model screenshots in the [root README](../README.md) and [demo walkthrough](../demo/README.md). |
 | Narrow layout | At 390 px, open **Tasks** with the count visible and a task card readable without horizontal scrolling. | [Writing session guide](README.md). |
 
 ## 3. Publish and verify

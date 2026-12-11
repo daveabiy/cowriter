@@ -8,7 +8,7 @@
   outline order without requiring review completion.
 - Refreshed the standalone LaTeX demo guide with newer screenshots,
   Jupyter Notebook to LaTeX instructions, and walkthroughs for Two-pane
-  reading, figure review, focus sessions, and linked source and previews.
+  reading, figure review, focuss, and linked source and previews.
 
 ## 0.3.0 (2026-12-10)
 
@@ -29,10 +29,10 @@
   cross-passage questions and evidence tracing.
 - Added a writing planner and a focus timer. Start or reopen a **Focus
   session** beside **Project review**, with a visible countdown while you work.
-- Moved **View** before **LaTeX Source**, separated **Restart**, and named the
+- Moved **View** before **LaTeX**, separated **Restart**, and named the
   reading sizes **Section**, **Passage**, and **Single block**. **Two-pane**
   shows the next block or pins a read-only reference from another file.
-- Added sentence jumps between LaTeX Source and Live Render, plus passage-level
+- Added sentence jumps between LaTeX and Live Render, plus passage-level
   PDF jumps. Figure inspection now opens **Figure & caption review** on demand
   without calling a model.
 - **Next section** opens the next file in outline order after all blocks in the
@@ -46,7 +46,7 @@
 - Added standalone research and advanced LaTeX examples for practicing a
   scientific review and exploring nested inputs, notation, and cross-references.
 
-### Local models and Copilot
+### Local Modelsand Copilot
 
 - The default AI setup uses local Ollama at `http://127.0.0.1:11434/v1`
   with `qwen2.5:1.5b`. The built-in configuration stops if the model is missing
@@ -72,14 +72,14 @@
   existing vLLM server, keep its configured URL and model.
 - Reload the VS Code bridge and rerun **Cowriter: Authorize & Test GitHub
   Copilot Bridge** after updating it. Live Copilot access depends on the
-  models available to that VS Code session.
+  Modelsavailable to that VS Code session.
 
 ## 0.2.0 (2026-12-04)
 
 - **Hybrid open-source licensing:** Effective from `0.2.0` onward, the integrated Cowriter Studio (`cowriter/` excluding `cowriter/parser/`, `bridge/`, `scripts/`) is licensed under **GNU AGPL-3.0-or-later**, while the standalone LaTeX parser (`cowriter/parser/`) remains under **Apache-2.0**. Prior releases (`0.1.0` and earlier) remain available under Apache-2.0 (non-retroactive). Added `LICENSES/`, `CONTRIBUTOR_CLA.md` (non-assignment CLA), `RELEASE_CHECKLIST.md`, SPDX headers, and automated licensing compliance tests (`tests/test_licensing.py`).
 - **Security hardening:** Enforced canonical project-root confinement, fail-closed `bwrap`-sandboxed LaTeX compilation with `-no-shell-escape`, safe `GIT_ASKPASS` Overleaf authentication, loopback-only Host/CSRF/body-size/CSP protections, outbound SSRF/redirect guards, frontend XSS escaping + KaTeX SRI pinning, pinned CI actions, and `SECURITY.md`.
 
-- `serve_llm.sh` takes a models folder (`--models-dir`, `MODELS_DIR`/`VLLM_MODELS_DIR`) with automatic
+- `serve_llm.sh` takes a Modelsfolder (`--models-dir`, `MODELS_DIR`/`VLLM_MODELS_DIR`) with automatic
   Hugging Face-cache or plain-folder detection, `--list`, a clear error listing available models, and
   offline mode by default.
 
