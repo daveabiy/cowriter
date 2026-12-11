@@ -51,7 +51,7 @@ can hide the side panels or show **Two-pane**; **View → Appearance** changes t
 
 ![Edit view with the current passage source and its navigation](../docs/images/current-passage.png)
 
-Open **LaTeX Source** to edit the active passage beside the rendered
+Open **LaTeX** to edit the active passage beside the rendered
 manuscript. It shares the **Edit** draft and normal Save/Undo/recovery path.
 Open **Context** from the passage toolbar to look up related manuscript
 passages locally. It does not search external papers or call AI automatically.
@@ -123,9 +123,9 @@ To try the optional AI workflow, select the same paragraph and open
 the manuscript. Use a configured local model if you want to keep inference
 on your machine. [Ollama setup](../docs/README.md#set-up-ollama-on-linux-or-wsl2)
 
-![Models & Activity with the model connection settings](../docs/images/current-models.png)
+![Model with the model connection settings](../docs/images/current-models.png)
 
-Use **Models & Activity** to choose a backend and check its connection before
+Use **Model** to choose a backend and check its connection before
 requesting questions.
 
 ![AI Review showing the Personalized prompt field and a saved question](../docs/images/current-ai-review.png)

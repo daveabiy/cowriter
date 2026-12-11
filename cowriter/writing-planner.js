@@ -80,6 +80,7 @@ window.WritingPlanner = (() => {
   }
 
   function select(next) {
+    if (next !== "focus") setWritingFocusMode(false);
     tab = next;
     $("writingMyDay").setAttribute("aria-pressed", String(tab === "day"));
     $("writingPlanned").setAttribute("aria-pressed", String(tab === "planned"));
@@ -107,15 +108,20 @@ window.WritingPlanner = (() => {
     toggleInspector("writing");
   }
 
-  function openFocus() {
+  function openFocus(event) {
+    if (event && document.body.classList.contains("writing-focus-mode")) {
+      positionWritingTimer();
+      return;
+    }
+    event?.preventDefault();
     select("focus");
-    if (!visible) setInspector("writing");
-    else $("writingFocusTab").focus();
+    setWritingFocusMode(true);
+    positionWritingTimer();
+    $("writingTimerPopover").showPopover({source:$("writingTimerBadge")});
   }
 
   function sync(open) {
     if (!$("writingPlanner")) return;
-    $("writingTimerBadge").setAttribute("aria-expanded", String(open && tab === "focus"));
     if (open && !visible) refresh();
     visible = open;
     if (open) renderChapterTodo();
@@ -307,6 +313,7 @@ window.WritingPlanner = (() => {
 
   function returnToTask(task) {
     if (!task) return;
+    if (!visible) setInspector("writing");
     select("planned");
     const button = [...$("writingTaskList").querySelectorAll('button[data-action="details"]')].find(el => el.dataset.task === task.id);
     if (button) {
@@ -358,6 +365,7 @@ window.WritingPlanner = (() => {
       <details id="writingChapterTodo" hidden><summary>Chapter TODO.md</summary>
         <p id="writingChapterLabel"></p><pre id="writingChapterText"></pre></details></div>`;
     WritingFocus.install($("writingFocusPane"), returnToTask, () => {
+      if (!visible) setInspector("writing");
       select("day");
       $("calmNextNote").focus();
     });
@@ -371,7 +379,7 @@ window.WritingPlanner = (() => {
     });
     $("writingMyDay").onclick = () => select("day");
     $("writingPlanned").onclick = () => select("planned");
-    $("writingFocusTab").onclick = () => select("focus");
+    $("writingFocusTab").onclick = () => openFocus();
     $("writingTaskRefresh").onclick = refresh;
     $("writingTaskUndo").onclick = () => { if (undo) change(undo.task, undo.action); };
     $("writingViewAdded").onclick = () => {
@@ -406,7 +414,7 @@ window.WritingPlanner = (() => {
       if (!task || busy) return;
       const action = button.dataset.action;
       if (action === "details") edit(task);
-      else if (action === "focus") { WritingFocus.choose(task); select("focus"); $("writingFocusTab").focus(); }
+      else if (action === "focus") { WritingFocus.choose(task); openFocus(); }
       else if (action === "schedule") WritingCalendar.open(task, button);
       else if (action === "open") run(() => openPassage(task));
       else if (action === "my_day") change(task, action, {day:task.my_day === dayKey() ? null : dayKey()});

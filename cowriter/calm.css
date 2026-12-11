@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Quiet, keyboard-accessible continuity tools. Existing studio layout is retained. */
 #calmRail { margin: 0 0 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); font-size: 13px; }
-#calmRail [hidden], #writingSession [hidden], .inspector-content[hidden], .context-card[hidden] { display: none !important; }
+#calmRail [hidden], #writingSession [hidden], #writingTimerPopover [hidden], .inspector-content[hidden], .context-card[hidden] { display: none !important; }
 .calm-topline, .calm-actions, .calm-statusline, #calmRecording { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #calmRing { --progress: 0%; background: conic-gradient(var(--accent) var(--progress), var(--border) 0); width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 64px; }
 #calmRing > span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--card); color: var(--text); font-weight: 800; }
@@ -80,6 +80,10 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .workspace-options summary { cursor: pointer; padding: 8px; }
 .workspace-options-body { position: absolute; right: 12px; top: 56px; z-index: 20; display: flex; flex-wrap: wrap; gap: 12px; max-width: min(620px, 95vw); padding: 20px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px #0002; }
 .manuscript-first .focus-pane { --reading-stack-width: 860px; padding: 12px 24px 0; gap: 12px; scroll-behavior: auto; overflow-anchor: none; min-width: 0; }
+#manuscriptPane[data-prose-font="georgia"] { --prose-font: Georgia, Charter, "DejaVu Serif", serif; }
+#manuscriptPane[data-prose-font="times"] { --prose-font: "Times New Roman", "Liberation Serif", serif; }
+#manuscriptPane[data-prose-font="sans"] { --prose-font: system-ui, sans-serif; }
+#manuscriptPane[data-prose-font="mono"] { --prose-font: ui-monospace, monospace; }
 .manuscript-first .focus-pane:has(.has-reading-margin) { --reading-stack-width: 1180px; align-items: flex-start; }
 .manuscript-first .active-card, .manuscript-first .context-card, .manuscript-first .quest-bar { width: 100%; max-width: var(--reading-stack-width); flex-shrink: 0; }
 #readingSpread { display: contents; }
@@ -109,7 +113,7 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .manuscript-first .active-header { padding: 10px 20px; border-bottom: 1px solid var(--border); background: transparent; gap: 8px; }
 .manuscript-first #activeMeta { font-size: 11px !important; font-weight: 400 !important; }
 .manuscript-first .active-body { padding: 20px 28px; container: manuscript / inline-size; }
-.manuscript-first .rendered-prose { font: 18px/1.65 Palatino, "Palatino Linotype", Georgia, serif; max-width: 70ch; margin-inline: auto; white-space: normal; }
+.manuscript-first .rendered-prose { max-width: 70ch; margin-inline: auto; white-space: normal; }
 .manuscript-first .rendered-prose h1 { font-size: 1.8em; line-height: 1.2; margin: 0 0 8px; color: var(--text); letter-spacing: -.025em; }
 .manuscript-first .rendered-prose h1 .subtitle { display: block; font-size: .68em; font-weight: 500; margin-top: 8px; letter-spacing: 0; }
 .manuscript-first .rendered-prose h2, .manuscript-first .rendered-prose h3 { color: var(--text); }
@@ -178,7 +182,7 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 #manuscriptResize:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent-dark); }
 #manuscriptResize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (min-width: 901px) {
-  body.manuscript-first:not(.pdf-full-window, .spotlight-focus) #manuscriptResize:has(+ .inspector-pane:not(.collapsed)) {
+  body.manuscript-first:not(.pdf-full-window, .spotlight-focus, .writing-focus-mode) #manuscriptResize:has(+ .inspector-pane:not(.collapsed)) {
     display: grid; place-items: center;
   }
 }
@@ -205,6 +209,17 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 }
 .manuscript-first #projectNavLabel { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .manuscript-first .brand { color: var(--text); font-size: 14px; }
+@media (min-width: 1200px) {
+  .manuscript-first > header { flex-wrap: nowrap; gap: 4px; padding: 6px 10px; white-space: nowrap; }
+  .manuscript-first > header .primary-tools { flex: 1 1 auto; flex-wrap: nowrap; justify-content: flex-end; gap: 4px; min-width: 0; }
+  .manuscript-first > header :is(button, select, summary) { font-size: 12px; padding: 5px 7px; }
+  .manuscript-first > header .section-navigation > button { font-size: 19px; }
+  .manuscript-first > header .primary-tools > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .manuscript-first > header #writingTimerBadge { flex-shrink: 0; font-size: 12px; padding-inline: 8px; }
+  .manuscript-first > header #chapterSelect { width: clamp(72px, 6vw, 110px); }
+  .manuscript-first > header #fileSelect { width: clamp(100px, 9vw, 180px); }
+  .manuscript-first > header .workspace-options-body { white-space: normal; }
+}
 .manuscript-first .inspector-tabs { align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .manuscript-first .inspector-tabs h2 { font-size: 15px; margin: 0; }
 .tool-scope { font: 12px/1.5 system-ui, sans-serif; color: var(--muted); overflow-wrap: anywhere; }
@@ -212,8 +227,75 @@ body.manuscript-first header { padding: 10px 18px; border-bottom-width: 1px; }
 .source-actions, .model-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; }
 body:not(:has(#navSource[aria-expanded="true"])) .live-render-links { display: none; }
 .linked-source-location { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
-.manuscript-first #sourceEditor { flex: 1; min-height: 250px; width: 100%; font: 15px/1.6 ui-monospace, monospace; resize: vertical; tab-size: 2; }
+.source-code-editor {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  min-width: 0;
+  background: var(--subtle);
+  border-radius: 12px;
+  --latex-command: #1749cf;
+  --latex-key: #006f5e;
+  --latex-math: #8424bc;
+  --latex-comment: #505d70;
+}
+.source-code-editor:focus-within { background: var(--card); }
+body:is(.dark, [data-focus-theme="black"], [data-focus-theme="forest"], [data-focus-theme="midnight"]) .source-code-editor {
+  --latex-command: #98c8ff;
+  --latex-key: #5ff1cd;
+  --latex-math: #e1a3ff;
+  --latex-comment: #bac8d9;
+}
+.source-code-mirror {
+  position: absolute;
+  inset: 2px auto auto 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.manuscript-first #sourceEditor, .source-code-mirror pre {
+  margin: 0;
+  padding: 14px;
+  font: 15px/1.6 Consolas, ui-monospace, monospace;
+  font-variant-ligatures: none;
+  font-kerning: none;
+  letter-spacing: normal;
+  word-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 2;
+}
+.manuscript-first #sourceEditor {
+  position: relative;
+  flex: 1;
+  min-height: 250px;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+  resize: vertical;
+}
+.manuscript-first #sourceEditor::selection { color: transparent; background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.source-code-mirror :is(.latex-command, .latex-key, .latex-math) { font-weight: 700; }
+.latex-command { color: var(--latex-command); }
+.latex-key { color: var(--latex-key); }
+.latex-math { color: var(--latex-math); }
+.latex-comment { color: var(--latex-comment); }
+@media (forced-colors: active) {
+  .source-code-mirror { display: none; }
+  .manuscript-first #sourceEditor { background: Canvas; color: CanvasText; caret-color: CanvasText; }
+  .manuscript-first #sourceEditor::selection { background: Highlight; color: HighlightText; }
+}
 .manuscript-first .active-footer button { font-size: 12px; padding: 5px 8px; }
+.passage-review-actions { display: inline-flex; align-items: stretch; gap: 6px; }
+.manuscript-first:not(.writing-focus-mode) .focus-section-arrow { display: none; }
+.manuscript-first .active-footer .passage-arrow {
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+  font: 26px/1 system-ui, sans-serif;
+}
+#proseFont { font-size: 12px; padding: 5px 8px; }
 #sourceSaveStatus { color: var(--muted); font-size: 12px; }
 .manuscript-first .toast { pointer-events: none; max-width: min(420px, 90vw); padding: 8px 12px; background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 2px 8px #0002; font-size: 13px; }
 .manuscript-first .stone { position: relative; font: 600 12px/1 system-ui, sans-serif; }
@@ -320,4 +402,93 @@ body.manuscript-first.dark[data-focus-theme="continuity"] {
 @media (max-width: 1024px) {
   body.manuscript-first { height: 100dvh; overflow: hidden; }
   .manuscript-first .workspace { position: relative; flex-direction: row; overflow: hidden; min-height: 0; }
+}
+
+.writing-focus-view-actions { display: none; }
+#writingTimerPopover {
+  position: fixed;
+  inset: var(--timer-top, 12px) auto auto var(--timer-left, 12px);
+  margin: 0;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--timer-top, 12px) - 12px);
+  overflow: auto;
+  padding: 14px;
+  color: var(--text);
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 91%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #0003;
+}
+#writingTimerPopover .writing-focus p { margin: 0; }
+.writing-focus-mode > header,
+.writing-focus-mode :is(#outlinePane, #manuscriptResize, .context-card, #sideBySideDock, #referencePane,
+  #activeMeta, #passageReview, #passageGrammar, #passageTasks, #passageContext, #inspectorScope),
+.writing-focus-mode .quest-bar > :not(.writing-focus-view-actions),
+.writing-focus-mode #inspectorPane .inspector-tabs > button,
+.writing-focus-mode #calmRail > :not(#writingFocusAnnouncement) { display: none; }
+.writing-focus-mode #readingSpread.two-pane { display: contents; }
+.writing-focus-mode .writing-focus-view-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-inline-start: auto; }
+.writing-focus-mode #writingFocusExit { background: transparent; color: var(--muted); font-size: 12px; }
+.writing-focus-mode .quest-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 4;
+  padding-block: 6px;
+  background: var(--bg);
+}
+.writing-focus-mode #inspectorPane {
+  position: static;
+  width: 44%;
+  min-width: 0;
+  box-shadow: none;
+}
+.writing-focus-mode #calmRail { padding-block: 0; }
+#inspectorPane:has(#focusPdfHeading, #focusReviewHeading) > .inspector-tabs { display: none; }
+:is(.focus-pdf-toolbar, .focus-review-toolbar) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 6px;
+  padding-block-end: 4px;
+}
+:is(#focusPdfHeading, #focusReviewHeading) {
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+:is(.focus-pdf-toolbar, .focus-review-toolbar) button,
+:is(#focusPdfOptions, #focusReviewOptions) > summary { font-size: 12px; padding: 5px 8px; }
+:is(#focusPdfOptions, #focusReviewOptions) > summary { cursor: pointer; color: var(--text); }
+:is(#focusPdfOptions, #focusReviewOptions)[open] > summary { background: var(--accent-soft); border-radius: 6px; }
+:is(.focus-pdf-options, .focus-review-options) {
+  position: absolute;
+  z-index: 2;
+  inset: 100% 0 auto auto;
+  width: min(100%, 420px);
+  max-height: min(32dvh, 22rem);
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px #0002;
+}
+.focus-pdf-options p, .focus-pdf-status { margin: 0; font-size: 12px; color: var(--muted); }
+.focus-pdf-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+:is(.focus-pdf-toolbar .focus-pdf-close, .focus-review-toolbar .focus-review-close) { font-size: 18px; line-height: 1; }
+
+@media (max-width: 900px) {
+  .writing-focus-mode .workspace { flex-direction: column; }
+  .writing-focus-mode #inspectorPane {
+    width: 100%;
+    max-height: 44dvh;
+    border-block-start: 1px solid var(--border);
+    border-inline-start: 0;
+  }
 }

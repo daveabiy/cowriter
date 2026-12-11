@@ -10,7 +10,34 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" integrity="sha384-+VBxd3r6XgURycqtZ117nYw44OOcIax56Z4dCRWbxyPt0Koah1uHoK0o4+/RRE05" crossorigin="anonymous"></script>
   <style>
+    @font-face {
+      font-family: Lora;
+      src: url("/fonts/lora-latin-400-normal.woff2") format("woff2");
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Lora;
+      src: url("/fonts/lora-latin-700-normal.woff2") format("woff2");
+      font-weight: 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Lora;
+      src: url("/fonts/lora-latin-400-italic.woff2") format("woff2");
+      font-weight: 400;
+      font-style: italic;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Lora;
+      src: url("/fonts/lora-latin-700-italic.woff2") format("woff2");
+      font-weight: 700;
+      font-style: italic;
+      font-display: swap;
+    }
     :root {
+      --prose-font: Lora, Georgia, Charter, "DejaVu Serif", serif;
       --bg: #f6f8f5;
       --panel: #ffffff;
       --card: #ffffff;
@@ -488,10 +515,20 @@
       line-height: 1.75;
     }
     .rendered-prose {
-      font-family: "Georgia", "Charter", "Times New Roman", serif;
-      font-size: 18px;
-      line-height: 1.85;
+      font: 18px/1.6 var(--prose-font);
+      letter-spacing: 0.01em;
+      word-spacing: 0.03em;
       color: var(--text);
+    }
+    .prose-paragraph-gap {
+      display: block;
+      block-size: 0.8em;
+    }
+    .prose-opening {
+      font-weight: 700;
+    }
+    .rendered-prose li + li {
+      margin-block-start: 0.25em;
     }
     .rendered-prose .cite-chip {
       background: var(--accent-soft);
@@ -540,6 +577,11 @@
       outline: none;
       border-color: var(--accent);
       background: var(--card);
+    }
+    .editor-textarea.prose-editor {
+      font: 18px/1.6 var(--prose-font);
+      letter-spacing: 0.01em;
+      word-spacing: 0.03em;
     }
     .figure-preview-box {
       background: var(--subtle);
@@ -1026,6 +1068,8 @@
       border: 2px solid var(--accent) !important;
       border-radius: 14px;
       padding: 16px 18px;
+    }
+    body.spotlight-focus .editor-textarea:not(.prose-editor) {
       font-size: 14.5px;
       line-height: 1.7;
     }
@@ -1413,9 +1457,16 @@
     <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
   </div>
   </div></details>
-    <button id="navSource" onclick="toggleInspector('source')">LaTeX Source</button>
+    <button type="button" id="writingTimerBadge" aria-label="focus" popovertarget="writingTimerPopover"
+            aria-expanded="false" aria-describedby="writingTimerPhase writingTimerTime" onclick="WritingPlanner.openFocus(event)">
+      <span class="focus-session-icon" aria-hidden="true">◷</span>
+      <span>focus</span>
+      <span id="writingTimerPhase" hidden></span>
+      <span id="writingTimerTime" hidden></span>
+    </button>
+    <button id="navSource" onclick="toggleInspector('source')">LaTeX</button>
     <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
-    <button id="navModels" onclick="toggleInspector('partner','log')">Models &amp; Activity</button>
+    <button id="navModels" onclick="toggleInspector('partner','log')">Models</button>
     <button id="navContext" onclick="toggleInspector('partner','similar')">Context</button>
     <button id="navCitations" onclick="toggleInspector('cite')">Citations <span id="citeCount">0</span></button>
     <button id="navPdf" onclick="toggleInspector('pdf')">PDF</button>
@@ -1431,7 +1482,7 @@
       </div>
     </details>
   </nav>
-  <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> · Resume</span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
+  <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> </span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
   <button onclick="restartServer()" id="restartServerBtn" title="Restart Cowriter with current settings">↻ Restart</button>
 </header>
 
@@ -1451,13 +1502,6 @@
       <button id="nextBlock" onclick="goNext()" disabled>Next</button>
       <button type="button" id="dailyReviewTarget" onclick="adjustDailyGoal()" title="Set the daily review target">Reviewed today: 0 / 5</button>
       <button type="button" id="wholeThesisReview" onclick="WholeThesisReview.toggle()" aria-label="Project review">Project review</button>
-      <button type="button" id="writingTimerBadge" aria-label="Focus session" aria-controls="writingSession"
-              aria-expanded="false" aria-describedby="writingTimerPhase writingTimerTime" onclick="WritingPlanner.openFocus()">
-        <span class="focus-session-icon" aria-hidden="true">◷</span>
-        <span>Focus session</span>
-        <span id="writingTimerPhase" hidden></span>
-        <span id="writingTimerTime" hidden></span>
-      </button>
       <details id="passageDetails">
         <summary>Passage details</summary>
         <div class="passage-details-body">
@@ -1466,7 +1510,17 @@
           <button id="nextPreview" aria-expanded="false" aria-controls="nextCard" onclick="toggleContextPreview(1)" hidden>Preview next passage</button>
         </div>
       </details>
+      <div class="writing-focus-view-actions">
+        <button type="button" id="writingFocusSplit" aria-pressed="false" aria-controls="inspectorPane"
+                onclick="toggleInspector('source')">Split view</button>
+        <button type="button" id="writingFocusPdf" aria-pressed="false" aria-controls="inspectorPane"
+                onclick="toggleInspector('pdf')">PDF</button>
+        <button type="button" id="writingFocusReview" aria-pressed="false" aria-controls="inspectorPane"
+                onclick="toggleInspector('partner','interview')">AI Review</button>
+        <button type="button" id="writingFocusExit" onclick="exitWritingFocusMode()">Exit focus</button>
+      </div>
     </nav>
+    <div id="writingTimerPopover" popover></div>
 
     <!-- Empty Workspace / Project Setup Card -->
     <div id="emptyProjectContainer" style="display:none;"></div>
@@ -1494,6 +1548,13 @@
           <button id="passageGrammar" aria-controls="inspectorContent" onclick="toggleInspector('partner','grammar')">Grammar</button>
           <button id="passageTasks" aria-controls="writingSession" onclick="WritingPlanner.togglePlanned()">Tasks</button>
           <button id="passageContext" aria-controls="inspectorContent" onclick="toggleInspector('partner','similar')">Context</button>
+          <select id="proseFont" aria-label="Font" onchange="setProseFont(this.value)">
+            <option value="lora">Lora</option>
+            <option value="georgia">Georgia</option>
+            <option value="times">Times New Roman</option>
+            <option value="sans">System sans-serif</option>
+            <option value="mono">Monospace</option>
+          </select>
         </div>
         <div id="activeMeta" style="font-size:12px;color:var(--muted);font-weight:600;"></div>
       </div>
@@ -1564,7 +1625,13 @@
           <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage">Notes</button>
           <button onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
           <button onclick="saveCurrentBlock('needs_work')">Needs work</button>
-          <button class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
+          <div class="passage-review-actions">
+            <button id="prevSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(-1)" title="Previous section" aria-label="Previous section" disabled>«</button>
+            <button id="prevBlockFooter" class="passage-arrow" type="button" onclick="stepBlock(-1)" title="Previous passage" aria-label="Previous passage" disabled>‹</button>
+            <button class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
+            <button id="nextBlockFooter" class="passage-arrow" type="button" onclick="goNext()" title="Next passage" aria-label="Next passage" disabled>›</button>
+            <button id="nextSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(1)" title="Next section" aria-label="Next section" disabled>»</button>
+          </div>
         </div>
       </div>
   </main>
@@ -1574,7 +1641,7 @@
   <!-- Right Side Panel: Houses Live Instant Render (KaTeX), AI Writing Partner, Citations, PDF Preview, Notes, Todo, and Git/Backups -->
   <aside class="inspector-pane collapsed" id="inspectorPane" aria-labelledby="inspectorHeading">
     <div class="inspector-tabs">
-      <h2 id="inspectorHeading" tabindex="-1">LaTeX Source</h2>
+      <h2 id="inspectorHeading" tabindex="-1">LaTeX</h2>
       <button onclick="closeInspector()" aria-label="Close tool">Close</button>
     </div>
     <div id="inspectorScope" class="tool-scope"></div>
@@ -2067,12 +2134,43 @@
     }
   }
 
-  function toggleBrowserFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+  function positionWritingTimer() {
+    const popover = document.getElementById("writingTimerPopover");
+    const badge = document.getElementById("writingTimerBadge").getBoundingClientRect();
+    const width = Math.min(340, innerWidth - 24);
+    popover.style.setProperty("--timer-top", `${badge.bottom + 8}px`);
+    popover.style.setProperty("--timer-left", `${Math.max(12, Math.min(badge.right - width, innerWidth - width - 12))}px`);
+  }
+
+  document.getElementById("writingTimerPopover").addEventListener("toggle", event => {
+    document.getElementById("writingTimerBadge").setAttribute("aria-expanded", String(event.newState === "open"));
+  });
+  window.addEventListener("resize", positionWritingTimer);
+
+  function setWritingFocusMode(enabled) {
+    const wasFocused = document.body.classList.contains("writing-focus-mode");
+    if (enabled === wasFocused) return;
+    document.body.classList.toggle("writing-focus-mode", enabled);
+    renderSectionNavigation();
+    const popover = document.getElementById("writingTimerPopover");
+    const timer = document.getElementById("writingFocusPane");
+    const timerBadge = document.getElementById("writingTimerBadge");
+    if (enabled) {
+      document.getElementById("writingFocusExit").before(timerBadge);
+      timerBadge.focus({preventScroll:true});
+      popover.append(timer);
+      closeInspector(false);
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      popover.hidePopover();
+      document.querySelector(".primary-tools > .workspace-options").after(timerBadge);
+      document.getElementById("writingTaskPane").before(timer);
     }
+  }
+
+  function exitWritingFocusMode() {
+    setWritingFocusMode(false);
+    closeInspector(false);
+    document.getElementById("writingTimerBadge").focus({preventScroll:true});
   }
 
   function setFocusTheme(themeName) {
@@ -2092,6 +2190,10 @@
   }
 
   function toggleZenMode() {
+    if (document.body.classList.contains("writing-focus-mode")) {
+      exitWritingFocusMode();
+      return;
+    }
     const pane = document.querySelector(".focus-pane");
     const focused = document.activeElement;
     const restoring = hiddenPanelLayout, scrollBefore = pane.scrollTop;
@@ -2862,7 +2964,7 @@
     );
 
     const rawParts = protectedTex
-      .split(/(?<=[.!?])\s+(?=[A-Z\\`']|__MATH_PLACEHOLDER_)|\n{2,}/g)
+      .split(/(?<=[.!?])\s+(?=[A-Z\\`']|__MATH_PLACEHOLDER_)|\r?\n(?:[^\S\r\n]*\r?\n)+/g)
       .map(p => p.trim())
       .filter(Boolean);
 
@@ -2926,6 +3028,7 @@
     if (!sentence) return;
     event.preventDefault();
     event.stopPropagation();
+    clearTimeout(readingSentenceClickTimer);
     revealLatexSource(Number(sentence.dataset.readerSentence));
   }
 
@@ -2989,11 +3092,22 @@
       "The stepping stones let you move through the manuscript and see review progress."));
   }
 
+  const proseParagraphGap = '<span class="prose-paragraph-gap" aria-hidden="true"></span>';
+
+  function formatReadingProse(html, paragraphStart = true) {
+    const opening = /^(["“‘(\s]*)(\p{L}[\p{L}\p{M}\d]*(?:[’'-][\p{L}\p{M}\d]+)*)(?![\p{L}\p{M}\d;&])/u;
+    return html.split("<br><br>").map((paragraph, index) => {
+      if (!paragraphStart && index === 0) return paragraph;
+      return paragraph.replace(opening, '$1<span class="prose-opening">$2</span>');
+    }).join(proseParagraphGap);
+  }
+
   function renderInteractiveProseHtml(tex, block, enableInteractiveSentences = true) {
     if (!tex) return "";
     const isFig = block && block.kind === "figure";
     if (isFig || !enableInteractiveSentences || (!block?.questions?.length && latexCommands(tex).some(c => c.name === "title"))) {
-      return latexToReadableHtml(tex, isFig, block?.file || currentFile);
+      const html = latexToReadableHtml(tex, isFig, block?.file || currentFile);
+      return isFig ? html : formatReadingProse(html);
     }
     const sentences = splitLatexIntoSentences(tex);
     const qs = (block && block.questions) || [];
@@ -3005,7 +3119,7 @@
     });
 
     const usedAnchors = new Set();
-    const renderSentence = (sent, si, tag = "span") => {
+    const renderSentence = (sent, si, tag = "span", paragraphStart = false) => {
       const qCount = sentQCounts[si] || 0;
       const isHighlighted = (activeSentIdx === si);
       const badgeHtml = qCount
@@ -3014,13 +3128,20 @@
       const reading = readerFile === currentFile && readerQueue[readerIndex]?.blockIndex === block.index && readerQueue[readerIndex]?.sentenceIndex === si;
       const id = usedAnchors.has(si) ? "" : `id="prose_sent_${si}"`;
       usedAnchors.add(si);
-      return `<${tag} ${id} data-reader-sentence="${si}" tabindex="0" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onkeydown="if(!event.altKey && event.target===this && (event.key==='Enter'||event.key===' ')){event.preventDefault();onSentenceClick(${si}, event)}" onclick="onSentenceClick(${si}, event)">${latexToReadableHtml(sent, false, block?.file || currentFile)}${badgeHtml}</${tag}>`;
+      const html = latexToReadableHtml(sent, false, block?.file || currentFile);
+      const prose = tag === "span" ? formatReadingProse(html, paragraphStart) : html;
+      return `<${tag} ${id} data-reader-sentence="${si}" tabindex="0" class="interactive-sent ${isHighlighted ? 'active-anchor-sent' : ''} ${reading ? 'reading-sentence' : ''}" onkeydown="if(!event.altKey && event.target===this && (event.key==='Enter'||event.key===' ')){event.preventDefault();onSentenceClick(${si}, event)}" onclick="onSentenceClick(${si}, event)">${prose}${badgeHtml}</${tag}>`;
     };
     const tables = evidenceSourceSpans(tex);
-    if (!tables.length) return sentences.map((sent, si) => renderSentence(sent, si)).join(" ");
+    const offsets = sourceSentenceSpans(tex, sentences);
+    if (!tables.length) return sentences.map((sent, si) => {
+      const previous = offsets[si - 1], current = offsets[si];
+      const paragraphBreak = previous && current && /\n[^\S\n]*\n/.test(tex.slice(previous.end, current.start));
+      const separator = si === 0 ? "" : paragraphBreak ? proseParagraphGap : " ";
+      return separator + renderSentence(sent, si, "span", si === 0 || paragraphBreak);
+    }).join("");
     // Keep the original sentence indices, but never project fragments of a table.
     let cursor = 0;
-    const offsets = sourceSentenceSpans(tex, sentences);
     const prose = (start, end) => offsets.map((span, si) => {
       if (!span) return "";
       const text = tex.slice(Math.max(start, span.start), Math.min(end, span.end));
@@ -3038,10 +3159,23 @@
     return result + prose(cursor, tex.length);
   }
 
+  let readingSentenceClickTimer;
+
   function onSentenceClick(sentIdx, event) {
     if (event?.target.closest("button,a,summary,details,input,textarea,#readingMargin")) return;
     if (event) event.stopPropagation();
     if (sentIdx === null) { closeReadingMargin(); return; }
+    if (event?.type === "click" && event.detail > 0 && sourcePaneVisible()) {
+      // Let a double-click jump to source before a single click changes the reading layout.
+      clearTimeout(readingSentenceClickTimer);
+      if (event.detail === 1) {
+        const opener = event.target;
+        readingSentenceClickTimer = setTimeout(() => {
+          if (opener.isConnected && sourcePaneVisible()) openReadingQuestions(sentIdx, opener);
+        }, 500);
+      }
+      return;
+    }
     openReadingQuestions(sentIdx, event?.target);
   }
 
@@ -3275,6 +3409,7 @@
     activePos = nextPos;
     syncDraftFromActive();
     renderAll();
+    document.getElementById("manuscriptPane").scrollTop = 0;
     triggerCardGlide(false);
   }
 
@@ -3287,19 +3422,29 @@
   }
 
   function nextReviewedSectionFile() {
-    if (!getActiveBlock() || activePos < filteredIndices.length - 1 ||
+    if (document.body.classList.contains("writing-focus-mode") ||
+        !getActiveBlock() || activePos < filteredIndices.length - 1 ||
         !allBlocks.every(block => block.status === "verified")) return null;
     return adjacentSectionFile(1);
   }
 
   function renderSectionNavigation() {
-    document.getElementById("previousSection").disabled = sectionNavigationPending || !adjacentSectionFile(-1);
-    document.getElementById("followingSection").disabled = sectionNavigationPending || !adjacentSectionFile(1);
+    for (const [direction, headerId, footerId] of [
+      [-1, "previousSection", "prevSectionFooter"], [1, "followingSection", "nextSectionFooter"]
+    ]) {
+      const disabled = sectionNavigationPending || !adjacentSectionFile(direction);
+      document.getElementById(headerId).disabled = disabled;
+      document.getElementById(footerId).disabled = disabled;
+    }
     const button = document.getElementById("nextBlock");
+    const footerButton = document.getElementById("nextBlockFooter");
     const nextFile = nextReviewedSectionFile();
     button.textContent = nextFile ? "Next section" : "Next";
+    footerButton.title = nextFile ? "Next section" : "Next passage";
+    footerButton.setAttribute("aria-label", footerButton.title);
     button.disabled = sectionNavigationPending || !getActiveBlock() ||
       (activePos >= filteredIndices.length - 1 && !nextFile);
+    footerButton.disabled = button.disabled;
   }
 
   function goNext() {
@@ -3363,8 +3508,8 @@
   function updateToolNavigation() {
     const open = !document.getElementById("inspectorPane").classList.contains("collapsed");
     const partnerNames = {interview:"AI Review", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
-      figure:"Figures", plan:"Revision Plan", log:"Models & Activity"};
-    const names = {source:"LaTeX Source", cite:"Citations", pdf:"PDF", comment:"Notes", git:"Backups", writing:"Writing session",
+      figure:"Figures", plan:"Revision Plan", log:"Model"};
+    const names = {source:"LaTeX", cite:"Citations", pdf:"PDF", comment:"Notes", git:"Backups", writing:"Writing session",
       thesisReview:"Project review"};
     document.getElementById("inspectorHeading").textContent = inspectorTab === "partner" ? partnerNames[partnerSubTab] : names[inspectorTab];
     document.getElementById("wholeThesisReview").setAttribute("aria-expanded", String(open && inspectorTab === "thesisReview"));
@@ -3385,6 +3530,9 @@
     }
     const b = getActiveBlock();
     document.getElementById("writingSession").hidden = inspectorTab !== "writing";
+    document.getElementById("writingFocusSplit").setAttribute("aria-pressed", String(open && inspectorTab === "source"));
+    document.getElementById("writingFocusPdf").setAttribute("aria-pressed", String(open && inspectorTab === "pdf"));
+    document.getElementById("writingFocusReview").setAttribute("aria-pressed", String(open && inspectorTab === "partner" && partnerSubTab === "interview"));
     document.getElementById("inspectorContent").hidden = inspectorTab === "writing";
     document.getElementById("inspectorScope").textContent = inspectorTab === "writing" ? "Project tasks and browser-local writing tools" : b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
     window.WritingPlanner?.sync(open && inspectorTab === "writing");
@@ -3393,6 +3541,7 @@
   function setInspector(tab) {
     closeReadingMargin(false);
     if (tab === "render") tab = "source";
+    if (tab !== "source" && tab !== "pdf" && !(tab === "partner" && ["interview", "figure"].includes(partnerSubTab))) setWritingFocusMode(false);
     const invoker = document.activeElement;
     if (!document.getElementById("inspectorPane").contains(invoker)) {
       inspectorOpener = invoker?.closest("#toolsMenu") ? document.getElementById("toolsBtn") : invoker;
@@ -3405,7 +3554,8 @@
     inspectorTab = tab;
     const insp = document.getElementById("inspectorPane");
     insp.classList.remove("collapsed");
-    document.body.classList.toggle("pdf-full-window", tab === "pdf" && pdfFullWindow);
+    document.body.classList.toggle("pdf-full-window",
+      tab === "pdf" && pdfFullWindow && !document.body.classList.contains("writing-focus-mode"));
     const contentEl = document.getElementById("inspectorContent");
     if (contentEl) contentEl.classList.toggle("pdf-mode", tab === "pdf");
     if (tab === "source") {
@@ -3418,18 +3568,18 @@
     const moveFocus = !insp.contains(invoker);
     Promise.resolve(renderInspector()).then(() => {
       if (inspectorTab === tab && partnerSubTab === sub && getActiveBlock() === block && !insp.classList.contains("collapsed")) {
-        if (moveFocus) document.getElementById("inspectorHeading").focus({preventScroll:true});
+        if (moveFocus) (document.querySelector("#focusPdfHeading, #focusReviewHeading") || document.getElementById("inspectorHeading")).focus({preventScroll:true});
       }
     }).catch(error => showToast("Could not open tool: " + error.message));
   }
 
-  function closeInspector() {
+  function closeInspector(restoreFocus = true) {
     document.body.classList.remove("pdf-full-window");
     document.getElementById("inspectorPane").classList.add("collapsed");
     if (inspectorTab === "pdf" && pdfReturnPosition !== null) document.querySelector(".focus-pane").scrollTop = pdfReturnPosition;
     pdfReturnPosition = null;
     updateToolNavigation();
-    if (inspectorOpener?.isConnected) inspectorOpener.focus({preventScroll:true});
+    if (restoreFocus && inspectorOpener?.isConnected) inspectorOpener.focus({preventScroll:true});
   }
 
   function closePdf() {
@@ -3629,6 +3779,28 @@
     "g"
   );
 
+  function highlightLatexSource(text) {
+    const tokens = new RegExp([
+      MATH_RE.source,
+      String.raw`(?<comment>%[^\n]*)`,
+      String.raw`(?<keyCommand>\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|bibitem)\*?(?![a-zA-Z@]))(?<options>(?:[ \t]*\[[^\]\n]*\]){0,2}[ \t]*)\{(?<key>[^{}%\n]*)\}`,
+      String.raw`(?<command>\\(?:[a-zA-Z@]+\*?|[^\r\n]))`,
+    ].join("|"), "g");
+    const span = (kind, value) => '<span class="latex-' + kind + '">' + escapeHtml(value) + '</span>';
+    let html = "", offset = 0;
+    for (const match of text.matchAll(tokens)) {
+      const {comment, keyCommand, options, key, command} = match.groups;
+      html += escapeHtml(text.slice(offset, match.index));
+      if (keyCommand) {
+        html += span("command", keyCommand) + escapeHtml(options) + "{" + span("key", key) + "}";
+      } else {
+        html += span(comment ? "comment" : command ? "command" : "math", match[0]);
+      }
+      offset = match.index + match[0].length;
+    }
+    return html + escapeHtml(text.slice(offset));
+  }
+
   function blockContainsKind(block, kind) {
     return block.kind === kind || latexCommands(block.content || "").some(c =>
       c.name === "begin" && (kind === "figure" ? /^figure\*?$/ : /^(table\*?|tabular\*?|tabularx|longtable)$/).test(c.value));
@@ -3669,7 +3841,7 @@
         <div class="figure-panel-list" aria-label="Figure panels"></div>
         <details class="source-disclosure"><summary>Show LaTeX</summary><pre>${escapeHtml(source)}</pre></details>
         <button onclick="retryFigurePreview(this.closest('figure'))">Refresh preview</button>
-        ${figureBlock ? `<button class="figure-review-link" onclick="openPartnerTool('figure')">Figure review</button>` : ""}
+        ${figureBlock ? `<button class="figure-review-link" onclick="openInlineFigureReview(this.closest('figure'))">Figure review</button>` : ""}
       </figcaption></figure>`;
   }
 
@@ -3687,6 +3859,23 @@
     if (!figure || !inlineFigureStates.has(figure)) return;
     activeInlineFigure = figure;
     figZoomState = inlineFigureStates.get(figure);
+  }
+
+  let selectedReviewFigure = null;
+
+  function openInlineFigureReview(figure) {
+    const b = getActiveBlock();
+    const visual = figure?.querySelector(".figure-visual");
+    if (!b || visual?.dataset.figureFile !== b.file) return;
+    selectedReviewFigure = {block:b, source:visual.dataset.figureSource};
+    openPartnerTool("figure");
+  }
+
+  function selectedFigureSource(block) {
+    if (selectedReviewFigure?.block === block && getEffectiveCurrentTex(block).includes(selectedReviewFigure.source)) {
+      return selectedReviewFigure.source;
+    }
+    return "";
   }
 
   function inspectInlineFigure(figure) {
@@ -3734,8 +3923,9 @@
           <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0.25)">Zoom in</button>
           <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0,2)">200%</button>
           <button onclick="activateInlineFigure(this.closest('figure'));adjustFigZoom(0,1)">Fit</button>
-          ${figure.closest("#referencePane") ? "" : `<button onclick="activateInlineFigure(this.closest('figure'));openFigureLightbox()">Open Figure Studio</button>`}
-          ${figure.querySelector(".figure-review-link") ? `<button onclick="openPartnerTool('figure')">Figure &amp; caption review</button>` : ""}
+          ${figure.closest("#referencePane") ? "" : `
+            <button onclick="activateInlineFigure(this.closest('figure'));openFigureLightbox()">Open Figure Studio</button>
+            <button onclick="openInlineFigureReview(this.closest('figure'))">AI Review</button>`}
         </div>
       </div>`;
     const image = visual.querySelector("img");
@@ -4646,6 +4836,7 @@
     const microBar = document.getElementById("microStepsBar");
     const revertBtn = document.getElementById("revertSnapshotBtn");
     document.getElementById("prevBlock").disabled = !b || activePos <= 0;
+    document.getElementById("prevBlockFooter").disabled = !b || activePos <= 0;
     renderSectionNavigation();
     for (const mode of ["view", "edit", "add"]) {
       const button = document.getElementById("tab_" + mode);
@@ -4659,10 +4850,10 @@
       posInd.textContent = "No blocks";
       document.getElementById("citeCount").textContent = "0";
       body.innerHTML = "<em>No blocks found in this file/filter.</em>";
-      document.querySelectorAll(".active-footer button, .action-tabs button").forEach(button => button.disabled = true);
+      document.querySelectorAll(".active-footer button:not(.passage-arrow), .action-tabs button").forEach(button => button.disabled = true);
       return;
     }
-    document.querySelectorAll(".active-footer button, .action-tabs button").forEach(button => button.disabled = false);
+    document.querySelectorAll(".active-footer button:not(.passage-arrow), .action-tabs button").forEach(button => button.disabled = false);
     if (cardEl) {
       cardEl.classList.toggle("verified-card", b.status === "verified");
     }
@@ -4758,7 +4949,7 @@
                 <button onclick="revertToOriginalSnapshot()" style="font-size:11px;padding:2px 8px;">↺ Reset to Original</button>
               </div>
             </div>
-            <textarea id="latexEditor" class="editor-textarea" style="min-height:210px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
+            <textarea id="latexEditor" class="editor-textarea prose-editor" style="min-height:210px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
           </div>
         ` : ""}
       `;
@@ -4783,7 +4974,7 @@
               <button onclick="revertToOriginalSnapshot()" style="font-size:11px;padding:3px 9px;">↺ Reset to Original Snapshot</button>
             </div>
           </div>
-          <textarea id="latexEditor" class="editor-textarea" style="min-height:260px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
+          <textarea id="latexEditor" class="editor-textarea prose-editor" style="min-height:260px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
         </div>
       `;
       typesetMath(body);
@@ -4813,13 +5004,13 @@
               <span style="font-size:11.5px;font-weight:800;color:var(--green-dark);text-transform:uppercase;letter-spacing:0.4px;">
                 Your rewrite · Live Render below
               </span>
-              <button onclick="setInspector('source')" style="font-size:11px;padding:2px 8px;">LaTeX Source</button>
+              <button onclick="setInspector('source')" style="font-size:11px;padding:2px 8px;">LaTeX</button>
             </div>
-            <textarea id="latexEditor" class="editor-textarea" style="min-height:210px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
+            <textarea id="latexEditor" class="editor-textarea prose-editor" style="min-height:210px;" oninput="onEditorInput(this.value)">${draftContent.replace(/</g, "&lt;")}</textarea>
           </div>
             <div style="background:var(--card);padding:14px 18px;border-radius:12px;border:2px solid var(--green);">
               <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">Live Render</div>
-              <div class="rendered-prose" id="focusRewriteLivePreview" style="font-size:16.5px;">${latexToReadableHtml(draftContent, b.kind === "figure")}</div>
+              <div class="rendered-prose" id="focusRewriteLivePreview" style="font-size:16.5px;">${renderInteractiveProseHtml(draftContent, b, false)}</div>
             </div>
         </div>
       `;
@@ -4834,7 +5025,7 @@
           <button onclick="fillTemplate('equation')">+ Equation Template</button>
           <button onclick="fillTemplate('figure')">+ Figure Template</button>
         </div>
-        <textarea id="addBlockTextarea" class="editor-textarea" style="min-height:220px;" oninput="onAddEditorInput(this.value)" placeholder="Write new LaTeX paragraph or environment here...">${addDraftContent.replace(/</g, "&lt;")}</textarea>
+        <textarea id="addBlockTextarea" class="editor-textarea prose-editor" style="min-height:220px;" oninput="onAddEditorInput(this.value)" placeholder="Write new LaTeX paragraph or environment here...">${addDraftContent.replace(/</g, "&lt;")}</textarea>
         <div id="addLivePreview" class="rendered-prose">${latexToReadableHtml(addDraftContent)}</div>
         <div style="margin-top:12px;">
           <button class="success" onclick="insertNewBlockAfterCurrent()">Insert Block into .tex File</button>
@@ -4950,6 +5141,7 @@
       const editor = document.getElementById(id);
       if (editor && editor.value !== val) editor.value = val;
     }
+    updateSourceHighlight();
     const b = getActiveBlock();
     const isFocusSplit = document.body.classList.contains("spotlight-focus");
     if (b && activeMode !== "rewrite") {
@@ -4967,7 +5159,7 @@
     } else if (b && activeMode === "rewrite") {
       const rwPreview = document.getElementById("focusRewriteLivePreview");
       if (rwPreview) {
-        rwPreview.innerHTML = latexToReadableHtml(draftContent, b.kind === "figure");
+        rwPreview.innerHTML = renderInteractiveProseHtml(draftContent, b, false);
         typesetMath(rwPreview);
       }
     }
@@ -4987,10 +5179,25 @@
   function onSourceInput(editor) {
     const b = getActiveBlock();
     if (!b || editor.dataset.block !== b.id || editor.dataset.file !== b.file) {
-      showToast("Passage changed. Reopen LaTeX Source before editing.");
+      showToast("Passage changed. Reopen LaTeX before editing.");
       return;
     }
     onEditorInput(editor.value);
+  }
+
+  function alignSourceHighlight(editor) {
+    const mirror = editor.previousElementSibling;
+    mirror.style.width = `${editor.clientWidth}px`;
+    mirror.style.height = `${editor.clientHeight}px`;
+    mirror.scrollTop = editor.scrollTop;
+    mirror.scrollLeft = editor.scrollLeft;
+  }
+
+  function updateSourceHighlight() {
+    const editor = document.getElementById("sourceEditor");
+    if (!editor) return;
+    editor.previousElementSibling.firstElementChild.innerHTML = highlightLatexSource(editor.value) + "\n";
+    alignSourceHighlight(editor);
   }
 
   function onAddEditorInput(val) {
@@ -5454,12 +5661,13 @@
     `;
   }
 
-  function renderPdfStatusHtml() {
+  function renderPdfStatusHtml(focusSettings = null) {
+    const toolbar = () => focusSettings === null ? "" : renderFocusPdfToolbar(focusSettings);
     if (!lastPdfResult) {
-      return `<p>No PDF compiled in this session. Choose a scope and Compile PDF. Live Render works without TeX.</p>`;
+      return toolbar() + `<p>No PDF compiled in this session. Choose a scope and Compile PDF. Live Render works without TeX.</p>`;
     }
     if (lastPdfResult.loading) {
-      return `<div style="color:var(--accent);font-size:13.5px;font-weight:600;padding:16px;">Compiling ${escapeHtml(lastPdfResult.mode || "chapter")} via <code>pdflatex</code>...</div>`;
+      return toolbar() + `<div style="color:var(--accent);font-size:13.5px;font-weight:600;padding:16px;">Compiling ${escapeHtml(lastPdfResult.mode || "chapter")} via <code>pdflatex</code>...</div>`;
     }
 
     const activePage = lastPdfResult.active_page || 1;
@@ -5478,8 +5686,8 @@
       request.version === JSON.stringify(allBlocks.map(block => block.content_hash));
     const pdfUrl = lastPdfResult.success ? lastPdfResult.pdf_url : null;
 
-    return `
-      <p role="status">${matches ? (request.mode === "snippet" ? "Block draft preview." : "Compiled saved source; unsaved edits are not included.") : "Earlier output: file, passage, scope or source changed. Compile again for the selected target."}</p>
+    const status = `<p role="status">${matches ? (request.mode === "snippet" ? "Block draft preview." : "Compiled saved source; unsaved edits are not included.") : "Earlier output: file, passage, scope or source changed. Compile again for the selected target."}</p>`;
+    const buildActions = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 2px;flex-shrink:0;">
         <div style="font-size:12px;font-weight:700;color:${lastPdfResult.success ? 'var(--green)' : 'var(--red)'};display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <span>${lastPdfResult.success ? `✓ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} (${lastPdfResult.elapsed_sec}s)` : `✗ ${escapeHtml((lastPdfResult.mode || 'CHAPTER').toUpperCase())} Failed (${lastPdfResult.elapsed_sec}s)`}</span>
@@ -5496,18 +5704,14 @@
           <button style="font-size:11px;padding:3px 8px;" onclick="openFullTextMapModal()" title="Highlight current section & block over the entire chapter text">🗺️ Text Map</button>
           ${pdfUrl ? `<a href="${pdfUrl}" target="_blank" style="font-size:11px;font-weight:700;color:var(--accent);text-decoration:none;padding:2px 6px;border:1px solid var(--border);border-radius:6px;">Open compiled PDF in tab</a>` : ""}
         </div>
-      </div>
-
-      ${!lastPdfResult.success && compileError ? `
+      </div>`;
+    const error = !lastPdfResult.success && compileError ? `
         <div role="status" style="padding:6px;color:var(--red);font-size:12px;">
           <strong>${escapeHtml(compileError.message || "PDF build failed.")}</strong>
           ${compileError.quick_hint ? `<div>${escapeHtml(compileError.quick_hint)}</div>` : ""}
         </div>
-      ` : ""}
-
-      ${secTabsHtml}
-
-      ${pdfUrl ? `
+      ` : "";
+    const viewer = pdfUrl ? `
         <div class="pdf-viewer-shell">
           <iframe id="pdfViewerIframe" title="Compiled manuscript PDF" class="pdf-viewer-frame" src="${pdfUrl}${initialHash}"></iframe>
         </div>
@@ -5516,16 +5720,38 @@
           <div>No PDF was produced.</div>
           <button class="primary" onclick="openLatexFixInPartner()">🧠 Diagnose &amp; Fix in AI Partner →</button>
         </div>
-      `}
-
-      <details style="flex-shrink:0;background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:3px 8px;">
+      `;
+    const buildLog = `<details style="flex-shrink:0;background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:3px 8px;">
         <summary style="font-size:11px;color:var(--muted);cursor:pointer;font-weight:600;display:flex;justify-content:space-between;align-items:center;">
           <span>▸ Build log</span>
           ${lastPdfResult.error_info && lastPdfResult.error_info.message ? `<span style="color:var(--red);font-weight:700;">${escapeHtml(lastPdfResult.error_info.message.slice(0, 60))}</span>` : ""}
         </summary>
         <pre style="font-size:11px;color:var(--muted);white-space:pre-wrap;max-height:140px;overflow-y:auto;margin:6px 0 2px;">${(lastPdfResult.log || "").replace(/</g, "&lt;")}</pre>
+      </details>`;
+    if (focusSettings === null) return status + buildActions + error + secTabsHtml + viewer + buildLog;
+    const toolbarDetails = (matches ? status : "") + buildActions + secTabsHtml + buildLog;
+    let notice = "";
+    if (pdfUrl && !matches) notice = "Earlier preview. Compile again to update it.";
+    else if (pdfUrl && request.mode !== "snippet" && request.draft !== b.content) notice = "This preview uses saved source. It excludes unsaved edits.";
+    return renderFocusPdfToolbar(focusSettings, toolbarDetails) +
+      (notice ? `<p class="focus-pdf-status" role="status">${notice}</p>` : "") + error + viewer;
+  }
+
+  function renderFocusPdfToolbar(settings, buildDetails = "") {
+    const optionsOpen = document.getElementById("focusPdfOptions")?.open;
+    return `<div class="focus-pdf-toolbar">
+      <h2 id="focusPdfHeading" tabindex="-1">PDF preview</h2>
+      <button type="button" class="primary" onclick="compileLatex(pdfScope)">Compile PDF</button>
+      <button type="button" onclick="returnFromPdf(false)">LaTeX view</button>
+      <details id="focusPdfOptions" ${optionsOpen ? "open" : ""}>
+        <summary>Options</summary>
+        <div class="focus-pdf-options">
+          ${settings}
+          ${buildDetails}
+        </div>
       </details>
-    `;
+      <button type="button" class="focus-pdf-close" onclick="closePdf()" aria-label="Close PDF" title="Close PDF">×</button>
+    </div>`;
   }
 
   async function requestPdfErrorDiagnosis(relFileOverride = "", blockIdxOverride = null, draftOverride = "", force = false) {
@@ -6094,8 +6320,14 @@
       </details>`;
   }
 
+  const sourceHighlightResize = new ResizeObserver(entries => {
+    for (const {target} of entries) alignSourceHighlight(target);
+  });
+
   async function renderInspector() {
     const pane = document.getElementById("inspectorContent");
+    const previousSource = document.getElementById("sourceEditor");
+    if (previousSource) sourceHighlightResize.unobserve(previousSource);
     updateToolNavigation();
     if (inspectorTab === "thesisReview") { WholeThesisReview.render(pane); return; }
     if (inspectorTab === "writing") { pane.replaceChildren(); return; }
@@ -6109,21 +6341,26 @@
     }
     if (inspectorTab === "source") {
       if (!b) {
-        pane.innerHTML = `<p>Select a passage to view its LaTeX source.</p>`;
+        pane.innerHTML = `<p>Select a passage to view its LaTeX.</p>`;
         return;
       }
       pane.innerHTML = `
-        <label for="sourceEditor">Active passage LaTeX</label>
-        <small>Shared draft with Edit. The manuscript previews changes; Save writes to the file.</small>
-        <textarea id="sourceEditor" class="editor-textarea" spellcheck="false"
-          data-block="${escapeHtml(b.id)}" data-file="${escapeHtml(b.file)}"
-          oninput="onSourceInput(this)">${escapeHtml(draftContent)}</textarea>
+        <div class="source-code-editor">
+          <div class="source-code-mirror" aria-hidden="true"><pre></pre></div>
+          <textarea id="sourceEditor" class="editor-textarea" aria-label="Active passage LaTeX" spellcheck="false"
+            data-block="${escapeHtml(b.id)}" data-file="${escapeHtml(b.file)}"
+            oninput="onSourceInput(this)" onscroll="alignSourceHighlight(this)"></textarea>
+        </div>
         <div class="source-actions"><span id="sourcePaneStatus" role="status"></span>
           <button onclick="revealLiveRender()">Show in Live Render</button>
           <button onclick="showPassageInPdf()" title="Compile the saved file, or preview this block when it has unsaved changes">Show passage in PDF</button>
           <button onclick="saveCurrentBlock(getActiveBlock()?.status)">Save</button>
           <button onclick="undoDraftEdit()">Undo</button></div>
       `;
+      const editor = document.getElementById("sourceEditor");
+      editor.value = draftContent;
+      updateSourceHighlight();
+      sourceHighlightResize.observe(editor);
       updateSourceStatus();
     } else if (inspectorTab === "partner") {
       await renderPartnerInspector(pane, b);
@@ -6201,29 +6438,23 @@
     } else if (inspectorTab === "pdf") {
       pane.classList.add("pdf-mode");
       const target = pdfScope === "chapter" ? currentCompileTarget : currentFile;
-      pane.innerHTML = `
-        <p id="pdfTarget">Editing <code>${escapeHtml(currentFile)}</code> · compiling <code>${escapeHtml(target)}</code>
-          ${pdfScope === "snippet" ? "(active draft block)" : "(saved source)"}</p>
-        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;flex-shrink:0;">
-          <label>Scope <select id="pdfScope" onchange="pdfScope=this.value;renderInspector()">
+      const scope = `<label>Scope <select id="pdfScope" onchange="pdfScope=this.value;renderInspector()">
             <option value="chapter" ${pdfScope === "chapter" ? "selected" : ""}>Full document / chapter</option>
             <option value="section" ${pdfScope === "section" ? "selected" : ""}>Current file</option>
             <option value="snippet" ${pdfScope === "snippet" ? "selected" : ""}>Active block</option>
-          </select></label>
-          <button class="primary" onclick="compileLatex(pdfScope)">Compile PDF</button>
-          ${b ? `<button onclick="returnFromPdf(false)">Go to LaTeX</button>
-            <button onclick="returnFromPdf(true)">Go to Live Render</button>` : ""}
-          <button onclick="closePdf()">Close PDF</button>
-          <select style="font-size:11px;padding:4px 6px;width:auto;" title="Color Highlighting in Section / Chapter PDF" onchange="setPdfHighlightMode(this.value)">
+          </select></label>`;
+      const highlight = `<select style="font-size:11px;padding:4px 6px;width:auto;" title="Color Highlighting in Section / Chapter PDF" onchange="setPdfHighlightMode(this.value)">
             <option value="both" ${pdfHighlightMode === 'both' ? 'selected' : ''}>🎨 Highlight Sec + Block</option>
             <option value="section" ${pdfHighlightMode === 'section' ? 'selected' : ''}>🔵 Highlight Section</option>
             <option value="block" ${pdfHighlightMode === 'block' ? 'selected' : ''}>🟠 Highlight Block</option>
             <option value="none" ${pdfHighlightMode === 'none' ? 'selected' : ''}>⚪ Clean (No Color)</option>
-          </select>
-          <button class="${pdfFullWindow ? 'active-tab' : ''}" style="font-size:11px;padding:4px 9px;" onclick="togglePdfFullWindow()" title="Toggle between Full-Window PDF and 50/50 Split View">${pdfFullWindow ? '◧ Split View' : '⛶ Full Window'}</button>
-        </div>
-        ${renderPdfStatusHtml()}
-      `;
+          </select>`;
+      const targetInfo = `<p id="pdfTarget">Editing <code>${escapeHtml(currentFile)}</code> · compiling <code>${escapeHtml(target)}</code>
+        ${pdfScope === "snippet" ? "(active draft block)" : "(saved source)"}</p>`;
+      const liveLink = b ? '<button onclick="returnFromPdf(true)">Go to Live Render</button>' : "";
+      const layout = document.body.classList.contains("writing-focus-mode") ? "" :
+        `<button onclick="togglePdfFullWindow()">${pdfFullWindow ? "Split view" : "Full window"}</button>`;
+      pane.innerHTML = renderPdfStatusHtml(`${targetInfo}<div class="focus-pdf-settings">${scope}${highlight}${liveLink}${layout}</div>`);
     } else if (inspectorTab === "comment") {
       if (!b) return;
       pane.innerHTML = `
@@ -6921,7 +7152,7 @@
       rightBodyHtml = `<pre style="background:var(--subtle);padding:12px;border-radius:8px;border:1px solid var(--border);font-size:12px;white-space:pre-wrap;margin:0;line-height:1.55;">${highlightSharedTermsInHtml(escapeHtml(rightTex), activeTerms)}</pre>`;
     } else if (sbsViewMode === "edit") {
       leftBodyHtml = `
-        <textarea id="sbsLeftEditor" class="editor-textarea" style="min-height:220px;font-size:13px;" oninput="onSbsLeftEditorInput(this.value)">${escapeHtml(leftTex)}</textarea>
+        <textarea id="sbsLeftEditor" class="editor-textarea prose-editor" style="min-height:220px;" oninput="onSbsLeftEditorInput(this.value)">${escapeHtml(leftTex)}</textarea>
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span style="font-size:11px;color:var(--muted);">Live synced with your active draft</span>
           <button class="success" style="font-size:11.5px;padding:4px 10px;" onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed', false)">💾 Save Draft</button>
@@ -7064,6 +7295,7 @@
   async function runPartnerFigureAnalysis() {
     const b = getActiveBlock();
     if (!b) return;
+    const figureSource = selectedFigureSource(b);
     partnerLoading = true;
     renderInspector();
     try {
@@ -7073,7 +7305,8 @@
         body: JSON.stringify({
           file: b.file,
           block_index: b.index,
-          draft: getEffectiveCurrentTex(b)
+          draft: getEffectiveCurrentTex(b),
+          figure_source: figureSource || undefined
         })
       });
       const out = await res.json();
@@ -7180,6 +7413,7 @@
     const ansCount = (b.questions || []).filter(q => q.answer && q.answer.trim()).length;
     const gramCount = (b.grammar_suggestions || []).length;
 
+    const compactReview = partnerSubTab === "interview";
     let bodyHtml = "";
 
     if (partnerSubTab === "interview") {
@@ -7222,7 +7456,11 @@
         </div>
       `;
 
-      bodyHtml = `
+      const reviewButton = `<button class="primary" onclick="runPartnerQuestions('all', true)" ${partnerLoading ? "disabled" : ""} title="Generates block + section + thesis questions and saves them to your Question Options bank without deleting existing options">
+                ${partnerLoading ? "Generating..." : (qs.length ? "Add review questions" : "Review this passage")}
+              </button>`;
+
+      const reviewOptions = `
         <section class="cite-card" aria-labelledby="reviewQuestionsHeading">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div>
@@ -7230,9 +7468,6 @@
               <div style="font-size:11.5px;color:var(--muted);">Every generated question is <strong>saved as a persistent option</strong> until you click <strong>✕ Unnecessary</strong>. Hover/click <strong>🎯 Refers to S#</strong> to highlight the sentence in your text!</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="primary" onclick="runPartnerQuestions('all', true)" ${partnerLoading ? "disabled" : ""} title="Generates block + section + thesis questions and saves them to your Question Options bank without deleting existing options">
-                ${partnerLoading ? "Generating..." : (qs.length ? "Add review questions" : "Review this passage")}
-              </button>
               <button class="primary" style="background:var(--purple);border-color:var(--purple-dark);box-shadow:0 3px 0 var(--purple-dark);" onclick="runPartnerQuestions('holistic', true)" ${partnerLoading ? "disabled" : ""} title="Generates 5–6 questions derived from the ENTIRE section flow, chapter architecture, and WHOLE PhD thesis outline + cross-chapter matches">
                 ${partnerLoading ? "⏳ Thinking..." : "🌐 + Overall Section & Thesis View"}
               </button>
@@ -7270,6 +7505,21 @@
           </select>
           <input id="customQuestionOptionInput" style="flex:1;font-size:12px;padding:5px 10px;" placeholder="Add your own question option to keep in this block's bank..." onkeydown="if(event.key==='Enter')addCustomQuestionOption()" />
           <button onclick="addCustomQuestionOption()" style="font-size:11.5px;padding:5px 10px;">➕ Save Option</button>
+        </div>`;
+
+      bodyHtml = `
+        <div class="focus-review-toolbar">
+          <h2 id="focusReviewHeading" tabindex="-1">AI Review</h2>
+          ${reviewButton}
+          <details id="focusReviewOptions" ${document.getElementById("focusReviewOptions")?.open ? "open" : ""}>
+            <summary>Options</summary>
+            <div class="focus-review-options">
+              <small>Model: ${escapeHtml(shortModel)}${isOnline ? "" : " · Offline"}</small>
+              <button type="button" onclick="openPartnerTool('log')">Models</button>
+              ${reviewOptions}
+            </div>
+          </details>
+          <button type="button" class="focus-review-close" onclick="closeInspector()" aria-label="Close AI Review" title="Close AI Review">×</button>
         </div>
 
         ${qs.map((q, qi) => {
@@ -7535,7 +7785,9 @@
         ${renderPdfErrorPartnerBoxHtml()}
       `;
     } else if (partnerSubTab === "figure") {
-      const fa = b.figure_analysis;
+      const source = selectedFigureSource(b);
+      const analysis = b.figure_analysis;
+      const fa = analysis && (!source || analysis.figure_source === source || (!analysis.figure_source && b.kind === "figure")) ? analysis : null;
       const subpanels = extractSubpanelsInfo(b);
       bodyHtml = `
         <div class="cite-card">
@@ -7769,9 +8021,9 @@
           </select>
         </div>
         <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check model servers">↻ Ping</button>
-      </div>` : `<div class="model-status"><span>${escapeHtml(badgeLabel)} · ${escapeHtml(shortModel)}</span>
-        <button onclick="openPartnerTool('log')">Models &amp; Activity</button></div>`}
-      ${partnerSubTab === "interview" ? `<p class="tool-scope">Review the saved passage, with section/thesis context where requested. Save local source edits before asking AI.</p>` : ""}
+      </div>` : compactReview ? "" : `<div class="model-status"><span>${escapeHtml(badgeLabel)} · ${escapeHtml(shortModel)}</span>
+        <button onclick="openPartnerTool('log')">Models</button></div>`}
+      ${partnerSubTab === "interview" && (!compactReview || draftContent !== b.content) ? `<p class="tool-scope">Review the saved passage, with section/thesis context where requested. Save local source edits before asking AI.</p>` : ""}
       ${partnerSubTab === "similar" ? `<p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
 
       ${bodyHtml}
@@ -7790,6 +8042,20 @@
       return;
     }
     if (e.key === "Escape") {
+      const timerPopover = document.getElementById("writingTimerPopover");
+      if (timerPopover.matches(":popover-open")) {
+        e.preventDefault();
+        timerPopover.hidePopover();
+        document.getElementById("writingTimerBadge").focus({preventScroll:true});
+        return;
+      }
+      const reviewOptions = document.querySelector("#focusReviewOptions[open], #focusPdfOptions[open]");
+      if (reviewOptions) {
+        e.preventDefault();
+        reviewOptions.open = false;
+        reviewOptions.querySelector("summary").focus({preventScroll:true});
+        return;
+      }
       const referencePicker = e.target.closest?.("#referencePicker[open]");
       if (referencePicker) {
         referencePicker.open = false;
@@ -7804,12 +8070,14 @@
         closeFigureLightbox();
       } else if (activeComparisonMatch) {
         closeSideBySideComparison();
-      } else if (inspectorTab === "pdf" && pdfFullWindow) {
+      } else if (document.body.classList.contains("pdf-full-window")) {
         togglePdfFullWindow();
       } else if (e.target.closest?.("#readingMargin")) {
         closeReadingMargin();
       } else if (!document.getElementById("inspectorPane").classList.contains("collapsed")) {
         closeInspector();
+      } else if (document.body.classList.contains("writing-focus-mode")) {
+        exitWritingFocusMode();
       }
       document.getElementById("toolsMenu").open = false;
       document.querySelector(".workspace-options").open = false;
@@ -7832,7 +8100,7 @@
 
   for (const eventName of ["pointerdown", "focusin"]) {
     document.addEventListener(eventName, event => {
-      for (const menu of document.querySelectorAll("header details[open]")) {
+      for (const menu of document.querySelectorAll("header details[open], #focusReviewOptions[open], #focusPdfOptions[open]")) {
         if (!menu.contains(event.target)) menu.open = false;
       }
       document.addEventListener("scroll", scheduleFigurePreviews, {capture:true, passive:true});
@@ -7898,7 +8166,16 @@
     for (const element of [workspace, outline, divider]) observer.observe(element);
   }
 
+  function setProseFont(value) {
+    const picker = document.getElementById("proseFont");
+    picker.value = value;
+    if (picker.selectedIndex < 0) picker.value = "lora";
+    document.getElementById("manuscriptPane").dataset.proseFont = picker.value;
+    localStorage.setItem("cowriter_prose_font", picker.value);
+  }
+
   installManuscriptResize();
+  setProseFont(localStorage.getItem("cowriter_prose_font") || "lora");
   document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");
   setFocusTheme(localStorage.getItem("phd_refiner_focus_palette") || "continuity");
   RefinerUX.install();

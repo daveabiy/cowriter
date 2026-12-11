@@ -55,7 +55,7 @@ workflow. Do not restore the **Graph-informed questions** panel.
   Implement a separate project-level workflow rather than calling passage
   review for every paragraph or running its holistic lens on the first block.
 - Route requests through [the existing model client](../cowriter/server.py#L3605)
-  and the selected configuration in **Models & Activity**, including vLLM.
+  and the selected configuration in **Model**, including vLLM.
   Do not silently substitute another model or provider for this job. A selected
   provider's context limit and the run's token budget are separate constraints.
 

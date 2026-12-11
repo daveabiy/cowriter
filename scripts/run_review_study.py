@@ -47,7 +47,7 @@ def chatgpt_completion(auth, timeout, model):
     token = auth.MANAGER.access_token()
     models = auth.list_models(token)
     if model not in {entry["slug"] for entry in models}:
-        raise ValueError(f"ChatGPT sign-in does not list {model!r}. Choose the exact model ID shown in Models & Activity.")
+        raise ValueError(f"ChatGPT sign-in does not list {model!r}. Choose the exact model ID shown in Model.")
 
     def call(messages):
         instructions, items = auth.messages_to_responses(messages)

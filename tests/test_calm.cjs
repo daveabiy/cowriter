@@ -147,7 +147,8 @@ async function main() {
     }
     else if (url.pathname === '/api/llm_analyze_figure') {
       assert.match(body().draft,/\\label\{fig:inspection\}/);
-      data = {review_mode:'text', used_llm:true,
+      assert.match(body().figure_source,/^\\begin\{figure\}.*\\end\{figure\}$/);
+      data = {review_mode:'text', used_llm:true, figure_source:body().figure_source,
         analysis:'### 1. Clarifying questions\n\n- What should readers notice first?\n### 2. Caption completeness\n\n% Look for the **answer area**.\n### 3. Main-text alignment\n% Add `Figure~\\ref{fig:inspection}`. <img src="bad">'};
     }
     else if (url.pathname === '/api/find_similar') {
@@ -238,15 +239,84 @@ async function main() {
       assert.equal(await page.locator('#inspectorPane').isVisible(),false);
     }
     const thesisButton = page.locator('#wholeThesisReview');
-    const focusButton = page.getByRole('button',{name:'Focus session',exact:true});
+    const focusButton = page.getByRole('button',{name:'focus',exact:true});
     const focusCountdown = focusButton.locator('#writingTimerTime');
-    assert.equal(await thesisButton.evaluate(el => el.nextElementSibling.id),'writingTimerBadge');
+    assert.ok(await focusButton.evaluate(el => el.previousElementSibling.matches('.workspace-options')));
+    const toolbarRows = await page.locator('body > header').evaluate(header => {
+      const tools = header.querySelectorAll(':scope > button, #writingTimerBadge, #navPdf, #fileSelect');
+      return [...tools].filter(el => el.getClientRects().length).map(el => {
+        const {top, height} = el.getBoundingClientRect();
+        return top + height / 2;
+      });
+    });
+    assert.ok(Math.max(...toolbarRows) - Math.min(...toolbarRows) < 3, JSON.stringify(toolbarRows));
     assert.equal(await focusCountdown.isVisible(),false);
     await focusButton.click();
-    await page.getByRole('button',{name:'Start focus session'}).waitFor();
+    await page.getByRole('button',{name:'Start focus'}).waitFor();
+    assert.equal(await page.getByText('Timer state is stored in this browser.',{exact:false}).count(),0);
+    assert.ok(await focusButton.evaluate(el => el.parentElement.matches('.writing-focus-view-actions')));
+    assert.equal(await page.evaluate(() => document.fullscreenElement),null);
     assert.equal(await focusButton.getAttribute('aria-expanded'),'true');
     assert.equal(await focusCountdown.isVisible(),false);
-    await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    assert.ok(await page.locator('body').evaluate(el => el.classList.contains('writing-focus-mode')));
+    assert.equal(await page.locator('body > header').isVisible(),false);
+    assert.ok(await page.locator('#activeCardEl').isVisible());
+    const timerPopover = page.locator('#writingTimerPopover');
+    assert.ok(await timerPopover.isVisible());
+    const timerBox = await timerPopover.boundingBox();
+    const timerButtonBox = await focusButton.boundingBox();
+    assert.ok(Math.abs(timerBox.x + timerBox.width - timerButtonBox.x - timerButtonBox.width) < 2);
+    assert.equal(await page.locator('#inspectorPane').isVisible(),false);
+    const focusBody = page.locator('#activeBody');
+    await focusBody.click({position:{x:20,y:20}});
+    assert.equal(await timerPopover.isVisible(),false);
+    const splitView = page.getByRole('button',{name:'Split view',exact:true});
+    await splitView.click();
+    const focusEditor = page.locator('#sourceEditor');
+    const originalFocusDraft = await focusEditor.inputValue();
+    await focusEditor.fill(originalFocusDraft + ' A split view edit.');
+    await page.locator('#proseContainer').getByText(/A split view edit/).waitFor();
+    const highlighting = page.locator('.source-code-mirror');
+    await focusEditor.press('End');
+    await focusEditor.press('Enter');
+    await focusEditor.pressSequentially(String.raw`\cite{focus:reference}`);
+    await highlighting.locator('.latex-command').getByText(String.raw`\cite`, {exact:true}).waitFor();
+    await highlighting.locator('.latex-key').getByText('focus:reference',{exact:true}).waitFor();
+    assert.ok((await focusEditor.inputValue()).endsWith(String.raw`\cite{focus:reference}`));
+    await focusEditor.fill(originalFocusDraft);
+    assert.equal(await highlighting.getByText('focus:reference',{exact:true}).count(),0);
+    const editorBox = await focusEditor.boundingBox();
+    const manuscriptBox = await page.locator('#manuscriptPane').boundingBox();
+    assert.ok(editorBox.x >= manuscriptBox.x + manuscriptBox.width - 1);
+    await focusButton.click();
+    assert.ok(await timerPopover.isVisible());
+    await page.keyboard.press('Escape');
+    assert.equal(await timerPopover.isVisible(),false);
+    assert.ok(await focusEditor.isVisible());
+    await splitView.click();
+    assert.equal(await focusEditor.isVisible(),false);
+    const focusReview = page.locator('#writingFocusReview');
+    await focusReview.click();
+    assert.equal(await focusReview.getAttribute('aria-pressed'),'true');
+    assert.ok(await page.locator('#activeCardEl').isVisible());
+    await page.getByRole('button',{name:/^(Add review questions|Review this passage)$/}).waitFor();
+    const reviewOptions = page.locator('#focusReviewOptions');
+    const reviewSummary = reviewOptions.locator('summary').first();
+    const reviewLens = reviewOptions.getByRole('button',{name:/Harsh Critic/});
+    assert.equal(await reviewLens.isVisible(),false);
+    await reviewSummary.click();
+    assert.ok(await reviewLens.isVisible());
+    await page.keyboard.press('Escape');
+    assert.equal(await reviewLens.isVisible(),false);
+    assert.equal(await focusReview.getAttribute('aria-pressed'),'true');
+    await reviewSummary.click();
+    await focusBody.click({position:{x:(await focusBody.boundingBox()).width - 20,y:20}});
+    assert.equal(await reviewLens.isVisible(),false);
+    assert.equal(await focusReview.getAttribute('aria-pressed'),'true');
+    await page.getByRole('button',{name:'Close AI Review',exact:true}).click();
+    await page.getByRole('button',{name:'Exit focus',exact:true}).click();
+    assert.ok(await page.locator('body > header').isVisible());
+    assert.ok(await focusButton.evaluate(el => el.previousElementSibling.matches('.workspace-options')));
     assert.equal(await focusButton.getAttribute('aria-expanded'),'false');
     await thesisButton.getByText('Project review · 0',{exact:true}).waitFor();
     await thesisButton.click();
@@ -287,7 +357,7 @@ async function main() {
     const reference = page.locator('#referencePane');
     const referenceContent = reference.locator('#referenceContent');
     assert.equal(await viewMenu.textContent(),'View');
-    assert.equal(await viewMenu.evaluate(el => el.parentElement.nextElementSibling.id),'navSource');
+    assert.equal(await viewMenu.evaluate(el => el.parentElement.nextElementSibling.id),'writingTimerBadge');
     assert.ok(await page.locator('header > #restartServerBtn').isVisible());
     await viewMenu.click();
     assert.deepEqual(await page.locator('#viewModeGroup button').allTextContents(),['Section','Passage','Single block']);
@@ -305,7 +375,36 @@ async function main() {
     await reference.getByRole('heading',{name:'Pinned block'}).waitFor();
     await page.locator('#fileSelect').selectOption(file);
     await activeCard.getByText(blocks[0].content).waitFor();
-    await page.locator('#nextBlock').click();
+    const fontPicker = page.getByLabel('Font', {exact:true});
+    assert.ok(await fontPicker.evaluate(el => el.previousElementSibling.id === 'passageContext'));
+    await fontPicker.selectOption('georgia');
+    assert.match(await activeCard.locator('#proseContainer').evaluate(el => getComputedStyle(el).fontFamily), /^Georgia/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('cowriter_prose_font')), 'georgia');
+    await fontPicker.selectOption('lora');
+    const arrowPosition = await page.evaluate(() => {
+      const pane = document.getElementById('manuscriptPane');
+      const body = document.getElementById('activeBody');
+      body.style.minHeight = '2500px';
+      const bounds = pane.getBoundingClientRect();
+      const arrow = document.getElementById('nextBlockFooter');
+      const before = arrow.getBoundingClientRect();
+      pane.scrollTop = 600;
+      const after = arrow.getBoundingClientRect();
+      const position = {
+        scroll:pane.scrollTop,
+        drift:after.y - before.y,
+        visible:after.top >= bounds.top && after.bottom <= bounds.bottom,
+        besideReview:arrow.previousElementSibling?.textContent.includes('Mark reviewed'),
+      };
+      body.style.removeProperty('min-height');
+      pane.scrollTop = 0;
+      return position;
+    });
+    assert.ok(arrowPosition.scroll > 0);
+    assert.ok(arrowPosition.visible && arrowPosition.besideReview && Math.abs(arrowPosition.drift) < 2, JSON.stringify(arrowPosition));
+    assert.ok(await page.locator('#prevBlock').isDisabled());
+    assert.ok(await page.locator('#prevBlockFooter').isDisabled());
+    await page.locator('#nextBlockFooter').click();
     await referenceContent.getByText(referenceBlocks[0].content).waitFor();
     await activeCard.getByRole('button',{name:'Edit',exact:true}).click();
     assert.equal(await page.locator('#latexEditor').inputValue(),blocks[1].content);
@@ -329,6 +428,7 @@ async function main() {
     await page.getByRole('button',{name:'Open in AI Review',exact:true}).click();
     await page.locator('#q_ans_q0').waitFor();
     const review = page.getByRole('region',{name:'Review questions'});
+    await page.locator('#focusReviewOptions > summary').click();
     await review.waitFor();
     assert.equal(await page.locator('#inspectorContent .review-question-text').first().evaluate(el => getComputedStyle(el).fontSize),'18px');
     assert.equal(await page.getByRole('region',{name:'Graph-informed questions'}).count(),0);
@@ -490,7 +590,7 @@ async function main() {
     assert.deepEqual(errors,[]);
     console.log('PASS equation source disclosure and panel restoration/caret preservation');
 
-    await page.getByRole('button',{name:'LaTeX Source',exact:true}).click();
+    await page.getByRole('button',{name:'LaTeX',exact:true}).click();
     await page.locator('#sourceEditor').waitFor({state:'visible'});
     const sourceIndex = await page.evaluate(() => getActiveBlock().index);
     const sourceBefore = await page.locator('#sourceEditor').inputValue();
@@ -669,7 +769,7 @@ async function main() {
     assert.equal(await page.locator('#inspectorPane').isVisible(),true);
     await sourceEditor.fill(blocks[0].content);
     await page.locator('#navSource').click();
-    console.log('PASS sentence selection preserves AI Review and LaTeX Source');
+    console.log('PASS sentence selection preserves AI Review and LaTeX');
     await marker.click();
     await page.setViewportSize({width:700,height:768});
     await page.waitForFunction(() => document.getElementById('prose_sent_0').nextElementSibling?.id === 'readingMargin');
@@ -748,7 +848,7 @@ async function main() {
     const captionBox = await figure.locator('figcaption').boundingBox(), stageBox = await stage.boundingBox();
     assert.ok(captionBox.y >= stageBox.y + stageBox.height);
     assert.ok(Math.abs(captionBox.x-stageBox.x)<2);
-    const captionReview = figure.getByRole('button',{name:'Figure & caption review',exact:true});
+    const captionReview = figure.getByRole('button',{name:'AI Review',exact:true});
     assert.equal(await captionReview.isVisible(),false);
     await figure.getByRole('button',{name:'Inspect figure',exact:true}).click();
     await captionReview.waitFor();
@@ -797,6 +897,15 @@ async function main() {
     assert.equal(await feedback.locator('img').count(),0);
     await feedback.getByText('Text-only review. No image was sent with this result.').waitFor();
     await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    await focusButton.click();
+    await timerPopover.waitFor();
+    await focusButton.click();
+    await stage.press('Enter');
+    await captionReview.click();
+    await page.locator('#inspectorPane').getByText('Figure & caption review',{exact:true}).waitFor();
+    assert.ok(await page.locator('body').evaluate(el => el.classList.contains('writing-focus-mode')));
+    assert.equal(calls.filter(call => call === '/api/llm_analyze_figure').length,priorFigureCalls + 1);
+    await page.getByRole('button',{name:'Exit focus',exact:true}).click();
     await page.evaluate(() => {allBlocks = allBlocks.slice(1); setFilter('table');});
     assert.equal(await page.locator('#steppingStones button').count(),0);
     assert.match(await page.locator('#activeBody').textContent(),/No blocks/);
@@ -1057,12 +1166,12 @@ async function main() {
         return window.fixtureSetItem.call(this,key,value);
       };
     });
-    await focus.getByRole('button',{name:'Start focus session'}).click();
+    await focus.getByRole('button',{name:'Start focus'}).click();
     await focus.getByRole('alert').filter({hasText:'Could not save the timer in browser storage.'}).waitFor();
     assert.equal(await focusCountdown.isVisible(),false);
     assert.equal(await focus.locator('#writingFocusMinutes').inputValue(),'1');
     await page.evaluate(() => { Storage.prototype.setItem = window.fixtureSetItem; });
-    await focus.getByRole('button',{name:'Start focus session'}).press('Enter');
+    await focus.getByRole('button',{name:'Start focus'}).press('Enter');
     await focus.getByText('Focusing',{exact:true}).waitFor();
     await focusCountdown.waitFor();
     assert.match(await focusCountdown.textContent(),/^0[01]:/);
@@ -1076,7 +1185,8 @@ async function main() {
     await focusButton.getByText('Paused',{exact:true}).waitFor();
     await page.clock.fastForward(3600000);
     assert.equal(await focus.getByRole('timer').textContent(),remaining);
-    await page.locator('#navWriting').click();
+    await page.getByRole('button',{name:'Exit focus',exact:true}).click();
+    assert.equal(await focusCountdown.textContent(),remaining);
     await focusButton.click();
     assert.equal(await focus.getByRole('timer').textContent(),remaining);
     await focus.getByRole('button',{name:'Resume timer'}).click();
@@ -1114,7 +1224,7 @@ async function main() {
     const projectRequests = () => calls.filter(route => route === '/api/project/open').length;
     const beforeSwitch = projectRequests();
     await page.evaluate(() => { window.fixtureProjectSwitch = submitLocalProject('switch-project'); });
-    const switchDialog = page.getByRole('dialog',{name:'Switch projects during a focus session?'});
+    const switchDialog = page.getByRole('dialog',{name:'Switch projects during a focus?'});
     await switchDialog.getByRole('button',{name:'Cancel switch'}).click();
     await page.evaluate(() => window.fixtureProjectSwitch);
     assert.equal(projectRequests(),beforeSwitch);
@@ -1161,13 +1271,14 @@ async function main() {
     await page.getByRole('button',{name:'Show in Live Render'}).click();
     const linkedSentence = page.locator('#prose_sent_1');
     assert.ok(await linkedSentence.evaluate(el => el.classList.contains('linked-source-location')));
-    await linkedSentence.press('Alt+Enter');
+    await linkedSentence.dblclick();
     await page.waitForFunction(([start,end]) => {
       const el = document.getElementById('sourceEditor');
       return el === document.activeElement && el.selectionStart === start && el.selectionEnd === end;
     }, [secondStart, secondStart + 'Repeated sentence.'.length]);
     linkPdfFixture = true;
     await page.locator('.live-render-links').getByRole('button',{name:'Show passage in PDF'}).click();
+    await page.locator('#focusPdfOptions > summary').click();
     await page.getByText('Block draft preview.',{exact:true}).waitFor();
     assert.equal(linkedPdfRequest.mode,'snippet');
     assert.equal(linkedPdfRequest.snippet,linkedTex);
@@ -1178,12 +1289,33 @@ async function main() {
     await page.locator('#inspectorContent').getByRole('button',{name:'Show passage in PDF'}).click();
     await page.locator('#pdfViewerIframe[src$="#page=3&view=FitH"]').waitFor();
     assert.equal(linkedPdfRequest.mode,'section');
-    await page.locator('#inspectorContent').getByRole('button',{name:'Go to LaTeX',exact:true}).click();
+    await page.locator('#inspectorContent').getByRole('button',{name:'LaTeX view',exact:true}).click();
     await linkedEditor.waitFor();
     assert.equal(await linkedEditor.inputValue(),savedTex);
     assert.deepEqual(errors,[]);
     console.log('PASS bidirectional Live Render and LaTeX jumps, draft PDF and saved PDF page navigation');
     await page.getByRole('button',{name:'Close tool',exact:true}).click();
+    await focusButton.click();
+    await timerPopover.waitFor();
+    const focusPdf = page.locator('#writingFocusPdf');
+    await focusPdf.click();
+    await page.getByRole('button',{name:'Compile PDF',exact:true}).click();
+    const focusPdfFrame = page.locator('#pdfViewerIframe[src$="#page=3&view=FitH"]');
+    await focusPdfFrame.waitFor();
+    const focusManuscript = await page.locator('#manuscriptPane').boundingBox();
+    assert.ok((await focusPdfFrame.boundingBox()).x >= focusManuscript.x + focusManuscript.width - 1);
+    assert.equal(await focusPdf.getAttribute('aria-pressed'),'true');
+    const pdfOptions = page.locator('#focusPdfOptions > summary');
+    assert.equal(await page.locator('#pdfScope').isVisible(),false);
+    await pdfOptions.click();
+    assert.ok(await page.locator('#pdfScope').isVisible());
+    await pdfOptions.click();
+    await page.getByRole('button',{name:'LaTeX view',exact:true}).click();
+    assert.equal(await linkedEditor.inputValue(),savedTex);
+    await focusPdf.click();
+    await focusPdfFrame.waitFor();
+    await page.getByRole('button',{name:'Exit focus',exact:true}).click();
+    assert.equal(await focusPdfFrame.isVisible(),false);
     blocks[0].status = 'needs_work';
     const lastBlock = blocks.at(-1);
     lastBlock.status = 'verified';
@@ -1206,12 +1338,27 @@ async function main() {
     await page.evaluate(index => reloadCurrentFile(index), lastBlock.index);
     await page.getByRole('button',{name:'Mark reviewed →',exact:true}).click();
     await nextBlock.filter({hasText:/^Next section$/}).waitFor();
+    assert.equal(await page.locator('#nextBlockFooter').getAttribute('aria-label'), 'Next section');
     assert.equal(await page.locator('#fileSelect').inputValue(),file);
     await nextBlock.click();
     await page.locator('#activeCardEl').getByText(referenceBlocks[0].content).waitFor();
     assert.equal(await page.locator('#fileSelect').inputValue(),referenceFile);
     assert.ok(await nextBlock.isDisabled());
     console.log('PASS Next section requires all blocks reviewed, waits for an explicit click, and stops at the end');
+    const focusPreviousSection = page.locator('#prevSectionFooter');
+    const focusNextSection = page.locator('#nextSectionFooter');
+    assert.equal(await focusPreviousSection.isVisible(),false);
+    await focusButton.click();
+    await timerPopover.waitFor();
+    await focusButton.click();
+    assert.ok(await focusNextSection.isDisabled());
+    await focusPreviousSection.click();
+    await page.waitForFunction(path => getActiveBlock()?.file === path && activePos === 0, file);
+    assert.ok(await focusPreviousSection.isDisabled());
+    await focusNextSection.click();
+    await page.waitForFunction(path => getActiveBlock()?.file === path && activePos === 0, referenceFile);
+    assert.equal(await page.locator('#nextBlockFooter').getAttribute('aria-label'),'Next passage');
+    await page.getByRole('button',{name:'Exit focus',exact:true}).click();
     await page.screenshot({path:'/tmp/refiner-ui-test/calm-ui.png',fullPage:true});
     console.log('All calm UI browser regressions passed.');
   } finally {await browser.close();server.close();}

@@ -95,14 +95,14 @@ your draft and reading place. **Restore side panels** brings the arrangement bac
 | **Jump to another chapter or paragraph** | Left **Outline** or stepping stones; **T** for tables, **F** for figures, with separate review marks |
 | **Change reading size** | **View → Reading size**: **Section** · **Passage** · **Single block** |
 | **Read two blocks side by side** | **View → Layout → Two-pane**; **Choose block** pins a reference |
-| **Connect an AI model** | **Models & Activity** |
+| **Connect an AI model** | **Model** |
 | **Get questions & save your answers** | Top bar: **AI Review** |
 | **Compare related manuscript passages** | Top bar: **Context** |
-| **Edit exact passage LaTeX beside the manuscript** | **LaTeX Source**, sharing the **Edit** draft |
+| **Edit exact passage LaTeX beside the manuscript** | **LaTeX**, sharing the **Edit** draft |
 | **Preview equations live as you type** | Central manuscript; **Show LaTeX** beneath display equations |
-| **Jump between source and previews** | **LaTeX Source → Show in Live Render** or **Show passage in PDF** |
+| **Jump between source and previews** | **LaTeX → Show in Live Render** or **Show passage in PDF** |
 | **Compile & view the real PDF** | **PDF** → choose scope → **Compile PDF** |
-| **Start a writing timer** | **Focus session**, beside **Project review** |
+| **Start a writing timer** | **focus**, beside **Project review** |
 | **Check `\cite{...}` or find real papers** | Top bar: **Citations** |
 | **Save edits safely & track progress** | Bottom action strip: **Save** · **Needs work** · **Mark reviewed** |
 
@@ -145,9 +145,9 @@ Verify every `\cite{...}` against your `.bib` file and browse relevant paper sug
 
 ## 🤖 Pick Your AI Backend
 
-Open **Models & Activity** to switch providers any time—no restart required:
+Open **Model** to switch providers any time—no restart required:
 
-<img src="docs/images/current-models.png" alt="Models & Activity with the model connection settings" width="100%"/>
+<img src="docs/images/current-models.png" alt="Model with the model connection settings" width="100%"/>
 
 | Backend | Best for | Privacy / Cost |
 | :--- | :--- | :--- |

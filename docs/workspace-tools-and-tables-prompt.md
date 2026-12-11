@@ -105,7 +105,7 @@ article. Do not import its stylesheet wholesale or reproduce its page layout.
 - **Manuscript first, interface second.** Give the rendered manuscript a book-like
   serif face using existing fonts or a local fallback such as Palatino/Georgia.
   Keep navigation, buttons and status text in the existing UI sans-serif and
-  LaTeX source in monospace. Do not require downloaded fonts or add a font selector.
+  LaTeX in monospace. Do not require downloaded fonts or add a font selector.
 - **Comfortable reading measure.** Aim for roughly 60-70ch prose with a starting
   line-height of 1.55-1.7 at the existing 18px desktop default. Adapt to available
   width without squeezing text to accommodate optional annotations. Keep title
@@ -210,7 +210,7 @@ describe actions and destinations rather than internal component names.
 
 Keep a compact primary action group near **Tools**:
 
-**LaTeX Source · AI Review · Models & Activity · Context · Citations · PDF · Tools · Workspace View**
+**LaTeX · AI Review · Model · Context · Citations · PDF · Tools · Workspace View**
 
 Keep Outline and project/document navigation available on the other side.
 Do not reproduce all these destinations as another row of inspector tabs.
@@ -224,9 +224,9 @@ Use text labels with restrained icons; an AI icon alone is not sufficient.
 
 | Destination | Purpose |
 | --- | --- |
-| **LaTeX Source** | Edit the shared active-passage draft beside the manuscript |
+| **LaTeX** | Edit the shared active-passage draft beside the manuscript |
 | **AI Review** | Open the current passage's questions, answers and discussion directly |
-| **Models & Activity** | Model/provider configuration and existing activity logs |
+| **Model** | Model/provider configuration and existing activity logs |
 | **Context** | Find and compare related manuscript passages using the existing Similar workflow |
 | **Citations** | Inspect citations in the active passage and their bibliography entries |
 | **PDF** | Open the existing scoped compilation/preview workspace; do not compile implicitly |
@@ -259,7 +259,7 @@ invoke AI automatically. Place captions underneath at all widths.
 Preserve exact source and show actionable dependency,
 server-version, and compiler errors with an explicit retry.
 
-Models & Activity must retain model/provider selection, connection diagnostics,
+Model must retain model/provider selection, connection diagnostics,
 usage information and existing logs. Distinguish model activity from saved
 review answers inside that destination; do not collapse or discard either.
 
@@ -287,7 +287,7 @@ clear section labels such as **Review questions**, **Your answer**, and
   only where the current backend can honor that scope; otherwise label the
   passage scope honestly.
 - Provider/model availability belongs beside the action that needs it, with
-  a shortcut to Models & Activity. Do not put an oversized model
+  a shortcut to Model. Do not put an oversized model
   dashboard above the manuscript.
 - Opening the pane, switching themes or navigating a passage must not trigger
   inference. AI requests remain explicit, with existing cancellation, duplicate
@@ -388,10 +388,10 @@ At 1366 x 768, target one compact action row of approximately 40-48px. On narrow
 screens or at increased zoom, allow wrapping/overflow rather than clipping or
 shrinking text. The last content line must remain fully scrollable above the bar.
 
-## 7. Replace the duplicate Live Render pane with LaTeX Source
+## 7. Replace the duplicate Live Render pane with LaTeX
 
 Keep rendered reading and live preview in the main manuscript. Repurpose the
-auxiliary Live Render destination as **LaTeX Source**, opened before AI Review in the header.
+auxiliary Live Render destination as **LaTeX**, opened before AI Review in the header.
 
 The default source scope is the **active passage**, not an ambiguously labelled
 whole file. Display the full relative file path and exact source line range.
@@ -538,7 +538,7 @@ these changes. At minimum verify:
 | AI Review | One top-level action opens review questions/discussion; no AI request fires merely from opening it |
 | Context | Existing related-passage lookup and comparison work under the new label, with correct return navigation |
 | Tool switching | Unsaved source and answers survive switching among AI Review, Context, Citations, Source and PDF |
-| LaTeX Source | Exact active-passage source is shown; typing updates the main preview; save/Undo preserves unrelated file bytes |
+| LaTeX | Exact active-passage source is shown; typing updates the main preview; save/Undo preserves unrelated file bytes |
 | Demo table | All headers/data rows, caption and fraction value are legible; T is distinct from neighboring F |
 | Table edge cases | Escaped ampersand, nested braces/math, empty cells and unsupported syntax do not corrupt rows or surrounding prose |
 | Review/grouping | T/F labels coexist with review status; Normal/Zoomed/Eagle keep existing source IDs and sentence anchors |
@@ -547,7 +547,7 @@ these changes. At minimum verify:
 | Narrow/zoomed | Test 700px width and desktop browser zoom at 200%; controls remain reachable and panels/footer do not obscure active content |
 
 Update the current demo instructions and directly related documentation to use
-AI Review, Context, LaTeX Source, Workspace View > Appearance, and the new layout action.
+AI Review, Context, LaTeX, Workspace View > Appearance, and the new layout action.
 Keep historical screenshots identified as historical until replaced.
 
 Deliver the implemented changes, changed-file summary, tests actually executed,

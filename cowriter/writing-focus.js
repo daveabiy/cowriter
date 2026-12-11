@@ -263,7 +263,7 @@ window.WritingFocus = (() => {
         <form id="writingFocusSetup" class="writing-form">
           <label for="writingFocusMinutes">Writing minutes</label><input id="writingFocusMinutes" type="number" min="1" max="720" step="1" value="25" required>
           <label for="writingBreakMinutes">Break minutes</label><input id="writingBreakMinutes" type="number" min="1" max="720" step="1" value="5" required>
-          <button type="submit" class="primary">Start focus session</button>
+          <button type="submit" class="primary">Start focus</button>
         </form>
         <div class="calm-actions">
           <button type="button" id="writingFocusUnassign" hidden>Use no task</button>
@@ -284,12 +284,11 @@ window.WritingFocus = (() => {
         <p id="writingFocusError" role="alert" hidden></p>
         <div class="calm-actions"><button type="button" id="writingFocusRetry" hidden>Retry timer storage</button>
           <button type="button" id="writingFocusReset" hidden>Reset timer for this project</button></div>
-        <p>Timer state is stored in this browser. Cowriter does not send timer alerts after the page closes or mark tasks complete.</p>
       </div>`;
     const switchDialog = document.createElement("dialog");
     switchDialog.id = "writingFocusSwitch";
     switchDialog.setAttribute("aria-labelledby", "writingFocusSwitchTitle");
-    switchDialog.innerHTML = `<h2 id="writingFocusSwitchTitle">Switch projects during a focus session?</h2>
+    switchDialog.innerHTML = `<h2 id="writingFocusSwitchTitle">Switch projects during a focus?</h2>
       <p>The timer belongs to the current project and will not move to the next one.</p>
       <form method="dialog" class="calm-actions">
         <button value="cancel" autofocus>Cancel switch</button>

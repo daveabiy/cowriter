@@ -3182,7 +3182,7 @@ def diagnose_latex_compile_error(
         '  "python_packages": ["Python distribution name only if a missing Python dependency is clearly identified; never suggest TeX .sty packages here"],\n'
         '  "fixes": [\n'
         '    {\n'
-        '      "original": "exact verbatim substring from the LaTeX source that has the bug",\n'
+        '      "original": "exact verbatim substring from the LaTeX that has the bug",\n'
         '      "replacement": "corrected LaTeX substring",\n'
         '      "reason": "brief explanation of the fix"\n'
         '    }\n'
@@ -3681,7 +3681,7 @@ def cached_block_check(task: str):
     """Persistent, bounded result cache; effective drafts, configuration and dependencies invalidate it."""
     def decorate(function):
         @functools.wraps(function)
-        def wrapped(rel_file: str, block_index: int, draft_override: str = "", force: bool = False):
+        def wrapped(rel_file: str, block_index: int, draft_override: str = "", force: bool = False, **options):
             with CHECK_CACHE_LOCK:
                 blocks = parse_tex_into_blocks(rel_file, load_state())
                 if not blocks:
@@ -3692,13 +3692,16 @@ def cached_block_check(task: str):
                 paths = [THESIS_ROOT / "notation.tex", THESIS_ROOT / "preamble.tex"]
                 if task == "figure":
                     paths += [THESIS_ROOT / rel_file, get_primary_bib_path()]
-                    paths += [THESIS_ROOT / name for name in resolve_figure_files(tex)]
+                    paths += [THESIS_ROOT / name for name in resolve_figure_files(options.get("figure_source") or tex, rel_file)]
                 for path in paths:
                     deps.append((str(path), hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"))
                 cfg = get_effective_llm_config()
                 identity = {key: cfg[key] for key in ("provider", "base_url", "model", "routine_model", "temperature", "max_tokens")}
                 version = "figure-review-v2" if task == "figure" else "checks-v1"
-                key = hashlib.sha256(json.dumps([version, task, rel_file, block_index, tex, deps, identity], sort_keys=True).encode()).hexdigest()
+                inputs = [version, task, rel_file, block_index, tex, deps, identity]
+                if options:
+                    inputs.append(options)
+                key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
                 directory = CACHE_DIR / "checks"
                 directory.mkdir(exist_ok=True)
                 path = directory / (key + ".json")
@@ -3709,7 +3712,7 @@ def cached_block_check(task: str):
                         return result
                     except (ValueError, OSError):
                         pass
-                result = function(rel_file, block_index, draft_override)
+                result = function(rel_file, block_index, draft_override, **options)
                 result["cached"] = False
                 if not result.get("llm_error"):
                     path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
@@ -5369,14 +5372,20 @@ def _get_figure_png_and_base64(rel_fig: str) -> Tuple[Optional[str], Optional[st
 
 
 @cached_block_check("figure")
-def analyze_figure_block(rel_file: str, block_index: int, draft_override: str = "", force: bool = False) -> Dict[str, Any]:
-    pkt = build_thesis_block_context(rel_file, block_index, draft_override, context_tier="local")
+def analyze_figure_block(
+    rel_file: str, block_index: int, draft_override: str = "", force: bool = False, figure_source: str = "",
+) -> Dict[str, Any]:
+    pkt = build_thesis_block_context(rel_file, block_index, figure_source or draft_override, context_tier="local")
     b = pkt["block"]
     if not b:
         raise ValueError("Block not found")
+    if figure_source and figure_source not in (draft_override or b["content"]):
+        raise ValueError("The selected figure is no longer in this passage.")
     active_tex = pkt["active_tex"]
 
-    figures = resolve_figure_files(active_tex, rel_file) or b.get("figures") or []
+    figures = resolve_figure_files(active_tex, rel_file)
+    if not figures and not figure_source:
+        figures = b.get("figures") or []
     previews: List[Dict[str, str]] = []
     image_data_uris: List[str] = []
     for f in figures:
@@ -5387,14 +5396,20 @@ def analyze_figure_block(rel_file: str, block_index: int, draft_override: str = 
             image_data_uris.append(b64_uri)
 
     # Check subfigure labels in caption vs referencing paragraphs
-    caption_txt = b.get("caption") or active_tex
+    caption_txt = (extract_caption(active_tex)[1] if figure_source else b.get("caption")) or active_tex
     subpanel_mentions_in_cap = sorted(set(re.findall(r"\([a-h]\)", caption_txt, flags=re.IGNORECASE)))
-    ref_paras_txt = "\n".join(rp["content"] for rp in (b.get("referencing_paragraphs") or []))
+    referencing_paragraphs = b.get("referencing_paragraphs") or []
+    if figure_source:
+        labels = set(extract_labels(figure_source))
+        referencing_paragraphs = [
+            block for block in pkt["all_section_blocks"] if labels.intersection(block["refs"])
+        ]
+    ref_paras_txt = "\n".join(rp["content"] for rp in referencing_paragraphs)
     subpanel_mentions_in_text = sorted(set(re.findall(r"\([a-h]\)", ref_paras_txt, flags=re.IGNORECASE)))
     unmentioned_in_text = [p for p in subpanel_mentions_in_cap if p not in subpanel_mentions_in_text]
 
     deterministic_pointers: List[str] = []
-    if not b.get("referencing_paragraphs"):
+    if not referencing_paragraphs:
         deterministic_pointers.append(
             "⚠ No paragraph in this file currently cites this figure's `\\label{}` via `\\ref{}` or `\\Cref{}`."
         )
@@ -5465,6 +5480,8 @@ def analyze_figure_block(rel_file: str, block_index: int, draft_override: str = 
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "vscode_prompt": f"{system_prompt}\n\n{context}\n\n{text_prompt}",
     }
+    if figure_source:
+        result_obj["figure_source"] = figure_source
 
     with state_transaction() as state:
         b_state = state.setdefault("blocks", {}).setdefault(b["id"], {})
@@ -5826,6 +5843,10 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         if route in ("/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
+            return
+
+        if re.fullmatch(r"/fonts/lora-latin-(400|700)-(normal|italic)\.woff2", route):
+            self._send_file(REFINER_DIR / route.lstrip("/"), "font/woff2")
             return
 
         if route == "/api/project":
@@ -6938,6 +6959,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     block_index=int(body.get("block_index", 0)),
                     draft_override=body.get("draft", ""),
                     force=bool(body.get("force", False)),
+                    figure_source=body.get("figure_source", ""),
                 )
                 self._send_json(res)
                 return

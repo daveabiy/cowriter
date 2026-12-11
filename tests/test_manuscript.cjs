@@ -74,6 +74,22 @@ const anchored = context.renderInteractiveProseHtml(reviewed, {index:0, kind:'pa
 assert.ok(anchored.includes(`data-reader-sentence="${anchor}"`));
 assert.match(anchored, new RegExp(`id="prose_sent_${anchor}"[^>]*>[\\s\\S]*?Second claim`));
 
+const spaced = 'First claim. Second sentence.\n \nNext paragraph.';
+const latexSource = String.raw`\textbf{Text} \cite[see]{author:key} \ref{fig:setup} $E = mc^2$ \% % <literal>`;
+const coloredSource = context.highlightLatexSource(latexSource);
+assert.match(coloredSource, /class="latex-command">\\textbf<\/span>\{Text\}/);
+assert.match(coloredSource, /class="latex-key">author:key<\/span>/);
+assert.match(coloredSource, /class="latex-key">fig:setup<\/span>/);
+assert.match(coloredSource, /class="latex-math">\$E = mc\^2\$<\/span>/);
+assert.match(coloredSource, /class="latex-command">\\%<\/span> <span class="latex-comment">% &lt;literal&gt;<\/span>/);
+const spacedBlock = {index:0, kind:'paragraph', questions:[]};
+for (const interactive of [true, false]) {
+  const projection = context.renderInteractiveProseHtml(spaced, spacedBlock, interactive);
+  assert.deepEqual([...projection.matchAll(/class="prose-opening">([^<]+)/g)].map(match => match[1]), ['First', 'Next']);
+  assert.equal((projection.match(/class="prose-paragraph-gap"/g) || []).length, 1);
+  assert.match(projection, /Second sentence\./);
+}
+
 const demo = fs.readFileSync(__dirname + '/../demo/ch2_Body/main.tex', 'utf8');
 const demoTable = demo.slice(demo.indexOf('\\begin{table}'), demo.indexOf('\\end{table}') + '\\end{table}'.length);
 const tableHtml = context.latexToReadableHtml(demoTable);
