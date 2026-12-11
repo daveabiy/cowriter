@@ -5749,6 +5749,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
         "font-src 'self' data: https://cdn.jsdelivr.net; "
         "img-src 'self' data: blob:; "
+        "media-src 'self' blob:; "
         "connect-src 'self'; "
         "frame-src 'self' blob:; "
         "object-src 'none'; "
@@ -7003,6 +7004,8 @@ def _free_port_if_old_refiner_running(port: int) -> None:
 
 def main() -> None:
     import argparse
+    import getpass
+    import shlex
     import socket
 
     parser = argparse.ArgumentParser(description="Thesis Refiner Studio Server")
@@ -7016,6 +7019,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, help="HTTP port for Thesis Refiner web UI (default: 8765)")
     parser.add_argument("--share", action="store_true",
                         help="Listen on all IPv4 interfaces and accept the machine hostname.")
+    parser.add_argument("--ssh-jump", metavar="[USER@]HOST",
+                        help="Print an SSH port-forward command using this jump host.")
     args, _ = parser.parse_known_args()
 
     if args.provider or args.model or args.base_url:
@@ -7065,6 +7070,15 @@ def main() -> None:
     if shared_hostname:
         print(f"  -> Open in browser (network)               : http://{shared_hostname}:{port}", flush=True)
         print("  Shared access has no login. Use only on a trusted network.", flush=True)
+    if args.ssh_jump:
+        destination = f"{getpass.getuser()}@{socket.getfqdn()}"
+        command = shlex.join([
+            "ssh", "-N", "-o", "ExitOnForwardFailure=yes",
+            "-L", f"127.0.0.1:{port}:{browser_host}:{port}",
+            "-J", args.ssh_jump, destination,
+        ])
+        print(f"  -> Run on your local computer              : {command}", flush=True)
+        print(f"  -> Open in your local browser              : http://127.0.0.1:{port}", flush=True)
     print(f"  -> LaTeX project                           : {THESIS_ROOT}", flush=True)
     print(f"  -> Data directory                          : {DATA_DIR}", flush=True)
     print(f"  -> Active LLM Backend                      : {eff_cfg['provider']} ({eff_cfg['model']} @ {eff_cfg['base_url']})", flush=True)
