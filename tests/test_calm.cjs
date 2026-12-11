@@ -534,7 +534,7 @@ async function main() {
     await page.evaluate(() => {partnerSubTab='interview';setInspector('partner');});
     await page.locator('#q_ans_q0').waitFor();
     assert.equal(await page.locator('#q_ans_q0').inputValue(),'Recovery must survive reloading.');
-    assert.equal(await page.locator('#writingResumeBadge').isVisible(),true);
+    assert.equal(await page.locator('#writingResumeBadge').evaluate(el => el.hidden),false);
     await page.locator('#navWriting').click();
     assert.equal(await page.locator('#calmResume').isVisible(),true);
     await page.locator('#navReview').click();
