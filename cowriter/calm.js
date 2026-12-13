@@ -7,6 +7,7 @@ window.RefinerUX = (() => {
   let repo = "", db = null, storageWarning = "", writeChain = Promise.resolve();
   let storageKey = "", persistTimer = null, otherCopies = [], applyingTranscript = false, transcriptToken = 0;
   let saved = {drafts: {}, fields: {}, resume: null, transcript: null, prefs: {}};
+  let autosaveTimer = null;
   let resumeCandidate = null, rendered = null, renderEpoch = 0, lastView = "", deferred = false;
   let lastActivity = Date.now(), reminderDue = Infinity, reminderVisible = false;
   let interaction = false, loadingFile = 0, serial = 0, speechToken = 0;
@@ -26,6 +27,8 @@ window.RefinerUX = (() => {
   function message(text) { $("calmStatus").textContent = text; }
 
   async function init(repositoryId) {
+    clearTimeout(autosaveTimer);
+    toolPositions.clear();
     WholeThesisReview.setProject(repositoryId);
     for (const [id, op] of tasks) if (op.task === "similarity") {
       op.controller.abort();
@@ -62,15 +65,23 @@ window.RefinerUX = (() => {
         const response = await fetch("/api/file?path=" + encodeURIComponent(resumeCandidate.file));
         if (!response.ok) throw new Error("Saved destination is unavailable; recovery copies remain in preferences.");
         const data = await response.json();
-        const block = data.blocks?.find(b => b.id === resumeCandidate.block && b.content_hash === resumeCandidate.hash);
-        if (!block) throw new Error("Saved passage changed; inspect recovery copies before reattaching it.");
+        const blocks = data.blocks || [];
+        const match = blocks.find(b => b.id === resumeCandidate.block);
+        const block = match || blocks.find(b => b.kind !== "comment") || blocks[0];
+        if (!block) throw new Error("Saved passage is unavailable. Recovery copies are still available.");
+        if (!match || block.content_hash !== resumeCandidate.hash) {
+          resumeCandidate = {...resumeCandidate, ...origin(block), position: null};
+          message(match ? "The passage changed since your last visit. Resume will open the passage." :
+            "The saved passage moved. Resume will open the section.");
+        }
         resumeCandidate.label = manuscriptLabel(block);
       } catch (error) {
         resumeCandidate = null;
         message(error.message);
       }
     }
-    applyPreferences(true); renderRail(); scheduleReminder();
+    applyPreferences(true); $("passageAutosave").checked = Boolean(saved.prefs.autosave);
+    renderRail(); scheduleReminder();
   }
   function persist() {
     clearTimeout(persistTimer);
@@ -155,6 +166,10 @@ window.RefinerUX = (() => {
   function remember(b = getActiveBlock(), question = null) {
     if (!interaction || !b || !repo) return;
     saved.resume = {...origin(b), question: question || saved.resume?.block === b.id && saved.resume?.question || null,
+      position: captureManuscriptPosition(),
+      pane: $("inspectorPane").classList.contains("collapsed") ? null :
+        sourcePaneVisible() ? "source" : inspectorTab === "pdf" ? "pdf" :
+        inspectorTab === "partner" && partnerSubTab === "interview" ? "review" : null,
       label: manuscriptLabel(b), mode: activeMode, updated: Date.now(), note: saved.resume?.note || ""};
     persist();
   }
@@ -164,10 +179,28 @@ window.RefinerUX = (() => {
     if (!add && value === b.content) delete saved.drafts[key(ctx)];
     else saved.drafts[key(ctx)] = {ctx, text: value, state: "local", updated: Date.now(), mode: activeMode};
     remember(b); persist(); renderChecks();
+    if (!add) scheduleAutosave(b);
+  }
+
+  function scheduleAutosave(block = getActiveBlock()) {
+    clearTimeout(autosaveTimer);
+    if (!saved.prefs.autosave || !block || !draftContent.trim() || draftContent === block.content ||
+        ["add", "rewrite"].includes(activeMode)) return;
+    const project = repo;
+    autosaveTimer = setTimeout(() => {
+      if (project === repo && getActiveBlock() === block) void saveCurrentBlock(block.status, false, true);
+    }, 3500);
+  }
+
+  function setAutosave(enabled) {
+    saved.prefs.autosave = enabled;
+    persist();
+    scheduleAutosave();
   }
   function renderChecks() {
     const b = getActiveBlock(); if (!b) { updateSourceStatus(); return; }
     const save = tasks.get(`save:${b.id}`);
+    for (const id of ["savePassage", "needsWorkPassage", "markPassageReviewed"]) $(id).disabled = activeMode === "add" || Boolean(save?.running);
     updateSourceStatus(save?.running ? "Saving..." : save?.failed ? "Save failed - draft retained" : undefined);
     const dirty = getEffectiveCurrentTex(b) !== b.content;
     const check = compileState.get(b.file);
@@ -616,6 +649,8 @@ window.RefinerUX = (() => {
       : "Desktop alerts are off. If enabled, writing reminders appear in this page while it is open.";
   }
   function applyPreferences(restorePanels = false) {
+    $("calmBoldOpenings").checked = saved.prefs.boldOpenings ?? true;
+    $("manuscriptPane").classList.toggle("bold-paragraph-openings", $("calmBoldOpenings").checked);
     $("calmReminders").checked = Boolean(saved.prefs.reminders);
     $("calmInterval").value = String(saved.prefs.interval || 30);
     $("calmProgressScope").value = saved.prefs.progressScope || "section";
@@ -709,10 +744,12 @@ window.RefinerUX = (() => {
     $("calmStorage").textContent = storageWarning || "Recovery copies stay in this browser profile; raw recordings are not stored.";
     $("calmStorageWarning").textContent = storageWarning;
     $("calmResume").hidden = !resumeCandidate;
+    $("resumePassage").hidden = !resumeCandidate;
     $("writingResumeBadge").hidden = !resumeCandidate;
     if (resumeCandidate) {
       $("calmResumeText").textContent = resumeCandidate.label || resumeCandidate.file;
       $("calmResumeText").title = `${resumeCandidate.file} · ${resumeCandidate.note || ""}`;
+      $("resumePassage").title = `Continue where you left off: ${resumeCandidate.label || resumeCandidate.file}`;
     }
     renderTranscript(); renderRecovery(); updateTasks(); renderChecks(); renderRing();
   }
@@ -748,10 +785,30 @@ window.RefinerUX = (() => {
     WritingPlanner.install();
     $("calmProgressScope").onchange = e => { saved.prefs.progressScope = e.target.value; persist(); renderRing(); };
     $("calmRefreshProgress").onclick = () => renderRing(true);
-    $("calmResumeGo").onclick = async () => { try { await goToOrigin(resumeCandidate); resumeCandidate = null; renderRail(); } catch (error) { message(error.message); } };
+    $("resumePassage").onclick = $("calmResumeGo").onclick = async () => {
+      if (!resumeCandidate || $("resumePassage").disabled) return;
+      $("resumePassage").disabled = $("calmResumeGo").disabled = true;
+      try {
+        const destination = resumeCandidate;
+        await goToOrigin(destination);
+        if (!destination.question) {
+          if (destination.pane === "source" || destination.pane === "pdf") setInspector(destination.pane);
+          else if (destination.pane === "review") openPartnerTool("interview");
+          else closeInspector(false);
+        }
+        restoreManuscriptPosition(destination.position);
+        resumeCandidate = null;
+        renderRail();
+      } catch (error) {
+        message(error.message);
+      } finally {
+        $("resumePassage").disabled = $("calmResumeGo").disabled = false;
+      }
+    };
     $("calmResumeDismiss").onclick = () => { resumeCandidate = null; saved.resume = null; persist(); renderRail(); };
     $("calmNextNote").oninput = e => { saved.resume ||= getActiveBlock() ? origin(getActiveBlock()) : {}; saved.resume.note = e.target.value; persist(); };
     $("calmSetGoal").onclick = () => adjustDailyGoal();
+    $("calmBoldOpenings").onchange = e => { saved.prefs.boldOpenings = e.target.checked; persist(); applyPreferences(); };
     $("calmHideContext").onchange = e => { saved.prefs.hideContext = e.target.checked; persist(); applyPreferences(); renderContextCards(); };
     $("calmReminders").onchange = e => { saved.prefs.reminders = e.target.checked; persist(); scheduleReminder(); };
     $("calmInterval").onchange = e => { saved.prefs.interval = Number(e.target.value); persist(); scheduleReminder(); };
@@ -777,6 +834,7 @@ window.RefinerUX = (() => {
       }
       otherCopies = [];
       saved = {drafts:{}, fields:{}, resume:null, transcript:null, prefs:{}}; resumeCandidate = null;
+      $("passageAutosave").checked = false; clearTimeout(autosaveTimer);
       persist(); applyPreferences(); renderContextCards(); scheduleReminder(); renderRail();
     };
     $("calmRefresh").onclick = () => { captureInputs(); deferred = false; $("calmRefresh").hidden = true; document.activeElement?.blur(); renderInspector(); };
@@ -852,6 +910,13 @@ window.RefinerUX = (() => {
         void searchContext();
       }
     };
+    let rememberPositionTimer;
+    $("manuscriptPane").addEventListener("scroll", () => {
+      clearTimeout(rememberPositionTimer);
+      const block = getActiveBlock();
+      rememberPositionTimer = setTimeout(() => { if (block === getActiveBlock()) remember(block); }, 200);
+    }, {passive: true});
+
     const originalAll = renderAll;
     renderAll = function() { originalAll(); renderRail(); };
     const originalSync = syncDraftFromActive;
@@ -924,27 +989,63 @@ window.RefinerUX = (() => {
         if (check.next) verifySectionPdfAfterSave(...check.next);
       }
     };
-    const originalSave = saveCurrentBlock;
-    saveCurrentBlock = async function(status, advance = false) {
-      const b = getActiveBlock(); if (!b) return;
+    saveCurrentBlock = async function(status, advance = false, auto = false) {
+      clearTimeout(autosaveTimer);
+      const b = getActiveBlock(); if (!b || activeMode === "add") return;
+      if (auto && (activeMode === "rewrite" || draftContent === b.content || tasks.get(`save:${b.id}`)?.failed)) return;
       const op = beginTask("save", b); if (!op) return;
+      const project = repo;
       renderChecks();
-      const text = getEffectiveCurrentTex(b);
+      const text = auto ? draftContent : getEffectiveCurrentTex(b);
       try {
-        const out = await jsonPost("/api/save_block", {file:b.file,start_line:b.start_line,end_line:b.end_line,content:text,status:status || b.status,
+        const out = await jsonPost("/api/save_block", {file:b.file,start_line:b.start_line,end_line:b.end_line,content:text,status:status || b.status, source_only:auto, project,
           block_id:b.id,expected_source_hash:b.content_hash,comment:$("userCommentInput")?.value ?? b.comment,prof_comment:$("profCommentInput")?.value ?? b.prof_comment,
           prof_resolved:$("profResolvedCheck")?.checked ?? b.prof_resolved});
         if (!out.ok) throw new Error("Source was not saved");
+        if (project !== repo) { endTask(op, "saved to thesis"); return true; }
         // Rebase untouched blocks' line coordinates without rerendering focused editors.
         const refresh = await fetch("/api/file?path=" + encodeURIComponent(b.file));
         if (refresh.ok && currentFile === b.file) {
           const fresh = (await refresh.json()).blocks || [];
+          if (project !== repo) { endTask(op, "saved to thesis"); return true; }
+          if (auto && allBlocks.includes(b)) {
+            const next = fresh.find(item => item.id === b.id);
+            if (!next || next.content.trim() !== text.trim()) {
+              if (!sameBlock(op.ctx) || draftContent !== text) {
+                throw new Error("Passage boundaries changed. Reload the file before saving your newer edits.");
+              }
+              const position = captureManuscriptPosition();
+              delete saved.drafts[key(op.ctx)];
+              persist();
+              await reloadCurrentFile(b.index);
+              restoreManuscriptPosition(position);
+              endTask(op, "saved to thesis");
+              renderChecks();
+              return true;
+            }
+            if (!sameBlock(op.ctx)) {
+              const recovery = saved.drafts[key(op.ctx)];
+              if (recovery?.text === text) delete saved.drafts[key(op.ctx)];
+            }
+            Object.assign(b, next);
+            if (sameBlock(op.ctx)) {
+              if (draftContent === text) draftContent = next.content;
+              captureEditor(draftContent);
+            }
+            persist();
+          }
           allBlocks.forEach(old => {
             const next = fresh.find(item => item.id === old.id && item.content_hash === old.content_hash);
             if (next) { old.start_line = next.start_line; old.end_line = next.end_line; }
           });
         }
         delete fullTextChapterCache[b.file.split("/")[0]]; chapterProgress.delete(b.file.split("/")[0]);
+        if (auto) {
+          if (!refresh.ok) throw new Error("Autosaved source. Reload the file to continue saving.");
+          endTask(op, "saved to thesis");
+          renderChecks();
+          return true;
+        }
         if (status === "verified" && b.status !== "verified") incrementDailyCount();
         if (sameInput(op)) {
           delete saved.drafts[key(origin(b))]; persist();
@@ -977,7 +1078,7 @@ window.RefinerUX = (() => {
     setInterval(() => tickReminder(), 30000);
     renderRail();
   }
-  return {install, init, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
+  return {install, init, setAutosave, remember, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
     applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers, searchContext,
     // Testable state, never contains raw audio. No telemetry or automatic inference.
     debug: () => ({saved,tasks,recording,compileState,storageWarning,writeChain})};

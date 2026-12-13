@@ -285,6 +285,44 @@ class InterviewTests(unittest.TestCase):
         self.assertEqual((app.BACKUP_DIR / result["backup"]).read_bytes(), original)
         self.assertEqual(self.question()["answer"], "old")
 
+    def test_autosave_is_project_bound_and_preserves_review_metadata(self):
+        state = app.load_state()
+        state["blocks"][self.block_id].update(status="verified", comment="Keep my note")
+        app.save_state(state)
+        body = self.source_save_body(source_only=True, status="unreviewed", comment="")
+        self.assertEqual(self.request("/api/save_block", {**body, "project": "another-project"})[0], 409)
+        self.assertEqual(list(app.BACKUP_DIR.iterdir()), [])
+        status, response = self.request("/api/save_block", {**body, "project": app.repository_id()})
+        self.assertEqual(status, 200)
+        saved = app.load_state()["blocks"][self.block_id]
+        self.assertEqual(saved["status"], "verified")
+        self.assertEqual(saved["comment"], "Keep my note")
+        self.assertEqual(saved["original_snapshot"].strip(), "The sample transmission is measured.")
+        self.assertTrue((app.BACKUP_DIR / response["backup"]).is_file())
+
+    def test_project_replace_requires_current_preview_and_preserves_originals(self):
+        source = self.root / self.file
+        bibliography = self.root / "references.bib"
+        source.write_bytes(b"Cat scatter cat\r\n")
+        bibliography.write_text("cat\n", encoding="utf-8")
+        (self.root / ".private.txt").write_text("cat\n", encoding="utf-8")
+        payload = {"query": "cat", "replacement": r"dog\name", "whole_word": True}
+        status, preview = self.request("/api/project/search", payload)
+        self.assertEqual(status, 200)
+        self.assertEqual((preview["matches"], preview["file_count"]), (3, 2))
+        bibliography.write_text("new cat\n", encoding="utf-8")
+        status, _ = self.request("/api/project/search", {**payload, "preview_token": preview["token"]})
+        self.assertEqual(status, 400)
+        self.assertEqual(source.read_bytes(), b"Cat scatter cat\r\n")
+        self.assertFalse(list(app.BACKUP_DIR.iterdir()))
+        _, preview = self.request("/api/project/search", payload)
+        status, result = self.request("/api/project/search", {**payload, "preview_token": preview["token"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["matches"], 3)
+        self.assertEqual(source.read_bytes(), b"dog\\name scatter dog\\name\r\n")
+        self.assertEqual((self.root / ".private.txt").read_text(), "cat\n")
+        self.assertEqual(len(list(app.BACKUP_DIR.iterdir())), 2)
+
     def test_guarded_source_conflicts_never_write_or_backup(self):
         source = self.root / self.file
         body = self.source_save_body()
