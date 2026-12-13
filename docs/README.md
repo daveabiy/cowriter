@@ -592,6 +592,22 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 
 `run.sh` flags: `--fg`, `--stop`, `--port N`, `--copilot`, `--vllm`, `--provider local_vllm|vscode_bridge|openrouter|chatgpt`, `--model ID`, `--base-url URL`.
 
+To open two projects side by side, run these commands from the Cowriter checkout:
+
+```bash
+COWRITER_PROJECT=/path/to/project-a ./run.sh --port 8765
+COWRITER_PROJECT=/path/to/project-b ./run.sh --port 2222
+```
+
+Open `http://127.0.0.1:8765` and `http://127.0.0.1:2222` in separate tabs. Use
+`./run.sh --stop --port 2222` to stop the second server.
+
+On a loopback-only server, starting without `COWRITER_PROJECT` reopens the last
+project used on that port. An explicit `COWRITER_PROJECT` takes precedence.
+The Project menu keeps recent folders in that browser profile for that port.
+Cowriter stores the startup path in its private data directory outside the
+manuscript. Network-shared instances skip project history.
+
 ---
 
 ## Troubleshooting
@@ -599,7 +615,7 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 | Problem | How to fix it |
 | :--- | :--- |
 | Page does not open | Check the terminal output for the active URL and port. On a remote host, forward the port via SSH or VS Code. |
-| `Address already in use` | Another Cowriter instance is already running. Run `./run.sh --stop`, or launch on another port with `--port 8770`. |
+| `Address already in use` | A process is already listening on that port. Stop the Cowriter instance for that port with `./run.sh --stop --port N` or choose a free port, for example `--port 8770`. |
 | The OpenRouter box is missing | Select **OpenRouter** in *Active LLM Backend* first. If the option is missing completely, restart the server and press `Ctrl+Shift+R`. |
 | Local model offline | Start Ollama and pull the default model, or confirm that your configured endpoint and model are available. |
 | *OpenRouter: log in* badge after saving a key | The key was rejected or has no remaining credit. Check it at [openrouter.ai](https://openrouter.ai). |

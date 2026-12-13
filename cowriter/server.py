@@ -26,6 +26,7 @@ import resource
 import secrets
 import shutil
 import socketserver
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import date, datetime, timezone
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from collections import Counter
 
 import action_layer
@@ -113,6 +114,41 @@ _BLOCKED_METADATA_HOSTS = frozenset((
 ))
 _REAL_URLOPEN = urllib.request.urlopen
 _REAL_SUBPROCESS_RUN = subprocess.run
+
+
+@contextmanager
+def _project_history():
+    directory = _DATA_BASE
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.stat().st_mode & 0o077:
+        raise PermissionError("Project history needs a private data directory.")
+    path = directory / "project-history.sqlite3"
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS last_project (port INTEGER PRIMARY KEY, path TEXT NOT NULL)")
+        yield db
+
+
+def _remember_project(port: int, path: Path) -> None:
+    try:
+        with _project_history() as db:
+            db.execute("INSERT OR REPLACE INTO last_project VALUES (?, ?)", (port, str(path)))
+    except (OSError, sqlite3.Error):
+        logger.warning("Could not save local project history.")
+
+
+def _last_project(port: int) -> Optional[Path]:
+    try:
+        with _project_history() as db:
+            row = db.execute("SELECT path FROM last_project WHERE port = ?", (port,)).fetchone()
+            return Path(row[0]) if row and Path(row[0]).is_dir() else None
+    except (OSError, sqlite3.Error):
+        logger.warning("Could not read local project history.")
+        return None
 
 
 def _ensure_private_dir(path: Path) -> None:
@@ -1422,6 +1458,8 @@ def create_backup(rel_path: str) -> str:
     ts = time.strftime("%Y%m%d_%H%M%S")
     safe_name = canonical_rel.replace("/", "__")
     dst = _resolve_within(BACKUP_DIR, f"{ts}__{safe_name}")
+    if dst.exists():
+        dst = _resolve_within(BACKUP_DIR, f"{ts}-{time.time_ns()}__{safe_name}")
     shutil.copy2(src, dst)
     try:
         os.chmod(dst, 0o600)
@@ -1598,6 +1636,13 @@ def _openalex_work_to_result(work: Dict[str, Any]) -> Dict[str, Any]:
         )
         abstract = " ".join(w for _, w in words)
 
+    return {
+        **_paper_search_result(title, authors_list, year, venue, doi, abstract),
+        "url": loc.get("landing_page_url") or work.get("id") or "",
+    }
+
+
+def _paper_search_result(title, authors_list, year, venue, doi, abstract="") -> Dict[str, Any]:
     first_author_last = "author"
     if authors_list:
         first_author_last = re.sub(r"[^a-zA-Z]", "", authors_list[0].split()[-1]).lower()
@@ -1626,16 +1671,29 @@ def _openalex_work_to_result(work: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def search_papers_online(query: str) -> List[Dict[str, Any]]:
-    """Search OpenAlex for papers matching query and generate ready-to-insert BibTeX."""
+    """Search OpenAlex, using Crossref when the first service is unavailable."""
     headers = {"User-Agent": _USER_AGENT}
-    url = f"https://api.openalex.org/works?search={urllib.parse.quote(query)}&per-page=5"
+    url = "https://api.openalex.org/works?" + urllib.parse.urlencode({"search": query, "per-page": 5})
     try:
         req = urllib.request.Request(url, headers=headers)
         with _safe_urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return [_openalex_work_to_result(work) for work in data.get("results", [])]
-    except Exception as e:
-        return [{"error": str(e)}]
+    except (OSError, ValueError, TypeError, AttributeError) as openalex_error:
+        url = "https://api.crossref.org/works?" + urllib.parse.urlencode({"query": query, "rows": 5})
+        try:
+            with _safe_urlopen(urllib.request.Request(url, headers=headers), timeout=8) as resp:
+                works = json.load(resp)["message"]["items"]
+            return [_paper_search_result(
+                work["title"][0],
+                [" ".join(filter(None, (author.get("given"), author.get("family"))))
+                 for author in work.get("author", []) if author.get("given") or author.get("family")],
+                str((work.get("issued", {}).get("date-parts") or [[""]])[0][0]),
+                (work.get("container-title") or [""])[0],
+                work.get("DOI") or "",
+            ) for work in works if work.get("title") and work["title"][0].strip()]
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError) as crossref_error:
+            raise RuntimeError(f"Paper search unavailable. OpenAlex: {openalex_error}. Crossref: {crossref_error}.") from crossref_error
 
 
 def fetch_openalex_bibtex(openalex_id: str) -> Dict[str, Any]:
@@ -3271,6 +3329,101 @@ def _read_text_exact(path: Path) -> str:
         return handle.read()
 
 
+@_serialized_with(STATE_LOCK)
+def search_project_text(query: str, replacement: str, match_case: bool, whole_word: bool,
+                        preview_token: Optional[str] = None) -> Dict[str, Any]:
+    """Preview or apply literal replacements in the project's UTF-8 text sources."""
+    if not query.strip() or any(character in query for character in "\r\n\x00"):
+        raise ValueError("Enter a single-line search term.")
+    if "\x00" in replacement:
+        raise ValueError("Replacement text cannot contain a NUL character.")
+    replacement = replacement.replace("\r\n", "\n").replace("\r", "\n")
+    pattern = re.escape(query)
+    if whole_word:
+        pattern = rf"(?<!\w){pattern}(?!\w)"
+    matches = re.compile(pattern, 0 if match_case else re.IGNORECASE)
+    extensions = {".tex", ".ltx", ".bib", ".sty", ".cls", ".def", ".cfg", ".tikz", ".md", ".txt"}
+    fingerprint = hashlib.sha256(json.dumps(
+        [str(THESIS_ROOT), query, replacement, match_case, whole_word], ensure_ascii=True
+    ).encode())
+    files, changes = [], []
+    match_count = file_count = skipped = replacement_count = 0
+    for folder, dirs, names in os.walk(THESIS_ROOT):
+        directory = Path(folder)
+        dirs[:] = sorted(name for name in dirs if not name.startswith(".")
+                         and directory / name not in (_DATA_BASE, DATA_DIR)
+                         and not (directory / name).is_symlink())
+        for name in sorted(names):
+            path = directory / name
+            if name.startswith(".") or path.suffix.lower() not in extensions or path.is_symlink() or not path.is_file():
+                continue
+            rel = path.relative_to(THESIS_ROOT).as_posix()
+            try:
+                original = path.read_bytes()
+                content = original.decode("utf-8")
+            except (OSError, UnicodeError):
+                skipped += 1
+                continue
+            if "\x00" in content:
+                skipped += 1
+                continue
+            count, samples = 0, []
+            for line_number, line in enumerate(content.split("\n"), 1):
+                line_matches = list(matches.finditer(line))
+                count += len(line_matches)
+                if line_matches and len(samples) < 3 and len(files) < 50:
+                    start = max(0, line_matches[0].start() - 70)
+                    excerpt = line[start:start + 180].rstrip("\r")
+                    samples.append({"line": line_number, "before": excerpt,
+                                    "after": matches.sub(lambda _: replacement, excerpt)})
+            if not count:
+                continue
+            match_count += count
+            file_count += 1
+            fingerprint.update(json.dumps(rel).encode())
+            fingerprint.update(hashlib.sha256(original).digest())
+            if len(files) < 50:
+                files.append({"file": rel, "count": count, "samples": samples})
+            if preview_token is not None:
+                new_text = replacement.replace("\n", "\r\n") if "\r\n" in content else replacement
+                updated = matches.sub(lambda _: new_text, content)
+                if updated != content:
+                    replacement_count += sum(match.group() != new_text for match in matches.finditer(content))
+                    changes.append((path, rel, original, content, updated))
+
+    token = fingerprint.hexdigest()
+    if preview_token is None:
+        return {"token": token, "matches": match_count, "file_count": file_count, "files": files, "skipped": skipped}
+    if token != preview_token:
+        raise ValueError("Project files changed. Run the search again before replacing.")
+    for path, rel, original, _, _ in changes:
+        if path.is_symlink() or path.read_bytes() != original:
+            raise ValueError("Project files changed. Run the search again before replacing.")
+        if not create_backup(rel):
+            raise RuntimeError("Could not back up a source file. No replacements were applied.")
+    written = []
+    try:
+        for path, rel, original, content, updated in changes:
+            if path.is_symlink() or path.read_bytes() != original:
+                raise OSError("A source file changed during replacement.")
+            _write_text_atomic(path, updated)
+            written.append((path, content, updated))
+    except OSError as error:
+        restored = True
+        for path, content, updated in reversed(written):
+            try:
+                if path.is_symlink() or path.read_bytes() != updated.encode("utf-8"):
+                    restored = False
+                else:
+                    _write_text_atomic(path, content)
+            except OSError:
+                restored = False
+        message = "Replacement failed. Cowriter restored the files it changed." if restored else "Replacement was interrupted. Check the original files in Backups."
+        raise RuntimeError(message) from error
+    return {"matches": replacement_count, "file_count": len(changes),
+            "changed_files": [rel for _, rel, _, _, _ in changes]}
+
+
 def _write_text_atomic(path: Path, text: str) -> None:
     """Write via temp file + os.replace, preserving an existing file's mode."""
     tmp = None
@@ -3461,6 +3614,8 @@ def update_block_in_file(
     prof_comment: str = "",
     prof_resolved: bool = False,
     expected_source_hash: Optional[str] = None,
+    source_only: bool = False,
+    expected_project: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Optionally require the current block ID, content hash and exact line span.
 
@@ -3468,6 +3623,8 @@ def update_block_in_file(
     Omitted hashes preserve legacy positional saves. External editors do not take
     this process-local lock and still require reload/conflict handling by clients.
     """
+    if expected_project is not None and expected_project != repository_id():
+        raise SourceConflictError({"file": rel_file})
     target = _resolve_within(THESIS_ROOT, rel_file)
 
     if expected_source_hash is not None:
@@ -3512,6 +3669,9 @@ def update_block_in_file(
             if member_id == block_id:
                 continue
             member_prev = stored.get(member_id, {})
+            if source_only:
+                stored[member_id] = {**member_prev, "original_snapshot": member_prev.get("original_snapshot") or text}
+                continue
             stored[member_id] = {
                 **member_prev,
                 "status": status,
@@ -3523,13 +3683,13 @@ def update_block_in_file(
                 "updated_at": now,
             }
         prev = stored.get(block_id, {})
+        review = {} if source_only else {
+            "status": status, "comment": comment, "prof_comment": prof_comment, "prof_resolved": prof_resolved,
+            **({"todos": todos} if todos is not None and "writing_planner" not in state else {}),
+        }
         stored[block_id] = {
             **prev,
-            "status": status,
-            "comment": comment,
-            "prof_comment": prof_comment,
-            "prof_resolved": prof_resolved,
-            **({"todos": todos} if todos is not None and "writing_planner" not in state else {}),
+            **review,
             "original_snapshot": prev.get("original_snapshot") or member_text.get(block_id) or old_chunk,
             "updated_at": now,
         }
@@ -4032,21 +4192,21 @@ MAX_OUTPUT_TOKENS_CAP = 16384
 
 
 def _call_chatgpt(messages: List[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None, *, model=None) -> str:
-    """ChatGPT-plan inference via the documented Responses API. Always streams; no silent fallback.
+    """Stream with the account's detected model selection or an explicitly pinned model.
 
     temperature / max_output_tokens are unsupported on this route and are omitted.
     """
     mgr = chatgpt_auth.MANAGER
-    if model is None:
-        model = get_effective_llm_config().get("model") or ""
     try:
         token = mgr.access_token()
-        if not model:
+        if model is None:
+            requested = meta["requested_model"] if meta is not None else get_effective_llm_config().get("chatgpt_model")
             listed = chatgpt_auth.list_models(token)
             if not listed:
                 raise chatgpt_auth.ChatGPTError("no_models", "No ChatGPT models are available for this account.")
-            model = listed[0]["slug"]
-            if meta is not None:
+            models = [entry["slug"] for entry in listed]
+            model = requested if requested in models else models[0]
+            if meta is not None and model != requested:
                 meta["substituted"] = True
         if meta is not None:
             meta["actual_model"] = model
@@ -4061,6 +4221,7 @@ def _call_chatgpt(messages: List[Dict[str, Any]], meta: Optional[Dict[str, Any]]
             token = mgr.force_refresh_token()  # one retry after a rejected token
             text = chatgpt_auth.stream_response(token, model=model, instructions=instructions,
                                                 input_items=items, cancel=LLM_CANCEL)
+        mgr.clear_error()
     except chatgpt_auth.ChatGPTError as e:
         mgr.note_inference_error(e)
         raise RuntimeError(f"[chatgpt:{e.code}] {e}") from e
@@ -4899,6 +5060,8 @@ def generate_block_questions(
             q["created_at"] = now_str
             q["provenance"] = {"source": "heuristic", "model": None, "prompt_version": None}
 
+    question_source_hash = hashlib.sha1(pkt["active_tex"].strip().encode("utf-8")).hexdigest()[:10]
+
     # ALWAYS save questions as persistent options in `b_state["questions"]` unless the user removes them as unnecessary!
     with state_transaction() as state:
         if project != repository_id():
@@ -4928,6 +5091,7 @@ def generate_block_questions(
                 q["id"] = f"q_{uuid.uuid4().hex}"
             used_ids.add(q["id"])
             q["answer_revision"] = 0
+            q["source_hash"] = question_source_hash
             new_unique.append(q)
         merged = existing_all + new_unique
         b_state["questions"] = merged
@@ -4949,7 +5113,7 @@ def generate_block_questions(
         "lens_focus": lens_key,
         "added_count": len(new_unique),
         "new_question_ids": [q["id"] for q in new_unique],
-        "source_hash": hashlib.sha1(pkt["active_tex"].strip().encode("utf-8")).hexdigest()[:10],
+        "source_hash": question_source_hash,
         "questions": merged,
         "removed_questions": removed_list,
         "vscode_prompt": "\n\n".join(message["content"] for message in messages),
@@ -5863,6 +6027,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "demo_available": demo_dir.exists() and any(demo_dir.glob("*.tex")),
                 "demo_path": str(demo_dir),
                 "notebooks": notebooks,
+                "remember_projects": self._can_use_project_history(),
             })
             return
 
@@ -6139,8 +6304,14 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if route == "/api/SearchOnline":
-            q = (qs.get("q") or [""])[0]
-            self._send_json({"results": search_papers_online(q)})
+            q = (qs.get("q") or [""])[0].strip()
+            if not q:
+                self._send_json({"error": "Enter a title, author, or topic."}, status=400)
+                return
+            try:
+                self._send_json({"results": search_papers_online(q)})
+            except RuntimeError as e:
+                self._send_json({"error": str(e)}, status=502)
             return
 
         if route.startswith("/api/figure/"):
@@ -6373,6 +6544,17 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 return False
         return True
 
+    def _can_use_project_history(self) -> bool:
+        if not getattr(getattr(self, "server", None), "project_history_enabled", False):
+            return False
+        return ipaddress.ip_address(self.client_address[0]).is_loopback and self._same_origin()
+
+    def _open_project(self, path: Path) -> None:
+        with STATE_LOCK:
+            set_project_root(path)
+            if self._can_use_project_history():
+                _remember_project(self.server.server_port, THESIS_ROOT)
+
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
@@ -6407,6 +6589,18 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             return
 
         try:
+            if route == "/api/project/search":
+                query = body.get("query", "")
+                replacement = body.get("replacement", "")
+                preview_token = body.get("preview_token")
+                if not isinstance(query, str) or not isinstance(replacement, str) or (
+                    preview_token is not None and not isinstance(preview_token, str)
+                ):
+                    raise ValueError("Invalid search text or preview token.")
+                self._send_json(search_project_text(query, replacement, bool(body.get("match_case")),
+                                                   bool(body.get("whole_word")), preview_token))
+                return
+
             if route == "/api/writing_tasks":
                 try:
                     self._send_json(writing_task_request(body))
@@ -6430,6 +6624,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     prof_comment=body.get("prof_comment", ""),
                     prof_resolved=bool(body.get("prof_resolved", False)),
                     expected_source_hash=body.get("expected_source_hash"),
+                    source_only=body.get("source_only") is True,
+                    expected_project=body.get("project"),
                 )
                 self._send_json(res)
                 return
@@ -6445,6 +6641,8 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
 
             if route == "/api/project/open":
                 path_arg = (body.get("path") or "").strip()
+                if body.get("demo"):
+                    path_arg = str(REFINER_DIR.parent / "demo")
                 overleaf_id_raw = (body.get("overleaf_id") or "").strip()
                 overleaf_token = (body.get("overleaf_token") or "").strip()
 
@@ -6476,7 +6674,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                             self._send_json({"ok": False, "error": f"Failed to clone Overleaf project: {err_msg}"}, status=400)
                             return
 
-                    set_project_root(target_dir)
+                    self._open_project(target_dir)
                     chaps = discover_thesis_structure()
                     self._send_json({
                         "ok": True,
@@ -6491,7 +6689,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     if not p.exists() or not p.is_dir():
                         self._send_json({"ok": False, "error": f"Directory not found: {path_arg}"}, status=400)
                         return
-                    set_project_root(p)
+                    self._open_project(p)
                     chaps = discover_thesis_structure()
                     self._send_json({
                         "ok": True,
@@ -6521,7 +6719,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                         tables=str(body.get("tables") or "auto"),
                         title=str(body.get("title") or "").strip() or None,
                     )
-                    set_project_root(destination)
+                    self._open_project(destination)
                     self._send_json({
                         "ok": True,
                         "project_path": str(destination),
@@ -6980,18 +7178,10 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 candidate_sh = Path(__file__).resolve().parent / "run.sh"
                 if not candidate_sh.exists():
                     candidate_sh = Path(__file__).resolve().parent.parent / "run.sh"
-                restart_cmd = [str(candidate_sh), "--restart"] + list(sys.argv[1:]) if candidate_sh.exists() else [sys.executable, str(Path(__file__).resolve())] + list(sys.argv[1:])
-                def _trigger_restart() -> None:
-                    time.sleep(0.15)
-                    subprocess.Popen(
-                        restart_cmd,
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
-                threading.Thread(target=_trigger_restart, daemon=True).start()
+                launcher = [str(candidate_sh), "--restart"] if candidate_sh.exists() else [sys.executable, str(Path(__file__).resolve())]
+                self.server.restart_command = [*launcher, *sys.argv[1:], "--port", str(self.server.server_port)]
                 self._send_json({"ok": True, "restarting": True, "args": sys.argv[1:]})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
 
             self.send_error(404, "Unknown endpoint")
@@ -7004,24 +7194,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
 class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
     daemon_threads = True
-
-
-def _free_port_if_old_refiner_running(port: int) -> None:
-    """If an older cowriter/server.py process is holding the port, stop it cleanly."""
-    my_pid = os.getpid()
-    my_ppid = os.getppid()
-    try:
-        out = subprocess.check_output(["pgrep", "-u", str(os.getuid()), "-f", "cowriter/server.py"], text=True)
-        for line in out.splitlines():
-            pid = int(line.strip())
-            if pid not in (my_pid, my_ppid):
-                try:
-                    os.kill(pid, 15)
-                except OSError:
-                    pass
-        time.sleep(0.25)
-    except Exception:
-        pass
+    restart_command: Optional[List[str]] = None
 
 
 def main() -> None:
@@ -7044,6 +7217,23 @@ def main() -> None:
     parser.add_argument("--ssh-jump", metavar="[USER@]HOST",
                         help="Print an SSH port-forward command using this jump host.")
     args, _ = parser.parse_known_args()
+
+    host = os.environ.get("COWRITER_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    shared_hostname = socket.gethostname() if args.share else None
+    if shared_hostname:
+        host = "0.0.0.0"
+    if not args.share and host.lower() not in _LOOPBACK_HOSTS and os.environ.get("COWRITER_ALLOW_PUBLIC") != "1":
+        raise SystemExit(
+            f"Refusing to bind Cowriter to non-loopback host '{host}'. "
+            "Use SSH port forwarding or set COWRITER_ALLOW_PUBLIC=1 explicitly."
+        )
+    port = args.port or int(os.environ.get("COWRITER_PORT", "8765"))
+    history_enabled = host.lower() in _LOOPBACK_HOSTS and os.environ.get("COWRITER_ALLOW_ANY_HOST") != "1"
+    explicit_project = bool(os.environ.get("COWRITER_PROJECT"))
+    if history_enabled and not explicit_project:
+        previous_project = _last_project(port)
+        if previous_project:
+            set_project_root(previous_project)
 
     if args.provider or args.model or args.base_url:
         with state_transaction() as state:
@@ -7070,18 +7260,12 @@ def main() -> None:
                     s_cfg["vllm_base_url"] = args.base_url
                     s_cfg["base_url"] = args.base_url
 
-    host = os.environ.get("COWRITER_HOST", "127.0.0.1").strip() or "127.0.0.1"
-    shared_hostname = socket.gethostname() if args.share else None
-    if shared_hostname:
-        host = "0.0.0.0"
-    if not args.share and host.lower() not in _LOOPBACK_HOSTS and os.environ.get("COWRITER_ALLOW_PUBLIC") != "1":
-        raise SystemExit(
-            f"Refusing to bind Cowriter to non-loopback host '{host}'. "
-            "Use SSH port forwarding or set COWRITER_ALLOW_PUBLIC=1 explicitly."
-        )
-    port = args.port or int(os.environ.get("COWRITER_PORT", "8765"))
-    _free_port_if_old_refiner_running(port)
     server = ThreadedHTTPServer((host, port), RefinerHandler)
+    server.project_history_enabled = history_enabled
+    if history_enabled and THESIS_ROOT.is_dir() and (explicit_project or (
+        THESIS_ROOT != REFINER_DIR.parent and (any(THESIS_ROOT.glob("*.tex")) or any(THESIS_ROOT.glob("*/*.tex")))
+    )):
+        _remember_project(server.server_port, THESIS_ROOT)
     if shared_hostname:
         server.shared_hostnames = {shared_hostname.lower()}
     browser_host = "127.0.0.1" if host == "0.0.0.0" else host
@@ -7109,6 +7293,16 @@ def main() -> None:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down Cowriter.", flush=True)
+    finally:
+        server.server_close()
+    if server.restart_command:
+        subprocess.Popen(
+            server.restart_command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
 
 if __name__ == "__main__":

@@ -1415,6 +1415,7 @@
     <button id="previousSection" type="button" aria-label="Previous section" title="Previous section" onclick="openAdjacentSection(-1)" disabled>←</button>
     <button id="followingSection" type="button" aria-label="Next section" title="Next section" onclick="openAdjacentSection(1)" disabled>→</button>
   </div>
+  <button type="button" id="resumePassage" title="Continue where you left off" hidden><span aria-hidden="true">↪</span> Resume</button>
   <nav class="primary-tools" aria-label="Writing tools">
   <details class="workspace-options"><summary>View</summary><div class="workspace-options-body">
   <fieldset><legend>Appearance</legend>
@@ -1431,6 +1432,7 @@
     <button id="singlePaneView" onclick="setReadingPanes(false)" aria-pressed="true">Single pane</button>
     <button id="twoPaneView" onclick="setReadingPanes(true)" aria-pressed="false">Two-pane</button>
     <button onclick="toggleZenMode()" id="zenBtn" aria-pressed="false" title="Hide or restore side panels (Alt+Z)">Hide side panels</button>
+    <label><input type="checkbox" id="calmBoldOpenings"> Bold paragraph openings</label>
     <label><input type="checkbox" id="calmHideContext"> Hide previous/next previews</label>
   </fieldset>
   <fieldset><legend>Reading size</legend>
@@ -1464,15 +1466,13 @@
       <span id="writingTimerPhase" hidden></span>
       <span id="writingTimerTime" hidden></span>
     </button>
-    <button id="navSource" onclick="toggleInspector('source')">LaTeX</button>
-    <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
-    <button id="navModels" onclick="toggleInspector('partner','log')">Models</button>
-    <button id="navContext" onclick="toggleInspector('partner','similar')">Context</button>
-    <button id="navCitations" onclick="toggleInspector('cite')">Citations <span id="citeCount">0</span></button>
-    <button id="navPdf" onclick="toggleInspector('pdf')">PDF</button>
     <details id="toolsMenu" class="tools-menu">
       <summary id="toolsBtn">Tools</summary>
       <div class="tools-menu-body">
+        <button id="navModels" onclick="toggleInspector('partner','log')">Models</button>
+        <button id="navCitations" onclick="toggleInspector('cite')">Citations <span id="citeCount">0</span></button>
+        <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> </span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
+        <button onclick="restartServer()" id="restartServerBtn" title="Restart Cowriter with current settings">↻ Restart</button>
         <button onclick="toggleInspector('partner','figure')">Figures</button>
         <button onclick="toggleInspector('partner','plan')">Revision Plan</button>
         <button onclick="toggleInspector('partner','grammar')">Grammar</button>
@@ -1482,8 +1482,8 @@
       </div>
     </details>
   </nav>
-  <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> </span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
-  <button onclick="restartServer()" id="restartServerBtn" title="Restart Cowriter with current settings">↻ Restart</button>
+
+  <button type="button" id="projectSearchButton" onclick="openProjectSearch()" aria-label="Search project" title="Search and replace in project"><span aria-hidden="true">⌕</span> Search</button>
 </header>
 
 <div class="workspace">
@@ -1500,8 +1500,13 @@
         <div class="stepping-stones" id="steppingStones"></div>
       </details>
       <button id="nextBlock" onclick="goNext()" disabled>Next</button>
-      <button type="button" id="dailyReviewTarget" onclick="adjustDailyGoal()" title="Set the daily review target">Reviewed today: 0 / 5</button>
-      <button type="button" id="wholeThesisReview" onclick="WholeThesisReview.toggle()" aria-label="Project review">Project review</button>
+
+
+      <details id="reviewProgress">
+        <summary>Review progress</summary>
+        <div class="passage-details-body"><button type="button" id="dailyReviewTarget" onclick="adjustDailyGoal()" title="Set the daily review target">Reviewed today: 0 / 5</button><button type="button" id="wholeThesisReview" onclick="WholeThesisReview.toggle()" aria-label="Project review">Project review</button></div>
+      </details>
+      <span id="focusSectionName"></span>
       <details id="passageDetails">
         <summary>Passage details</summary>
         <div class="passage-details-body">
@@ -1511,12 +1516,6 @@
         </div>
       </details>
       <div class="writing-focus-view-actions">
-        <button type="button" id="writingFocusSplit" aria-pressed="false" aria-controls="inspectorPane"
-                onclick="toggleInspector('source')">Split view</button>
-        <button type="button" id="writingFocusPdf" aria-pressed="false" aria-controls="inspectorPane"
-                onclick="toggleInspector('pdf')">PDF</button>
-        <button type="button" id="writingFocusReview" aria-pressed="false" aria-controls="inspectorPane"
-                onclick="toggleInspector('partner','interview')">AI Review</button>
         <button type="button" id="writingFocusExit" onclick="exitWritingFocusMode()">Exit focus</button>
       </div>
     </nav>
@@ -1544,10 +1543,9 @@
         <div class="action-tabs">
           <button id="tab_view" class="active-tab" aria-pressed="true" onclick="setMode('view')">Read</button>
           <button id="tab_edit" aria-pressed="false" onclick="setMode('edit')">Edit</button>
-          <button id="passageReview" aria-controls="inspectorContent" onclick="toggleInspector('partner','interview')">AI Review</button>
-          <button id="passageGrammar" aria-controls="inspectorContent" onclick="toggleInspector('partner','grammar')">Grammar</button>
+                <button id="passageGrammar" aria-controls="inspectorContent" onclick="toggleInspector('partner','grammar')">Grammar</button>
           <button id="passageTasks" aria-controls="writingSession" onclick="WritingPlanner.togglePlanned()">Tasks</button>
-          <button id="passageContext" aria-controls="inspectorContent" onclick="toggleInspector('partner','similar')">Context</button>
+          <button id="navContext" aria-controls="inspectorContent" onclick="toggleInspector('partner','similar')">Context</button>
           <select id="proseFont" aria-label="Font" onchange="setProseFont(this.value)">
             <option value="lora">Lora</option>
             <option value="georgia">Georgia</option>
@@ -1555,6 +1553,11 @@
             <option value="sans">System sans-serif</option>
             <option value="mono">Monospace</option>
           </select>
+        </div>
+        <div id="manuscriptTools" class="manuscript-tool-row" role="group" aria-label="Manuscript tools">
+          <button id="navSource" onclick="toggleInspector('source')">LaTeX</button>
+          <button id="navPdf" onclick="toggleInspector('pdf')">PDF</button>
+          <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
         </div>
         <div id="activeMeta" style="font-size:12px;color:var(--muted);font-weight:600;"></div>
       </div>
@@ -1623,12 +1626,20 @@
           <span id="sourceSaveStatus" role="status">Saved</span>
           <button id="tab_add" aria-pressed="false" onclick="setMode('add')">Add passage</button>
           <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage">Notes</button>
-          <button onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
-          <button onclick="saveCurrentBlock('needs_work')">Needs work</button>
+          <button id="savePassage" onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
+          <details id="editingOptions">
+            <summary>Edit options</summary>
+            <div class="passage-details-body">
+              <label><input id="passageAutosave" type="checkbox" title="Save the current LaTeX passage after 3.5 seconds of inactivity" onchange="RefinerUX.setAutosave(this.checked)"> Autosave to LaTeX</label>
+              <button type="button" onclick="openPassageChanges()">Track changes</button>
+              <button type="button" onclick="setInspector('git'); this.closest('details').open = false">Backups</button>
+            </div>
+          </details>
+          <button id="needsWorkPassage" onclick="saveCurrentBlock('needs_work')">Needs work</button>
           <div class="passage-review-actions">
             <button id="prevSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(-1)" title="Previous section" aria-label="Previous section" disabled>«</button>
             <button id="prevBlockFooter" class="passage-arrow" type="button" onclick="stepBlock(-1)" title="Previous passage" aria-label="Previous passage" disabled>‹</button>
-            <button class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
+            <button id="markPassageReviewed" class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
             <button id="nextBlockFooter" class="passage-arrow" type="button" onclick="goNext()" title="Next passage" aria-label="Next passage" disabled>›</button>
             <button id="nextSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(1)" title="Next section" aria-label="Next section" disabled>»</button>
           </div>
@@ -1640,6 +1651,12 @@
        aria-controls="manuscriptPane" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
   <!-- Right Side Panel: Houses Live Instant Render (KaTeX), AI Writing Partner, Citations, PDF Preview, Notes, Todo, and Git/Backups -->
   <aside class="inspector-pane collapsed" id="inspectorPane" aria-labelledby="inspectorHeading">
+    <nav class="narrow-tool-switcher" aria-label="Workspace panes">
+      <button onclick="closeInspector()">Manuscript</button>
+      <button id="narrowSource" onclick="setInspector('source')">LaTeX</button>
+      <button id="narrowPdf" onclick="setInspector('pdf')">PDF</button>
+      <button id="narrowReview" onclick="openPartnerTool('interview')">AI Review</button>
+    </nav>
     <div class="inspector-tabs">
       <h2 id="inspectorHeading" tabindex="-1">LaTeX</h2>
       <button onclick="closeInspector()" aria-label="Close tool">Close</button>
@@ -1653,6 +1670,33 @@
 <div id="figureLightboxModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeFigureLightbox()"></div>
 <div id="fullTextMapModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeFullTextMapModal()"></div>
 <div id="projectModal" class="fig-lightbox-modal" onclick="if(event.target===this)closeProjectModal()"></div>
+<dialog id="passageChanges" aria-labelledby="passageChangesHeading">
+  <h2 id="passageChangesHeading">Track changes</h2>
+  <div id="passageChangesBody"></div>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+<dialog id="projectSearch" aria-labelledby="projectSearchHeading">
+  <div class="project-search-header">
+    <h2 id="projectSearchHeading">Search project</h2>
+    <button type="button" onclick="this.closest('dialog').close()" aria-label="Close project search">×</button>
+  </div>
+  <form id="projectSearchForm">
+    <label for="projectSearchQuery">Find</label>
+    <input id="projectSearchQuery" type="search" maxlength="300" required autofocus>
+    <label for="projectSearchReplacement">Replace with</label>
+    <input id="projectSearchReplacement" type="text" maxlength="3000">
+    <div class="project-search-options">
+      <label><input id="projectSearchCase" type="checkbox"> Match case</label>
+      <label><input id="projectSearchWord" type="checkbox"> Whole word</label>
+    </div>
+    <div class="project-search-options">
+      <button type="submit" class="primary">Search</button>
+      <button type="button" id="projectReplaceAll" disabled>Replace all</button>
+    </div>
+  </form>
+  <p id="projectSearchStatus" role="status"></p>
+  <div id="projectSearchResults"></div>
+</dialog>
 <div id="toast" class="toast"></div>
 
 <script src="/writing-focus.js"></script>
@@ -2038,7 +2082,7 @@
   let addDraftContent = "";
   let lastPdfResult = null;
   let pdfHighlightMode = "both"; // both | section | block | none
-  let pdfFullWindow = true;      // Full-window PDF by default when viewing Run PDF
+  let pdfFullWindow = false;
   let pdfErrorDiagnosis = null;  // { loading, explanation, fixes, error_info, target_block }
   let fullTextMapOpen = false;
   let fullTextChapterCache = {}; // chId -> overview data
@@ -2150,26 +2194,30 @@
   function setWritingFocusMode(enabled) {
     const wasFocused = document.body.classList.contains("writing-focus-mode");
     if (enabled === wasFocused) return;
+    const position = captureManuscriptPosition();
     document.body.classList.toggle("writing-focus-mode", enabled);
+    document.body.classList.remove("pdf-full-window");
     renderSectionNavigation();
     const popover = document.getElementById("writingTimerPopover");
     const timer = document.getElementById("writingFocusPane");
     const timerBadge = document.getElementById("writingTimerBadge");
+    const manuscriptTools = document.getElementById("manuscriptTools");
     if (enabled) {
+      document.querySelector(".writing-focus-view-actions").before(manuscriptTools);
       document.getElementById("writingFocusExit").before(timerBadge);
       timerBadge.focus({preventScroll:true});
       popover.append(timer);
-      closeInspector(false);
     } else {
       popover.hidePopover();
+      document.getElementById("activeMeta").before(manuscriptTools);
       document.querySelector(".primary-tools > .workspace-options").after(timerBadge);
       document.getElementById("writingTaskPane").before(timer);
     }
+    restoreManuscriptPosition(position);
   }
 
   function exitWritingFocusMode() {
     setWritingFocusMode(false);
-    closeInspector(false);
     document.getElementById("writingTimerBadge").focus({preventScroll:true});
   }
 
@@ -2356,6 +2404,29 @@
     if (nc) nc.style.display = "";
   }
 
+  const recentProjectsKey = "cowriter_recent_projects";
+
+  function getRecentProjects() {
+    try {
+      const entries = JSON.parse(localStorage.getItem(recentProjectsKey) || "[]");
+      return Array.isArray(entries) ? entries.filter(entry =>
+        typeof entry?.name === "string" && typeof entry.path === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function rememberOpenProject(project) {
+    if (!project?.remember_projects || !project.project_path || !project.has_tex) return;
+    const recent = getRecentProjects().filter(entry => entry.path !== project.project_path);
+    recent.unshift({name:project.project_name, path:project.project_path});
+    try {
+      localStorage.setItem(recentProjectsKey, JSON.stringify(recent.slice(0, 20)));
+    } catch {
+      // The project remains open if browser storage is unavailable.
+    }
+  }
+
   async function openProjectModal() {
     const modal = document.getElementById("projectModal");
     if (!modal) return;
@@ -2370,6 +2441,8 @@
     const isGit = currentProjectInfo?.is_git;
     const projPath = currentProjectInfo?.project_path || "None";
     const projName = currentProjectInfo?.project_name || "Cowriter";
+    const recentProjects = currentProjectInfo?.remember_projects ?
+      getRecentProjects().filter(project => project.path !== projPath) : [];
     const notebooks = currentProjectInfo?.notebooks || [];
     const notebookPanel = notebooks.length ? `
         <div style="border:2px solid var(--accent);border-radius:10px;padding:16px;margin-bottom:16px;">
@@ -2421,6 +2494,16 @@
             </div>
           ` : ''}
         </div>
+
+        ${recentProjects.length ? `
+          <section class="project-recent" aria-labelledby="recentProjectsHeading">
+            <h3 id="recentProjectsHeading">Recent projects</h3>
+            <div class="project-recent-list">
+              ${recentProjects.map(project => `<button type="button" data-project-path="${escapeHtml(project.path)}"
+                onclick="submitLocalProject(this.dataset.projectPath)"><strong>${escapeHtml(project.name)}</strong>
+                <small>${escapeHtml(project.path)}</small></button>`).join("")}
+            </div>
+          </section>` : ""}
 
         ${notebookPanel}
 
@@ -2621,7 +2704,129 @@
     }
   }
 
+  let projectSearchPreview = null;
+  let projectSearchRequest = 0;
+  let projectReplacing = false;
+
+  function openProjectSearch() {
+    document.getElementById("projectSearch").showModal();
+  }
+
+  function invalidateProjectSearch() {
+    projectSearchRequest++;
+    projectSearchPreview = null;
+    document.getElementById("projectReplaceAll").disabled = true;
+    document.getElementById("projectSearchStatus").textContent = "";
+    document.getElementById("projectSearchResults").replaceChildren();
+  }
+
+  async function sendProjectSearch(payload) {
+    const response = await fetch("/api/project/search", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || "Project search failed.");
+    return result;
+  }
+
+  function renderProjectSearch(result) {
+    const status = document.getElementById("projectSearchStatus");
+    const results = document.getElementById("projectSearchResults");
+    const count = result.matches ?
+      `${result.matches} ${result.matches === 1 ? "match" : "matches"} in ${result.file_count} ${result.file_count === 1 ? "file" : "files"}.` :
+      "No matches found.";
+    const skipped = result.skipped ? ` ${result.skipped} unreadable or non-UTF-8 files skipped.` : "";
+    const limited = result.file_count > result.files.length ? ` Showing the first ${result.files.length} files.` : "";
+    status.textContent = count + limited + skipped;
+    results.innerHTML = result.files.map((file, index) => {
+      const navigable = chapters.some(chapter => chapter.files.includes(file.file));
+      const examples = file.samples.map(sample => `<div>
+        ${navigable ? `<button type="button" data-search-file="${escapeHtml(file.file)}" data-search-line="${sample.line}">Line ${sample.line}</button>`
+          : `<small>Line ${sample.line}</small>`}
+        <pre class="project-search-sample">${escapeHtml(sample.before)}</pre>
+        ${projectSearchPreview.payload.replacement && sample.after !== sample.before ?
+          `<pre class="project-search-sample"><ins>${escapeHtml(sample.after)}</ins></pre>` : ""}
+      </div>`).join("");
+      return `<details ${index === 0 ? "open" : ""}><summary>${escapeHtml(file.file)} · ${file.count}</summary>${examples}</details>`;
+    }).join("");
+  }
+
+  async function previewProjectSearch(event) {
+    event.preventDefault();
+    if (projectReplacing) return;
+    invalidateProjectSearch();
+    const request = projectSearchRequest;
+    const status = document.getElementById("projectSearchStatus");
+    const replaceButton = document.getElementById("projectReplaceAll");
+    const payload = {
+      query:document.getElementById("projectSearchQuery").value,
+      replacement:document.getElementById("projectSearchReplacement").value,
+      match_case:document.getElementById("projectSearchCase").checked,
+      whole_word:document.getElementById("projectSearchWord").checked,
+    };
+    status.textContent = "Searching project files…";
+    try {
+      const result = await sendProjectSearch(payload);
+      if (request !== projectSearchRequest) return;
+      projectSearchPreview = {payload, token:result.token};
+      renderProjectSearch(result);
+      replaceButton.textContent = payload.replacement ? "Replace all" : "Delete all matches";
+      replaceButton.disabled = !result.matches;
+    } catch (error) {
+      if (request === projectSearchRequest) status.textContent = error.message;
+    }
+  }
+
+  async function replaceProjectSearch() {
+    if (projectReplacing || !projectSearchPreview) return;
+    const status = document.getElementById("projectSearchStatus");
+    if ((getActiveBlock() && draftContent !== getActiveBlock().content) || (activeMode === "add" && addDraftContent.trim())) {
+      status.textContent = "Save your open draft before replacing matches across the project.";
+      return;
+    }
+    const {payload, token} = projectSearchPreview;
+    projectReplacing = true;
+    invalidateProjectSearch();
+    status.textContent = "Applying replacements…";
+    try {
+      const result = await sendProjectSearch({...payload, preview_token:token});
+      if (result.file_count) {
+        lastPdfResult = null;
+        pdfRequestSerial++;
+        similarCache = {};
+        if (currentFile) await reloadCurrentFile(getActiveBlock()?.index ?? null);
+      }
+      status.textContent = `Replaced ${result.matches} ${result.matches === 1 ? "match" : "matches"} in ${result.file_count} ${result.file_count === 1 ? "file" : "files"}.`;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      projectReplacing = false;
+    }
+  }
+
+  async function openProjectSearchMatch(event) {
+    const button = event.target.closest("[data-search-file]");
+    if (!button || projectReplacing) return;
+    const {searchFile, searchLine} = button.dataset;
+    try {
+      const response = await fetch(`/api/file?path=${encodeURIComponent(searchFile)}`);
+      if (!response.ok) throw new Error("Could not open the matching source file.");
+      const data = await response.json();
+      const line = Number(searchLine);
+      const block = data.blocks?.find(entry => entry.start_line <= line && line <= entry.end_line);
+      if (!block) throw new Error("This line is outside the editable passages in that file.");
+      document.getElementById("projectSearch").close();
+      setFilter("all", false);
+      await jumpToThesisBlock(searchFile, block.index, true, data);
+      const offset = draftContent.split("\n").slice(0, line - block.start_line).reduce((total, text) => total + text.length + 1, 0);
+      revealLatexSource(null, offset);
+    } catch (error) {
+      document.getElementById("projectSearchStatus").textContent = error.message;
+    }
+  }
+
   async function initApp() {
+    invalidateProjectSearch();
     draftHistory.clear();
     figurePreviewCache.clear();
     referencePin = null;
@@ -2644,6 +2849,7 @@
     }
     if (projRes && projRes.ok) {
       currentProjectInfo = await projRes.json();
+      rememberOpenProject(currentProjectInfo);
       updateProjectNavLabel();
     }
     chapters = data.chapters || [];
@@ -2935,6 +3141,8 @@
   function syncDraftFromActive() {
     if (readerIndex >= 0 && !readerNavigating) stopSectionReader("Reading stopped after navigation.");
     const b = getActiveBlock();
+    linkedSourceSentence = null;
+    workspacePosition = null;
     draftContent = b ? b.content : "";
     titleEdit = null;
     activeSentIdx = null;
@@ -2993,6 +3201,12 @@
 
   function revealLiveRender(offset = document.getElementById("sourceEditor")?.selectionStart) {
     if (!getActiveBlock()) return;
+    if (!document.getElementById("manuscriptPane").clientHeight &&
+        !document.getElementById("inspectorPane").classList.contains("collapsed")) {
+      closeInspector(false);
+      requestAnimationFrame(() => revealLiveRender(offset));
+      return;
+    }
     if (activeMode !== "view") setMode("view");
     const prose = document.getElementById("proseContainer");
     if (!prose) return;
@@ -3004,10 +3218,51 @@
     anchor.focus({preventScroll:true});
   }
 
+  let linkedSourceSentence = null;
+  let workspacePosition = null;
+  const toolPositions = new Map();
+
+  function captureManuscriptPosition() {
+    const pane = document.getElementById("manuscriptPane");
+    if (pane.hidden || !pane.clientHeight) return workspacePosition;
+    const top = pane.getBoundingClientRect().top;
+    const sentence = [...pane.querySelectorAll("#proseContainer [data-reader-sentence]")]
+      .find(el => el.getBoundingClientRect().bottom > top + 44);
+    const rect = sentence?.getBoundingClientRect();
+    return {file: currentFile, block: getActiveBlock()?.id, scroll: pane.scrollTop,
+      sentence: rect && rect.top < top + pane.clientHeight ? sentence.dataset.readerSentence : null,
+      offset: rect ? rect.top - top : 0};
+  }
+
+  function restoreManuscriptPosition(position) {
+    requestAnimationFrame(() => {
+      if (!position || currentFile !== position.file || getActiveBlock()?.id !== position.block) return;
+      const pane = document.getElementById("manuscriptPane");
+      if (!pane.clientHeight) return;
+      const sentence = position.sentence == null ? null :
+        document.getElementById("prose_sent_" + position.sentence);
+      pane.scrollTop = sentence ? pane.scrollTop + sentence.getBoundingClientRect().top -
+        pane.getBoundingClientRect().top - position.offset : position.scroll;
+    });
+  }
+
+  function rememberToolPosition() {
+    const content = document.getElementById("inspectorContent");
+    const editor = document.getElementById("sourceEditor");
+    const key = content.dataset.positionKey;
+    if (!key || !content.clientHeight || JSON.parse(key)[1] !== getActiveBlock()?.id) return;
+    if (toolPositions.size >= 50 && !toolPositions.has(key)) toolPositions.delete(toolPositions.keys().next().value);
+    toolPositions.set(key, {scroll: content.scrollTop, selection: editor && [editor.selectionStart, editor.selectionEnd, editor.selectionDirection],
+      editorScroll: editor?.scrollTop, editorLeft: editor?.scrollLeft});
+  }
+
   function revealLatexSource(sentence = null, offset = null) {
     const block = getActiveBlock();
     const span = Number.isInteger(sentence) ? sourceSentenceSpans(draftContent)[sentence] : null;
+    if (Number.isInteger(sentence)) linkedSourceSentence = sentence;
     if (!sourcePaneVisible()) setInspector("source");
+    document.querySelectorAll("#proseContainer .linked-source-location").forEach(el => el.classList.remove("linked-source-location"));
+    if (Number.isInteger(sentence)) document.getElementById("prose_sent_" + sentence)?.classList.add("linked-source-location");
     requestAnimationFrame(() => {
       const editor = document.getElementById("sourceEditor");
       if (!editor || !sourcePaneVisible() || block !== getActiveBlock()) return;
@@ -3022,7 +3277,7 @@
   }
 
   function revealSourceFromLive(event) {
-    if (!sourcePaneVisible() || event.target.closest("button,a,summary,input,textarea,.cite-chip")) return;
+    if (event.target.closest("button,a,summary,input,textarea,.cite-chip")) return;
     if (event.type === "keydown" && (!event.altKey || event.key !== "Enter")) return;
     const sentence = event.target.closest("[data-reader-sentence]");
     if (!sentence) return;
@@ -3037,7 +3292,8 @@
     const prose = document.getElementById("proseContainer");
     const sentence = selected && prose?.contains(selected)
       ? selected.parentElement?.closest("[data-reader-sentence]") : null;
-    return sentence ? Number(sentence.dataset.readerSentence) : null;
+    const focused = document.activeElement?.closest("#proseContainer [data-reader-sentence]");
+    return sentence || focused ? Number((sentence || focused).dataset.readerSentence) : linkedSourceSentence;
   }
 
   function matchQuestionToSentenceIdx(q, sentences) {
@@ -3522,7 +3778,7 @@
       if (open && id === primary) el.setAttribute("aria-current", "true");
       else el.removeAttribute("aria-current");
     }
-    for (const [id, sub] of [["passageReview","interview"], ["passageGrammar","grammar"], ["passageContext","similar"], ["passageTasks",null]]) {
+    for (const [id, sub] of [["passageGrammar","grammar"], ["passageTasks",null]]) {
       const expanded = open && (sub ? inspectorTab === "partner" && partnerSubTab === sub : inspectorTab === "writing" && window.WritingPlanner?.isPlanned());
       const button = document.getElementById(id);
       button.setAttribute("aria-expanded", String(Boolean(expanded)));
@@ -3530,18 +3786,21 @@
     }
     const b = getActiveBlock();
     document.getElementById("writingSession").hidden = inspectorTab !== "writing";
-    document.getElementById("writingFocusSplit").setAttribute("aria-pressed", String(open && inspectorTab === "source"));
-    document.getElementById("writingFocusPdf").setAttribute("aria-pressed", String(open && inspectorTab === "pdf"));
-    document.getElementById("writingFocusReview").setAttribute("aria-pressed", String(open && inspectorTab === "partner" && partnerSubTab === "interview"));
+    for (const [id, tool] of [["narrowSource", "navSource"], ["narrowPdf", "navPdf"], ["narrowReview", "navReview"]]) {
+      document.getElementById(id).setAttribute("aria-pressed", String(open && primary === tool));
+    }
     document.getElementById("inspectorContent").hidden = inspectorTab === "writing";
     document.getElementById("inspectorScope").textContent = inspectorTab === "writing" ? "Project tasks and browser-local writing tools" : b ? `${b.file} · Active passage · Lines ${b.start_line}-${b.end_line}` : "No passage selected";
     window.WritingPlanner?.sync(open && inspectorTab === "writing");
   }
 
   function setInspector(tab) {
+    workspacePosition = captureManuscriptPosition();
+    rememberToolPosition();
     closeReadingMargin(false);
     if (tab === "render") tab = "source";
-    if (tab !== "source" && tab !== "pdf" && !(tab === "partner" && ["interview", "figure"].includes(partnerSubTab))) setWritingFocusMode(false);
+    if (tab === "partner" && partnerSubTab === "log") cgStatus = null;
+    if (tab !== "source" && tab !== "pdf" && !(tab === "partner" && ["interview", "figure"].includes(partnerSubTab)) && tab !== "git") setWritingFocusMode(false);
     const invoker = document.activeElement;
     if (!document.getElementById("inspectorPane").contains(invoker)) {
       inspectorOpener = invoker?.closest("#toolsMenu") ? document.getElementById("toolsBtn") : invoker;
@@ -3558,28 +3817,51 @@
       tab === "pdf" && pdfFullWindow && !document.body.classList.contains("writing-focus-mode"));
     const contentEl = document.getElementById("inspectorContent");
     if (contentEl) contentEl.classList.toggle("pdf-mode", tab === "pdf");
-    if (tab === "source") {
-      rememberDraftEdit();
+    if (tab === "source") rememberDraftEdit();
+    if (tab === "source" && activeMode !== "view") {
       activeMode = "view"; titleEdit = null;
       renderActiveCard();
     }
     updateToolNavigation();
     const block = getActiveBlock(), sub = partnerSubTab;
-    const moveFocus = !insp.contains(invoker);
+    const moveFocus = !insp.contains(invoker) || invoker?.closest(".narrow-tool-switcher");
+    const positionKey = JSON.stringify([currentFile, block?.id, tab, tab === "partner" ? sub : ""]);
+    contentEl.dataset.positionKey = positionKey;
+    restoreManuscriptPosition(workspacePosition);
+    window.RefinerUX?.remember();
     Promise.resolve(renderInspector()).then(() => {
       if (inspectorTab === tab && partnerSubTab === sub && getActiveBlock() === block && !insp.classList.contains("collapsed")) {
+        const position = toolPositions.get(positionKey);
+        if (position) {
+          contentEl.scrollTop = position.scroll;
+          const editor = document.getElementById("sourceEditor");
+          if (editor && position.selection) {
+            editor.setSelectionRange(...position.selection);
+            editor.scrollTop = position.editorScroll;
+            editor.scrollLeft = position.editorLeft;
+            alignSourceHighlight(editor);
+          }
+        }
         if (moveFocus) (document.querySelector("#focusPdfHeading, #focusReviewHeading") || document.getElementById("inspectorHeading")).focus({preventScroll:true});
       }
     }).catch(error => showToast("Could not open tool: " + error.message));
   }
 
   function closeInspector(restoreFocus = true) {
+    const position = captureManuscriptPosition();
+    rememberToolPosition();
     document.body.classList.remove("pdf-full-window");
     document.getElementById("inspectorPane").classList.add("collapsed");
     if (inspectorTab === "pdf" && pdfReturnPosition !== null) document.querySelector(".focus-pane").scrollTop = pdfReturnPosition;
     pdfReturnPosition = null;
+    restoreManuscriptPosition(position);
     updateToolNavigation();
-    if (restoreFocus && inspectorOpener?.isConnected) inspectorOpener.focus({preventScroll:true});
+    window.RefinerUX?.remember();
+    if (restoreFocus) {
+      const opener = inspectorOpener?.getClientRects().length ? inspectorOpener :
+        document.getElementById("navSource");
+      opener?.focus({preventScroll:true});
+    }
   }
 
   function closePdf() {
@@ -4846,6 +5128,8 @@
     }
 
     if (!b) {
+      document.getElementById("focusSectionName").textContent = "";
+      updateSourceStatus();
       meta.textContent = "No matching passage";
       posInd.textContent = "No blocks";
       document.getElementById("citeCount").textContent = "0";
@@ -4863,6 +5147,8 @@
     posInd.textContent = `Block ${activePos + 1} of ${filteredIndices.length}`;
     document.getElementById("citeCount").textContent = b.citations.length;
 
+    document.getElementById("focusSectionName").textContent =
+      manuscriptFiles[b.file]?.label || b.file.split("/").pop();
     const origSnap = b.original_snapshot || b.content;
     const isModifiedFromOriginal = (draftContent.trim() !== origSnap.trim());
     if (revertBtn) {
@@ -4930,9 +5216,9 @@
         ${figureShowcase}
         ${controls ? `<div class="rendered-prose" id="titlePreview"></div>${controls}` : ""}
         <div class="source-actions live-render-links">
-          <strong>Live Render</strong>
+          <span id="liveRenderVersion"></span>
           <div>
-            <button onclick="revealLatexSource(getLiveSelectedSentence())" title="Select rendered text, then jump to its LaTeX. You can also double-click a sentence or press Alt+Enter on it.">Go to LaTeX</button>
+            <button onclick="revealLatexSource(getLiveSelectedSentence())" title="Select rendered text, then jump to its LaTeX. You can also double-click a sentence or press Alt+Enter on it.">Source</button>
             <button onclick="showPassageInPdf(getLiveSelectedSentence())">Show passage in PDF</button>
           </div>
         </div>
@@ -4965,6 +5251,7 @@
         ${figureShowcase}
         <div style="display:flex;flex-direction:column;gap:12px;">
             <div style="background:var(--subtle);padding:14px 18px;border-radius:12px;border:2px solid var(--border);">
+              <span id="liveRenderVersion" class="tool-scope"></span>
               <div class="rendered-prose" id="proseContainer">${proseHtml}</div>
             </div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -5033,6 +5320,7 @@
       `;
       typesetMath(body);
     }
+    updateSourceStatus();
     renderReadingMargin();
   }
 
@@ -5164,16 +5452,55 @@
       }
     }
     updateSourceStatus();
+    if (Number.isInteger(linkedSourceSentence)) document.getElementById("prose_sent_" + linkedSourceSentence)?.classList.add("linked-source-location");
     if (readingSelection) renderReadingMargin();
   }
 
   function updateSourceStatus(message) {
     const b = getActiveBlock();
     const text = message || (b ? draftContent === b.content ? "Saved" : "Unsaved draft" : "No passage");
+    const dirty = Boolean(b && draftContent !== b.content);
+    document.getElementById("savePassage").hidden = !dirty || activeMode === "add";
+    for (const id of ["needsWorkPassage", "markPassageReviewed"]) {
+      if (activeMode === "add") document.getElementById(id).disabled = true;
+    }
+    const version = document.getElementById("liveRenderVersion");
+    if (version) version.textContent = dirty ? "Live draft" : "Saved source";
     for (const id of ["sourceSaveStatus", "sourcePaneStatus"]) {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     }
+  }
+
+  function openPassageChanges() {
+    const block = getActiveBlock();
+    if (!block) return;
+    const original = block.original_snapshot || block.content;
+    const current = draftContent;
+    const holder = document.getElementById("passageChangesBody");
+    holder.replaceChildren();
+    if (original.trim() === current.trim()) {
+      holder.textContent = "This passage matches the original source.";
+    } else {
+      let start = 0, end = 0;
+      while (start < Math.min(original.length, current.length) && original[start] === current[start]) start++;
+      while (end < Math.min(original.length, current.length) - start && original.at(-1 - end) === current.at(-1 - end)) end++;
+      for (const [label, text, tag] of [["Original source", original, "del"], [current === block.content ? "Saved source" : "Live draft", current, "ins"]]) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        const source = document.createElement("pre");
+        heading.textContent = label;
+        const changed = document.createElement(tag);
+        changed.textContent = text.slice(start, text.length - end);
+        source.append(text.slice(0, start), changed, text.slice(text.length - end));
+        section.append(heading, source);
+        holder.append(section);
+      }
+    }
+    const options = document.getElementById("editingOptions");
+    options.open = false;
+    options.querySelector("summary").focus({preventScroll:true});
+    document.getElementById("passageChanges").showModal();
   }
 
   function onSourceInput(editor) {
@@ -5686,7 +6013,7 @@
       request.version === JSON.stringify(allBlocks.map(block => block.content_hash));
     const pdfUrl = lastPdfResult.success ? lastPdfResult.pdf_url : null;
 
-    const status = `<p role="status">${matches ? (request.mode === "snippet" ? "Block draft preview." : "Compiled saved source; unsaved edits are not included.") : "Earlier output: file, passage, scope or source changed. Compile again for the selected target."}</p>`;
+    const status = `<p role="status">${matches ? (request.mode === "snippet" ? "PDF from draft" : "PDF from saved source") : "Earlier output: file, passage, scope or source changed. Compile again for the selected target."}</p>`;
     const buildActions = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 2px;flex-shrink:0;">
         <div style="font-size:12px;font-weight:700;color:${lastPdfResult.success ? 'var(--green)' : 'var(--red)'};display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -5729,10 +6056,9 @@
         <pre style="font-size:11px;color:var(--muted);white-space:pre-wrap;max-height:140px;overflow-y:auto;margin:6px 0 2px;">${(lastPdfResult.log || "").replace(/</g, "&lt;")}</pre>
       </details>`;
     if (focusSettings === null) return status + buildActions + error + secTabsHtml + viewer + buildLog;
-    const toolbarDetails = (matches ? status : "") + buildActions + secTabsHtml + buildLog;
-    let notice = "";
-    if (pdfUrl && !matches) notice = "Earlier preview. Compile again to update it.";
-    else if (pdfUrl && request.mode !== "snippet" && request.draft !== b.content) notice = "This preview uses saved source. It excludes unsaved edits.";
+    const toolbarDetails = buildActions + secTabsHtml + buildLog;
+    const version = lastPdfResult.mode === "snippet" ? "PDF from draft" : "PDF from saved source";
+    const notice = pdfUrl ? version + (matches ? "" : " · Earlier preview") : "";
     return renderFocusPdfToolbar(focusSettings, toolbarDetails) +
       (notice ? `<p class="focus-pdf-status" role="status">${notice}</p>` : "") + error + viewer;
   }
@@ -5847,9 +6173,9 @@
   function showPassageInPdf(sentence = null) {
     const editor = document.getElementById("sourceEditor");
     const b = getActiveBlock();
-    if (!editor || !b) return;
+    if (!b) return;
     // A block PDF includes the draft; file and chapter builds only include saved source.
-    const offset = Number.isInteger(sentence) ? sourceSentenceSpans(draftContent)[sentence]?.start : editor.selectionStart;
+    const offset = Number.isInteger(sentence) ? sourceSentenceSpans(draftContent)[sentence]?.start : editor?.selectionStart;
     compileLatex(draftContent === b.content ? "section" : "snippet", "pdf", offset);
   }
 
@@ -5860,7 +6186,7 @@
     const offset = request?.file === b.file && request.block === b.id && request.draft === getEffectiveCurrentTex(b)
       ? request.sourceOffset : undefined;
     if (toLiveRender) {
-      setInspector("source");
+      if (document.getElementById("manuscriptPane").clientHeight) setInspector("source");
       requestAnimationFrame(() => revealLiveRender(offset ?? 0));
     } else {
       revealLatexSource(null, offset ?? 0);
@@ -6071,24 +6397,57 @@
     renderInspector();
   }
 
+  function paperPageLink(paper) {
+    const doi = (paper.doi || "").trim();
+    let url = /^10\.\d{4,}\/\S+$/.test(doi) ? "https://doi.org/" + doi.split("/").map(encodeURIComponent).join("/") : "";
+    for (const candidate of [paper.url, paper.id, paper.openalex_id]) {
+      if (url || typeof candidate !== "string") continue;
+      if (/^W\d+$/i.test(candidate)) {
+        url = "https://openalex.org/" + candidate;
+        continue;
+      }
+      try {
+        const page = new URL(candidate);
+        if (["https:", "http:"].includes(page.protocol) && !page.username && !page.password) url = page.href;
+      } catch {
+        // A bibliography key is not a web address.
+      }
+    }
+    const label = url ? "Open paper page" : "Find paper";
+    if (!url && paper.title) url = "https://scholar.google.com/scholar?q=" + encodeURIComponent(paper.title);
+    return url ? '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : "";
+  }
+
   async function searchOnlinePapers() {
     const q = document.getElementById("onlinePaperSearch").value.trim();
     if (!q) return;
     const box = document.getElementById("onlineSearchResults");
-    box.innerHTML = `<div style="font-size:12px;color:var(--muted);">Searching OpenAlex...</div>`;
-    const res = await fetch(`/api/SearchOnline?q=${encodeURIComponent(q)}`);
-    const data = await res.json();
-    const results = data.results || [];
+    box.textContent = "Searching for papers…";
+    let results;
+    try {
+      const res = await fetch(`/api/SearchOnline?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      const error = data.error || data.results?.find(result => result.error)?.error;
+      if (!res.ok || error) throw new Error(error || `Search failed (HTTP ${res.status}).`);
+      results = data.results.filter(result => result.title && result.key && result.bibtex);
+    } catch (error) {
+      box.textContent = `Paper search failed. ${error.message}`;
+      return;
+    }
+    if (!results.length) {
+      box.textContent = "No papers found. Try a different title, author, or topic.";
+      return;
+    }
     box.textContent = "";
     results.forEach(r => {
       const card = document.createElement("div");
       card.className = "cite-card";
       card.style.marginTop = "8px";
       card.innerHTML = `
-        <div style="font-weight:600;color:var(--accent);">${escapeHtml(r.title || "")} (${escapeHtml(r.year || "")})</div>
-        <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(r.authors || "")} · ${escapeHtml(r.venue || "")}</div>
+        <div style="font-weight:600;color:var(--accent);">${escapeHtml(r.title)}${r.year ? ` (${escapeHtml(r.year)})` : ""}</div>
+        <div style="font-size:11.5px;color:var(--muted);">${[r.authors, r.venue].filter(Boolean).map(escapeHtml).join(" · ")}</div>
         ${r.abstract ? `<div class="abstract-box">${escapeHtml(r.abstract)}</div>` : ""}
-        <div class="online-cite-actions"></div>
+        <div class="online-cite-actions">${paperPageLink(r)}</div>
       `;
       const btn = document.createElement("button");
       btn.className = "primary";
@@ -6137,7 +6496,7 @@
           </div>
           ${s.abstract ? `<div class="abstract-box">${escapeHtml(s.abstract)}</div>` : `<div style="font-size:11.5px;color:var(--muted);">No abstract in list.</div>`}
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;">
-            ${s.id && (s.id.startsWith("http://") || s.id.startsWith("https://")) ? `<a href="${escapeHtml(s.id)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;">Open paper page</a>` : ""}
+            ${paperPageLink(s)}
             ${s.cited ? `<button data-copy-cite="${escapeHtml(s.bib_key)}" onclick="const k=this.dataset.copyCite; navigator.clipboard.writeText('\\\\cite{'+k+'}'); showToast('Copied \\\\cite{'+k+'}')">Copy \\cite{${escapeHtml(s.bib_key)}}</button>` : ""}
             <button data-paper-id="${escapeHtml(s.id)}" onclick="markSuggestedPaper(this.dataset.paperId, 'relevant')">Relevant</button>
             <button data-paper-id="${escapeHtml(s.id)}" onclick="markSuggestedPaper(this.dataset.paperId, 'read')">Read</button>
@@ -6433,7 +6792,7 @@
           <input id="onlinePaperSearch" style="flex:1;" placeholder="Search paper title, author, or topic..." onkeydown="if(event.key==='Enter')searchOnlinePapers()" />
           <button class="primary" onclick="searchOnlinePapers()">Search</button>
         </div>
-        <div id="onlineSearchResults"></div>
+          <div id="onlineSearchResults" role="status"></div>
       `;
     } else if (inspectorTab === "pdf") {
       pane.classList.add("pdf-mode");
@@ -6722,6 +7081,7 @@
     const apiKeyEl = document.getElementById("llmApiKeyInput");
     const api_key = apiKeyEl ? apiKeyEl.value.trim() : "";
     const payload = { model, provider, routine_model };
+    if (provider === "chatgpt" && !llmStatus?.available_models?.includes(model)) delete payload.model;
     if (provider === "local_vllm") payload.base_url = base_url || LOCAL_OLLAMA.baseUrl;
     if (api_key) {
       payload.api_key = api_key;
@@ -7523,6 +7883,8 @@
         </div>
 
         ${qs.map((q, qi) => {
+          const versionLabel = q.source_hash && (draftContent === b.content && q.source_hash !== b.content_hash ?
+            "Reviewed earlier version" : draftContent !== b.content && q.source_hash === b.content_hash ? "Reviewed saved source" : "");
           const sIdx = qSentIndices[qi];
           const qScope = getQuestionScope(q);
           const hasAns = Boolean(q.answer && q.answer.trim());
@@ -7554,6 +7916,7 @@
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                 <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
                   ${scopeBadge}
+                  ${versionLabel ? `<span class="tool-scope">${versionLabel}</span>` : ""}
                   <span class="badge" style="${badgeStyle}font-weight:800;">#${qi + 1} · ${escapeHtml(q.category || "Discovery")}</span>
                   <span class="badge" style="background:var(--subtle);color:var(--muted);font-size:10px;">📌 Saved Option</span>
                 </div>
@@ -7950,7 +8313,7 @@
             ` : ""}
             <div>
               <label style="font-weight:700;color:var(--muted);">Model ID ${availModels.length ? `(Detected: ${availModels.join(", ")})` : ""}:</label>
-              <input id="llmModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o-mini' : 'qwen2.5:1.5b'))}" />
+              <input id="llmModelInput" style="width:100%;margin-top:3px;" ${cfg.provider === "chatgpt" ? "readonly" : ""} value="${escapeHtml(cfg.model || (isCopilot ? 'gpt-4o-mini' : isLocal ? LOCAL_OLLAMA.model : ''))}" />
             </div>
             <div>
               <label for="llmRoutineModelInput">Routine model (grammar, compile fixes, voice polish):</label>
@@ -8033,7 +8396,7 @@
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
-    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open]")) return;
+    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open]")) return;
     if (figLightboxOpen && e.key === "Tab") {
       const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable.at(-1);
@@ -8056,7 +8419,7 @@
         reviewOptions.querySelector("summary").focus({preventScroll:true});
         return;
       }
-      const referencePicker = e.target.closest?.("#referencePicker[open]");
+      const referencePicker = e.target.closest?.("#referencePicker[open], #editingOptions[open], #reviewProgress[open]");
       if (referencePicker) {
         referencePicker.open = false;
         referencePicker.querySelector("summary").focus({preventScroll:true});
@@ -8174,6 +8537,10 @@
     localStorage.setItem("cowriter_prose_font", picker.value);
   }
 
+  document.getElementById("projectSearchForm").addEventListener("input", invalidateProjectSearch);
+  document.getElementById("projectSearchForm").addEventListener("submit", previewProjectSearch);
+  document.getElementById("projectReplaceAll").addEventListener("click", replaceProjectSearch);
+  document.getElementById("projectSearchResults").addEventListener("click", openProjectSearchMatch);
   installManuscriptResize();
   setProseFont(localStorage.getItem("cowriter_prose_font") || "lora");
   document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");

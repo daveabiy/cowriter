@@ -375,7 +375,8 @@ def test_provider_registered_and_no_silent_fallback(tmp_path, monkeypatch):
     assert not called  # nothing was sent to any other provider
 
 
-def test_call_local_llm_uses_chatgpt(tmp_path, monkeypatch):
+@pytest.mark.parametrize("saved_model", ["gpt-x", "qwen2.5:1.5b"])
+def test_call_local_llm_uses_chatgpt(tmp_path, monkeypatch, saved_model):
     monkeypatch.setattr(server, "STATE_DIR", tmp_path)
     monkeypatch.setattr(server, "STATE_FILE", tmp_path / "review_state.json")
     m = ca.ChatGPTManager(ca.CredentialStore(tmp_path / "c"))
@@ -383,7 +384,9 @@ def test_call_local_llm_uses_chatgpt(tmp_path, monkeypatch):
     _profile(m)
     with server.state_transaction() as s:
         s.setdefault("llm_settings", {})["provider"] = "chatgpt"
-        s["llm_settings"]["chatgpt_model"] = "gpt-x"
+        s["llm_settings"]["chatgpt_model"] = saved_model
+    monkeypatch.setattr(ca, "list_models", lambda token: [{"slug": "gpt-x"}])
+    m.note_inference_error(ca.ChatGPTError("http_error", "Previous model failed"))
     seen = {}
 
     def fake_stream(token, **kw):
@@ -393,6 +396,7 @@ def test_call_local_llm_uses_chatgpt(tmp_path, monkeypatch):
     out = server.call_local_llm([{"role": "system", "content": "S"}, {"role": "user", "content": "U"}],
                                 temperature=0.1, max_tokens=5)
     assert out == "answer" and seen["model"] == "gpt-x" and seen["instructions"] == "S" and seen["token"] == "AT0"
+    assert m.status()["error"] is None
 
 
 def test_usage_limit_state_visible_and_logs_redacted(tmp_path, monkeypatch):
