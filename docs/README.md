@@ -603,7 +603,9 @@ Open `http://127.0.0.1:8765` and `http://127.0.0.1:2222` in separate tabs. Use
 `./run.sh --stop --port 2222` to stop the second server.
 
 On a loopback-only server, starting without `COWRITER_PROJECT` reopens the last
-project used on that port. An explicit `COWRITER_PROJECT` takes precedence.
+project used on that port. A project configured in `.env` provides a fallback.
+A `COWRITER_PROJECT` passed to the launcher takes precedence. Opening the bundled
+demo keeps the last manuscript available for the next launch.
 The Project menu keeps recent folders in that browser profile for that port.
 Cowriter stores the startup path in its private data directory outside the
 manuscript. Network-shared instances skip project history.
@@ -831,3 +833,55 @@ Zenodo archiving, associate the repository with Zenodo, publish a versioned
 GitHub release, then record the DOI Zenodo assigns to that version. Verify
 the archived title, author, date, and licenses before adding the DOI to the
 version's citation.
+
+## Import a PDF as a LaTeX project
+
+Open **Project → Import PDF**, select a PDF, and choose **Inspect PDF**. Choose
+the document profile, output columns, and page range, then select **Generate LaTeX project**.
+Open the result in Cowriter to edit it and use the PDF pane to compile it.
+Use the report's page links to compare detected issues against your original.
+The Project menu includes the original PDF, source map, and an export of the
+current LaTeX project after you open it.
+
+PDF import runs locally. Install Poppler utilities (`pdfinfo`, `pdfimages`,
+`pdftotext`, and `pdftoppm`), util-linux (`prlimit`), and bubblewrap (`bwrap`).
+Use Cowriter's loopback server directly or through an SSH tunnel. If a
+machine cannot run bubblewrap, `COWRITER_TRUSTED_PDF_IMPORT=1` is available for
+PDFs you trust. It runs the parser without filesystem and network isolation.
+The regular Cowriter LaTeX toolchain handles compilation separately.
+
+The default mode reconstructs text and infers headings and reading order.
+Article, thesis, book, and report profiles select a LaTeX class. The page-size
+mode also estimates the paper size. The visual mode uses page images, and the
+selective mode accepts page ranges. Cowriter retains page images for scans
+and pages flagged for visual review. The source map records detected blocks,
+source page coordinates, generated files and their line numbers at import. Compare numbers,
+symbols, and column order against the original before relying on them.
+
+The first version supports unencrypted PDFs up to 48 MiB and 500 pages,
+subject to processing limits. Scans are preserved visually. It does not yet
+recover editable equations, table grids, bibliography entries, or tagged
+reading order, and does not use OCR or external AI providers.
+
+### Reuse an academic template
+
+Open **Project → Templates** on a local Cowriter session. Choose a generic
+article, report, book, or thesis template and optionally override the column
+count. **Create project copy** applies the template to the current LaTeX root
+in a separate folder. Open the copy and compile it for review. The original
+project remains available through the Project menu. Use **Start a new manuscript**
+to create an empty LaTeX document instead.
+
+Under **Import a template**, choose a ZIP or a standalone `.tex`, `.cls`,
+`.sty`, or `.bst` file smaller than 3 MiB. The import panel links to the
+publishers' official sources. If a ZIP contains several standalone examples,
+enter the example's path inside the archive. Cowriter retains the original
+import privately and applies the detected class, supported package declarations,
+and companion files. Review publisher-specific author metadata, bibliography
+commands, and submission settings before compiling or submitting.
+
+After reconstructing a PDF with selectable text, choose **Save PDF layout as
+template** in its report. The resulting template reuses the measured paper
+size and inferred column layout with another manuscript. It retains no
+manuscript text and does not infer a publisher's formatting rules. PDF import
+and the built-in Templates menu share the same generic document classes.

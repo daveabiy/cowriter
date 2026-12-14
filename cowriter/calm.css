@@ -606,3 +606,29 @@ body.manuscript-first.dark[data-focus-theme="continuity"] {
 
 .manuscript-tool-row [aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); }
 #toolsMenu .tools-menu-body { max-block-size: 70dvh; overflow-y: auto; }
+
+#pdfImportDialog {
+  width: min(580px, 94vw);
+  max-height: 85dvh;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#pdfImportDialog form:not([hidden]) { display: grid; gap: 8px; }
+#pdfImportDialog input, #pdfImportDialog select { max-width: 100%; }
+#pdfImportResults > a, .pdf-project-actions a { display: inline-block; margin: 8px; }
+#pdfImportResults ul { max-height: 35dvh; overflow-y: auto; }
+.pdf-project-actions { margin-bottom: 12px; }
+
+#academicTemplates {
+  width: min(580px, 94vw);
+  max-height: 85dvh;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#academicTemplates form { display: grid; gap: 8px; margin-block: 8px; }
+#academicTemplates input, #academicTemplates select { max-width: 100%; }
+#academicTemplates summary { cursor: pointer; }

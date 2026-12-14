@@ -49,6 +49,9 @@ import latex_repair
 import manuscript_review
 import thesis_review
 import paper_suggest
+import academic_templates
+from pdf_import import extract as pdf_extract, pipeline as pdf_pipeline
+import zipfile
 try:
     from cowriter import notebook_to_latex
 except ImportError:
@@ -88,7 +91,7 @@ _LATEX_ENV_INFO = latex_env.ensure_texlive_env()
 logger.info(f"TeX Live compiler initialized: {_LATEX_ENV_INFO}")
 
 REFINER_DIR = Path(__file__).resolve().parent  # app assets (index.html, calm.*)
-THESIS_ROOT = Path(os.environ.get("COWRITER_PROJECT") or os.getcwd()).expanduser().resolve()
+THESIS_ROOT = Path(os.environ.get("COWRITER_PROJECT") or os.environ.get("COWRITER_DEFAULT_PROJECT") or os.getcwd()).expanduser().resolve()
 _DATA_BASE = Path(os.environ.get("COWRITER_HOME") or (Path.home() / ".cowriter")).expanduser()
 DATA_DIR = _DATA_BASE / f"{THESIS_ROOT.name}-{hashlib.sha1(str(THESIS_ROOT).encode()).hexdigest()[:8]}"
 STATE_DIR = DATA_DIR / "state"
@@ -149,6 +152,18 @@ def _last_project(port: int) -> Optional[Path]:
     except (OSError, sqlite3.Error):
         logger.warning("Could not read local project history.")
         return None
+
+
+def _startup_project(port: int, history_enabled: bool) -> Path:
+    explicit = os.environ.get("COWRITER_PROJECT")
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    previous = _last_project(port) if history_enabled else None
+    return previous or THESIS_ROOT
+
+
+def _is_demo_project(path: Path) -> bool:
+    return path == (REFINER_DIR.parent / "demo").resolve()
 
 
 def _ensure_private_dir(path: Path) -> None:
@@ -278,6 +293,7 @@ for _d in (_DATA_BASE, DATA_DIR, STATE_DIR, BACKUP_DIR, LOGS_DIR, CACHE_DIR, BUI
 
 
 STATE_LOCK = threading.RLock()
+_PDF_IMPORT_WORKER = threading.BoundedSemaphore(1)
 _thesis_review_run = None
 
 
@@ -2890,6 +2906,7 @@ def run_pdflatex_isolated(
     search_dirs = latex_repair._tex_search_dirs(thesis_resolved, source_rel_file, build_resolved)
     if inherited_dir is not None and inherited_dir not in search_dirs:
         search_dirs.insert(-1, inherited_dir)
+    latex_repair._prepare_include_aux_dirs(tex_target, thesis_resolved, build_resolved, search_dirs)
     tex_paths = ":".join(path.as_posix() for path in search_dirs) + ":"
     tex_env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -5992,6 +6009,89 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _pdf_import_directory(self, identifier: str) -> Path:
+        if not re.fullmatch(r"[a-z0-9-]+-[a-f0-9]{32}", identifier):
+            raise ValueError("Invalid PDF import identifier.")
+        return _resolve_within(_DATA_BASE / "pdf-imports", identifier)
+
+    def _upload_pdf_for_import(self, query: dict) -> None:
+        if not self._can_use_project_history():
+            self._send_json({"error": "PDF import requires loopback access. Use an SSH tunnel on a remote server."}, status=403)
+            return
+        if self.headers.get("Content-Type") != "application/pdf":
+            self._send_json({"error": "Upload a PDF document."}, status=415)
+            return
+        length = self.headers.get("Content-Length", "")
+        if not length.isascii() or not length.isdecimal() or len(length) > 10 or int(length) > pdf_extract.MAX_BYTES or int(length) < 5:
+            self.close_connection = True
+            self._send_json({"error": "Select a PDF up to 48 MiB."}, status=413)
+            return
+        if not _PDF_IMPORT_WORKER.acquire(blocking=False):
+            self.close_connection = True
+            self._send_json({"error": "Another PDF import is running. Try again when it finishes."}, status=409)
+            return
+        directory = None
+        uploaded = False
+        try:
+            title = query.get("title", ["Imported PDF"])[0][:180]
+            stem = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "document"
+            identifier = f"{stem}-{uuid.uuid4().hex}"
+            directory = self._pdf_import_directory(identifier)
+            _ensure_private_dir(directory.parent)
+            directory.mkdir(mode=0o700)
+            remaining = int(length)
+            self.connection.settimeout(30)
+            upload_deadline = time.monotonic() + 120
+            with (directory / "source.pdf").open("xb") as output:
+                while remaining:
+                    if time.monotonic() > upload_deadline:
+                        raise ValueError("PDF upload timed out.")
+                    chunk = self.rfile.read(min(remaining, 65536))
+                    if not chunk:
+                        raise ValueError("The PDF upload ended early.")
+                    if remaining == int(length) and not chunk.startswith(b"%PDF-"):
+                        raise ValueError("The file does not start with a PDF header.")
+                    output.write(chunk)
+                    remaining -= len(chunk)
+            extractor = pdf_extract.Extractor(directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
+            inspection = extractor.inspect()
+            uploaded = True
+            self._send_json({"id": identifier, "inspection": inspection})
+        except (OSError, ValueError) as error:
+            self.close_connection = True
+            self._send_json({"error": str(error)}, status=400)
+        finally:
+            if directory and not uploaded:
+                shutil.rmtree(directory, ignore_errors=True)
+            _PDF_IMPORT_WORKER.release()
+
+    def _export_pdf_import(self, identifier: str) -> None:
+        directory = self._pdf_import_directory(identifier)
+        project = directory / "project"
+        if not (project / "source-map.json").is_file():
+            raise ValueError("The reconstructed project is unavailable.")
+        with tempfile.TemporaryFile() as output:
+            total = 0
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+                for file in sorted(project.rglob("*")):
+                    relative = file.relative_to(project)
+                    if any(part.startswith(".") for part in relative.parts) or file.is_symlink() or not file.is_file():
+                        continue
+                    if not file.resolve().is_relative_to(project.resolve()):
+                        continue
+                    total += file.stat().st_size
+                    if total > 512 * 1024 * 1024:
+                        raise ValueError("This project is too large to export from Cowriter.")
+                    archive.write(file, relative.as_posix())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", 'attachment; filename="cowriter-pdf-project.zip"')
+            self.send_header("Content-Length", str(output.tell()))
+            self._send_security_headers()
+            self.end_headers()
+            output.seek(0)
+            shutil.copyfileobj(output, self.wfile)
+
     def do_GET(self) -> None:
         if not self._valid_host():
             self._send_json({"error": "Invalid Host header."}, status=403)
@@ -5999,6 +6099,48 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+
+        if route == "/api/templates":
+            if not self._can_use_project_history():
+                self._send_json({"error": "Templates require local access. On the cluster, use an SSH tunnel to a loopback session."}, status=403)
+                return
+            current = None
+            try:
+                requested = qs.get("file", ["main.tex"])[0] or "main.tex"
+                with STATE_LOCK:
+                    path = document_compile_target(requested)
+                    current = {"file": path, **academic_templates.describe_root(_resolve_within(THESIS_ROOT, path))}
+            except (OSError, ValueError):
+                pass
+            self._send_json({"templates": academic_templates.registry_entries(_DATA_BASE / "templates"),
+                             "official_sources": academic_templates.OFFICIAL_SOURCES,
+                             "current": current, "project": repository_id()})
+            return
+
+        if route in ("/api/pdf_import/archive", "/api/pdf_import/report", "/api/pdf_import/original"):
+            if not self._can_use_project_history():
+                self._send_json({"error": "PDF import files require loopback access."}, status=403)
+                return
+            try:
+                identifier = qs.get("id", [""])[0]
+                if route.endswith("/archive"):
+                    self._export_pdf_import(identifier)
+                else:
+                    directory = self._pdf_import_directory(identifier)
+                    if route.endswith("/report"):
+                        self._send_file(directory / "project" / "source-map.json", "application/json")
+                    else:
+                        with (directory / "source.pdf").open("rb") as source:
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/pdf")
+                            self.send_header("Content-Disposition", 'attachment; filename="original.pdf"')
+                            self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                            self._send_security_headers()
+                            self.end_headers()
+                            shutil.copyfileobj(source, self.wfile)
+            except (OSError, ValueError) as error:
+                self._send_json({"error": str(error)}, status=400)
+            return
 
         if route in ("/", "/index.html"):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
@@ -6028,6 +6170,12 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "demo_path": str(demo_dir),
                 "notebooks": notebooks,
                 "remember_projects": self._can_use_project_history(),
+                "pdf_import_available": self._can_use_project_history(),
+                "pdf_import_id": THESIS_ROOT.parent.name if (
+                    self._can_use_project_history() and THESIS_ROOT.name == "project" and
+                    THESIS_ROOT.parent.parent == (_DATA_BASE / "pdf-imports").resolve() and
+                    (THESIS_ROOT / "source-map.json").is_file()
+                ) else None,
             })
             return
 
@@ -6552,7 +6700,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
     def _open_project(self, path: Path) -> None:
         with STATE_LOCK:
             set_project_root(path)
-            if self._can_use_project_history():
+            if self._can_use_project_history() and not _is_demo_project(THESIS_ROOT):
                 _remember_project(self.server.server_port, THESIS_ROOT)
 
     def do_POST(self) -> None:
@@ -6560,6 +6708,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         route = parsed.path
         if not self._same_origin():
             self._send_json({"error": "Cross-origin request rejected."}, status=403)
+            return
+        if route == "/api/pdf_import/inspect":
+            self._upload_pdf_for_import(urllib.parse.parse_qs(parsed.query))
             return
         if route in ("/api/voice/transcribe", "/api/voice/polish", "/api/voice/narrate"):
             self._handle_voice_post(route)
@@ -6700,6 +6851,64 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     return
 
                 self._send_json({"ok": False, "error": "Neither path nor overleaf_id was provided."}, status=400)
+                return
+
+            if route in ("/api/templates/import", "/api/templates/apply", "/api/templates/from_pdf"):
+                if not self._can_use_project_history():
+                    self._send_json({"error": "Templates require a loopback session."}, status=403)
+                    return
+                registry = _DATA_BASE / "templates"
+                if route.endswith("/from_pdf"):
+                    directory = self._pdf_import_directory(str(body.get("id") or ""))
+                    name = str(body.get("name") or "").strip()[:120] or "PDF layout"
+                    template = academic_templates.save_pdf_style(registry, directory / "project" / "source-map.json", name)
+                    self._send_json({"template": template})
+                    return
+                if route.endswith("/import"):
+                    template = academic_templates.import_template(
+                        registry, str(body.get("filename") or ""),
+                        base64.b64decode(str(body.get("data") or ""), validate=True),
+                        str(body.get("name") or "")[:120], str(body.get("entry") or "")[:500],
+                    )
+                    self._send_json({"template": template})
+                    return
+                create = body.get("new_project") is True
+                with STATE_LOCK:
+                    if not create and body.get("project") != repository_id():
+                        self._send_json({"error": "The project changed. Reopen Templates to select its root."}, status=409)
+                        return
+                    source = None if create else THESIS_ROOT
+                    root_file = "main.tex" if create else document_compile_target(str(body.get("file") or "main.tex"))
+                    result = academic_templates.apply_template(
+                        registry, _DATA_BASE / "template-projects", str(body.get("id") or ""),
+                        columns=str(body.get("columns") or "template"), source=source, root_file=root_file,
+                    )
+                self._send_json(result)
+                return
+
+            if route == "/api/pdf_import/convert":
+                if not self._can_use_project_history():
+                    self._send_json({"error": "PDF import requires loopback access."}, status=403)
+                    return
+                if not _PDF_IMPORT_WORKER.acquire(blocking=False):
+                    self._send_json({"error": "Another PDF import is running."}, status=409)
+                    return
+                try:
+                    directory = self._pdf_import_directory(str(body.get("id", "")))
+                    destination = directory / "project"
+                    if destination.exists():
+                        raise ValueError("This import has already been generated. Its edited files are retained.")
+                    report = pdf_pipeline.convert(
+                        directory, title=str(body.get("title") or "")[:180],
+                        profile=str(body.get("profile") or "article"), mode=str(body.get("mode") or "semantic"),
+                        selection=str(body.get("pages") or "")[:2000],
+                        columns=str(body.get("columns") or "one"),
+                        trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1",
+                    )
+                    self._send_json({key: value for key, value in report.items() if key != "blocks"} |
+                                    {"project_path": str(destination)})
+                finally:
+                    _PDF_IMPORT_WORKER.release()
                 return
 
             if route == "/api/notebook_to_latex":
@@ -7230,10 +7439,9 @@ def main() -> None:
     port = args.port or int(os.environ.get("COWRITER_PORT", "8765"))
     history_enabled = host.lower() in _LOOPBACK_HOSTS and os.environ.get("COWRITER_ALLOW_ANY_HOST") != "1"
     explicit_project = bool(os.environ.get("COWRITER_PROJECT"))
-    if history_enabled and not explicit_project:
-        previous_project = _last_project(port)
-        if previous_project:
-            set_project_root(previous_project)
+    startup_project = _startup_project(port, history_enabled)
+    if startup_project != THESIS_ROOT:
+        set_project_root(startup_project)
 
     if args.provider or args.model or args.base_url:
         with state_transaction() as state:
@@ -7262,7 +7470,7 @@ def main() -> None:
 
     server = ThreadedHTTPServer((host, port), RefinerHandler)
     server.project_history_enabled = history_enabled
-    if history_enabled and THESIS_ROOT.is_dir() and (explicit_project or (
+    if history_enabled and not _is_demo_project(THESIS_ROOT) and THESIS_ROOT.is_dir() and (explicit_project or (
         THESIS_ROOT != REFINER_DIR.parent and (any(THESIS_ROOT.glob("*.tex")) or any(THESIS_ROOT.glob("*/*.tex")))
     )):
         _remember_project(server.server_port, THESIS_ROOT)

@@ -116,6 +116,36 @@ def _tex_search_dirs(root: Path, rel_file: str, build_dir: Path) -> List[Path]:
     return dirs
 
 
+def _prepare_include_aux_dirs(target: Path, root: Path, build: Path, search_dirs: List[Path]) -> None:
+    """Create output parents for literal LaTeX includes in the reachable source."""
+    visited = set()
+    pending = [target]
+    while pending:
+        source = pending.pop().resolve()
+        if source in visited or not source.is_file():
+            continue
+        visited.add(source)
+        code = "\n".join(split_comment(line)[0] for line in source.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines())
+        for match in re.finditer(r"(?<!\\)\\(include|input|subfile)\s*\{([^{}\n]+)\}", code):
+            command, name = match.groups()
+            path = Path(name.strip())
+            if not name.strip() or "\x00" in name or path.is_absolute() or ".." in path.parts or "\\" in name:
+                continue
+            if command == "include" and path.parent != Path("."):
+                _resolve_within(build, path.parent.as_posix()).mkdir(parents=True, exist_ok=True)
+            for directory in search_dirs:
+                resolved = resolve_include_path(path.as_posix(), directory / "_preview.tex", root)
+                if resolved is not None:
+                    pending.append(resolved)
+                    break
+            else:
+                generated = resolve_include_path(path.as_posix(), target, build)
+                if generated is not None:
+                    pending.append(generated)
+
+
 def _convert_eps(
     source: Path,
     output: Path,
@@ -1076,6 +1106,9 @@ def compile_snapshot_isolated(
             (bld_res / target_tex_arg).write_text(wrapper, encoding="utf-8")
 
     search_dirs = _tex_search_dirs(snap_res, rel_file, bld_res)
+    target_path = bld_res / target_tex_arg
+    _prepare_include_aux_dirs(target_path if target_path.is_file() else snap_res / target_tex_arg,
+                              snap_res, bld_res, search_dirs)
     tex_paths = ":".join(path.as_posix() for path in search_dirs) + ":"
     tex_env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
