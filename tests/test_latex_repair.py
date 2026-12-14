@@ -244,6 +244,25 @@ class LatexRepairTests(unittest.TestCase):
                 self.assertTrue(result["success"], result["log"])
         self.assertEqual(source.read_text(), original)
 
+    @unittest.skipUnless(shutil.which("pdflatex"), "requires pdflatex")
+    def test_preview_writes_nested_include_aux_in_build_directory(self):
+        chapter = self.root / "sections" / "chapter.tex"
+        chapter.write_text("Chapter text.\n", encoding="utf-8")
+        (self.root / "body.tex").write_text(r"\include{sections/chapter}", encoding="utf-8")
+        (self.root / "paper.tex").write_text(
+            "\\documentclass{article}\n\\begin{document}\n\\input{body}\n\\end{document}\n",
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"COWRITER_TRUSTED_COMPILE": "1"}):
+            result = app.run_pdflatex_isolated("section", "paper.tex")
+            self.assertTrue(result["success"], result["log"])
+            repaired = latex_repair.compile_snapshot_isolated(
+                self.root, self.base / "repair-build", mode="section", rel_file="paper.tex",
+            )
+            self.assertTrue(repaired["success"], repaired["log"])
+        self.assertTrue((self.build_dir / "sections" / "chapter.aux").is_file())
+        self.assertFalse(chapter.with_suffix(".aux").exists())
+
     @unittest.skipUnless(shutil.which("pdflatex") and SANDBOX_AVAILABLE,
                          f"requires pdflatex and sandbox. {SANDBOX_MESSAGE}")
     def test_preview_reports_complete_error_with_long_build_path(self):

@@ -1675,6 +1675,82 @@
   <div id="passageChangesBody"></div>
   <form method="dialog"><button autofocus>Close</button></form>
 </dialog>
+<dialog id="academicTemplates" aria-labelledby="academicTemplatesHeading">
+  <div class="project-search-header">
+    <h2 id="academicTemplatesHeading">Academic templates</h2>
+    <button type="button" onclick="this.closest('dialog').close()" aria-label="Close templates">×</button>
+  </div>
+  <p id="templateStatus" role="status"></p>
+  <div id="templateControls" hidden>
+    <form id="templateApplyForm">
+      <label for="templateSearch">Find a template</label>
+      <input id="templateSearch" type="search">
+      <label for="templateChoice">Template</label>
+      <select id="templateChoice" required></select>
+      <p id="templateDescription" class="tool-scope"></p>
+      <label for="templateColumns">Output columns</label>
+      <select id="templateColumns">
+        <option value="template">Template default</option>
+        <option value="one">One column</option>
+        <option value="two">Two columns</option>
+      </select>
+      <label><input id="templateNewProject" type="checkbox"> Start a new manuscript</label>
+      <button type="submit">Create project copy</button>
+    </form>
+    <details>
+      <summary>Import a template</summary>
+      <ul id="officialTemplateSources" aria-label="Official template sources"></ul>
+      <form id="templateImportForm">
+        <label for="templateFile">Template file</label>
+        <input id="templateFile" type="file" accept=".zip,.tex,.cls,.sty,.bst" required>
+        <label for="templateName">Name (optional)</label>
+        <input id="templateName" maxlength="120">
+        <label for="templateEntry">Example root in ZIP (if more than one)</label>
+        <input id="templateEntry" maxlength="500" placeholder="main.tex">
+        <button type="submit">Save template</button>
+      </form>
+    </details>
+  </div>
+  <div id="templateResult"></div>
+</dialog>
+<dialog id="pdfImportDialog" aria-labelledby="pdfImportHeading">
+  <div class="project-search-header">
+    <h2 id="pdfImportHeading">Import PDF</h2>
+    <button type="button" onclick="this.closest('dialog').close()" aria-label="Close PDF import">×</button>
+  </div>
+  <p id="pdfImportAccess" hidden>Start Cowriter on a loopback port without <code>--share</code> to import a PDF. If Cowriter runs on the cluster, forward that port over SSH and open the forwarded address in your browser.</p>
+  <form id="pdfImportForm">
+    <label for="pdfImportFile">PDF document</label>
+    <input id="pdfImportFile" type="file" accept=".pdf,application/pdf" required>
+    <button type="submit">Inspect PDF</button>
+  </form>
+  <p id="pdfImportStatus" role="status"></p>
+  <form id="pdfReconstructForm" hidden>
+    <label for="pdfImportTitle">Title</label>
+    <input id="pdfImportTitle" maxlength="180">
+    <label for="pdfImportProfile">Document profile</label>
+    <select id="pdfImportProfile">
+      <option value="article">Article</option><option value="thesis">Thesis</option>
+      <option value="book">Book</option><option value="report">Report</option>
+    </select>
+    <label for="pdfImportMode">Conversion mode</label>
+    <select id="pdfImportMode" onchange="document.getElementById('pdfImportColumns').disabled = this.value === 'layout'">
+      <option value="semantic">Editable text and headings</option>
+      <option value="style">Editable text with original page size</option>
+      <option value="layout">Preserve page appearance as images</option>
+      <option value="selective">Reconstruct selected pages</option>
+    </select>
+    <label for="pdfImportColumns">Output columns (editable modes)</label>
+    <select id="pdfImportColumns">
+      <option value="one">One column</option>
+      <option value="two">Two columns</option>
+    </select>
+    <label for="pdfImportPages">Pages (blank for all)</label>
+    <input id="pdfImportPages" placeholder="1-3, 5" maxlength="2000">
+    <button type="submit">Generate LaTeX project</button>
+  </form>
+  <section id="pdfImportResults" aria-label="Reconstruction report"></section>
+</dialog>
 <dialog id="projectSearch" aria-labelledby="projectSearchHeading">
   <div class="project-search-header">
     <h2 id="projectSearchHeading">Search project</h2>
@@ -2503,8 +2579,17 @@
                 onclick="submitLocalProject(this.dataset.projectPath)"><strong>${escapeHtml(project.name)}</strong>
                 <small>${escapeHtml(project.path)}</small></button>`).join("")}
             </div>
-          </section>` : ""}
+          </section>` : currentProjectInfo?.remember_projects === false ?
+          '<p class="tool-scope">Recent projects are available when Cowriter is started for local access. On the cluster, use an SSH tunnel to connect to that local server.</p>' : ""}
 
+        <div class="pdf-project-actions">
+          <button type="button" onclick="openPdfImport()">Import PDF</button>
+          <button type="button" onclick="openAcademicTemplates()">Templates</button>
+          ${currentProjectInfo?.pdf_import_id ? `
+            <a href="/api/pdf_import/archive?id=${encodeURIComponent(currentProjectInfo.pdf_import_id)}">Export LaTeX archive</a>
+            <a href="/api/pdf_import/report?id=${encodeURIComponent(currentProjectInfo.pdf_import_id)}" target="_blank" rel="noopener">Source map</a>
+            <a href="/api/pdf_import/original?id=${encodeURIComponent(currentProjectInfo.pdf_import_id)}">Download original PDF</a>` : ""}
+        </div>
         ${notebookPanel}
 
         <!-- Switch to Overleaf -->
@@ -2637,6 +2722,264 @@
       showToast("Request failed: " + e.message);
     }
   }
+
+  const templateDialog = document.getElementById("academicTemplates");
+  const templateStatus = document.getElementById("templateStatus");
+  const templateControls = document.getElementById("templateControls");
+  const templateChoice = document.getElementById("templateChoice");
+  const templateResult = document.getElementById("templateResult");
+  const templateNewProject = document.getElementById("templateNewProject");
+  let templateContext = null;
+
+  function updateTemplateDescription() {
+    const template = templateContext?.templates.find(item => item.id === templateChoice.value);
+    document.getElementById("templateDescription").textContent = template ?
+      [template.source, template.version, template.class, ...template.packages.map(item => item.name)]
+        .filter(Boolean).join(" · ") : "";
+  }
+
+  function renderTemplateChoices(selected = templateChoice.value) {
+    const term = document.getElementById("templateSearch").value.trim().toLowerCase();
+    templateChoice.replaceChildren();
+    for (const item of templateContext.templates) {
+      if (`${item.name} ${item.source} ${item.class}`.toLowerCase().includes(term)) {
+        templateChoice.add(new Option(item.name, item.id));
+      }
+    }
+    if ([...templateChoice.options].some(option => option.value === selected)) templateChoice.value = selected;
+    updateTemplateDescription();
+  }
+
+  async function openAcademicTemplates() {
+    closeProjectModal();
+    templateResult.replaceChildren();
+    templateControls.hidden = true;
+    templateStatus.textContent = "Loading templates…";
+    templateDialog.showModal();
+    try {
+      const response = await fetch("/api/templates?" + new URLSearchParams({file: currentFile || "main.tex"}));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      templateContext = data;
+      const sources = document.getElementById("officialTemplateSources");
+      sources.replaceChildren();
+      for (const source of data.official_sources || []) {
+        const item = document.createElement("li"), link = document.createElement("a");
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = source.name + " official template";
+        item.append(link);
+        sources.append(item);
+      }
+      document.getElementById("templateSearch").value = "";
+      templateNewProject.checked = !data.current;
+      templateNewProject.disabled = !data.current;
+      templateNewProject.dispatchEvent(new Event("change"));
+      templateStatus.textContent = data.current ?
+        `${data.current.file} · Current class ${data.current.class}` : "Choose a template for a new manuscript.";
+      renderTemplateChoices();
+      templateControls.hidden = false;
+    } catch (error) {
+      templateStatus.textContent = error.message;
+    }
+  }
+
+  document.getElementById("templateSearch").addEventListener("input", () => renderTemplateChoices());
+  templateChoice.addEventListener("change", updateTemplateDescription);
+  templateNewProject.addEventListener("change", () => {
+    document.querySelector("#templateApplyForm button").textContent =
+      templateNewProject.checked ? "Create manuscript" : "Create project copy";
+  });
+
+  async function submitTemplate(endpoint, payload) {
+    const response = await fetch("/api/templates/" + endpoint, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  document.getElementById("templateImportForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("button");
+    const file = document.getElementById("templateFile").files[0];
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024 - 4096) {
+      templateStatus.textContent = "Choose a template file smaller than 3 MiB.";
+      return;
+    }
+    button.disabled = true;
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",", 2)[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const {template} = await submitTemplate("import", {filename:file.name, data,
+        name:document.getElementById("templateName").value, entry:document.getElementById("templateEntry").value.trim()});
+      templateContext.templates = templateContext.templates.filter(item => item.id !== template.id).concat(template);
+      document.getElementById("templateSearch").value = "";
+      renderTemplateChoices(template.id);
+      templateStatus.textContent = "Saved template " + template.name + ".";
+    } catch (error) {
+      templateStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.getElementById("templateApplyForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button");
+    button.disabled = true;
+    templateResult.replaceChildren();
+    templateStatus.textContent = "Preparing LaTeX project…";
+    try {
+      const result = await submitTemplate("apply", {id:templateChoice.value, project:templateContext.project,
+        file:templateContext.current?.file, columns:document.getElementById("templateColumns").value,
+        new_project:templateNewProject.checked});
+      const open = document.createElement("button");
+      open.textContent = "Open LaTeX project";
+      open.onclick = async () => {
+        await submitLocalProject(result.project_path);
+        if (currentProjectInfo?.project_path === result.project_path) templateDialog.close();
+      };
+      const warnings = document.createElement("ul");
+      for (const message of result.warnings) {
+        const item = document.createElement("li");
+        item.textContent = message;
+        warnings.append(item);
+      }
+      templateResult.replaceChildren(open, warnings);
+      templateStatus.textContent = "LaTeX project ready. Open it to compile and check the new layout.";
+    } catch (error) {
+      templateStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  let pdfImportJob = null;
+  let pdfImportOriginal = null;
+  const pdfImportDialog = document.getElementById("pdfImportDialog");
+  const pdfImportStatus = document.getElementById("pdfImportStatus");
+  const pdfReconstructForm = document.getElementById("pdfReconstructForm");
+  const pdfImportResults = document.getElementById("pdfImportResults");
+
+  function openPdfImport() {
+    const available = Boolean(currentProjectInfo?.pdf_import_available ?? currentProjectInfo?.remember_projects);
+    document.getElementById("pdfImportAccess").hidden = available;
+    document.getElementById("pdfImportForm").hidden = !available;
+    const showConfiguration = available && pdfImportJob && !pdfImportResults.hasChildNodes();
+    pdfReconstructForm.hidden = !showConfiguration;
+    pdfImportStatus.hidden = !available;
+    pdfImportResults.hidden = !available;
+    closeProjectModal();
+    pdfImportDialog.showModal();
+  }
+
+  document.getElementById("pdfImportForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button");
+    const file = document.getElementById("pdfImportFile").files[0];
+    if (!file) return;
+    if (file.size > 48 * 1024 * 1024) {
+      pdfImportStatus.textContent = "Select a PDF up to 48 MiB.";
+      return;
+    }
+    button.disabled = true;
+    pdfImportJob = null;
+    pdfReconstructForm.hidden = true;
+    pdfImportResults.replaceChildren();
+    pdfImportStatus.textContent = "Inspecting PDF…";
+    try {
+      const title = file.name.replace(/\.pdf$/i, "").slice(0, 180);
+      const response = await fetch("/api/pdf_import/inspect?" + new URLSearchParams({title}), {
+        method: "POST", headers: {"Content-Type": "application/pdf"}, body: file
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      pdfImportJob = result.id;
+      if (pdfImportOriginal) URL.revokeObjectURL(pdfImportOriginal);
+      pdfImportOriginal = URL.createObjectURL(new Blob([file], {type:"application/pdf"}));
+      const info = result.inspection;
+      document.getElementById("pdfImportTitle").value = info.title || title;
+      document.getElementById("pdfImportPages").value = "";
+      pdfImportStatus.textContent = [`${info.pages} pages`, info.page_size,
+        info.tagged ? "Tagged PDF" : "", info.image_pages.length ? `${info.image_pages.length} pages with embedded images` : "", info.creator].filter(Boolean).join(" · ");
+      pdfReconstructForm.hidden = false;
+    } catch (error) {
+      pdfImportStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  pdfReconstructForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = pdfReconstructForm.querySelector("button");
+    button.disabled = true;
+    document.querySelector("#pdfImportForm button").disabled = true;
+    const value = id => document.getElementById(id).value;
+    pdfImportStatus.textContent = "Reconstructing selected pages…";
+    try {
+      const response = await fetch("/api/pdf_import/convert", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: pdfImportJob, title:value("pdfImportTitle"), profile:value("pdfImportProfile"),
+          mode:value("pdfImportMode"), pages:value("pdfImportPages"), columns:value("pdfImportColumns")})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      pdfImportStatus.textContent = `${result.editable_blocks} editable blocks · ${result.visually_preserved_pages} page images`;
+      pdfReconstructForm.hidden = true;
+      const open = document.createElement("button");
+      open.textContent = "Open LaTeX project";
+      open.onclick = async () => {
+        await submitLocalProject(result.project_path);
+        if (currentProjectInfo?.project_path === result.project_path) pdfImportDialog.close();
+      };
+      const archive = document.createElement("a");
+      archive.href = "/api/pdf_import/archive?id=" + encodeURIComponent(pdfImportJob);
+      archive.textContent = "Export LaTeX archive";
+      const original = document.createElement("a");
+      original.href = pdfImportOriginal;
+      original.target = "_blank";
+      original.rel = "noopener";
+      original.textContent = "Open original PDF";
+      const diagnostics = document.createElement("ul");
+      for (const diagnostic of result.diagnostics) {
+        const item = document.createElement("li"), link = original.cloneNode();
+        link.href += "#page=" + diagnostic.page;
+        link.textContent = "Page " + diagnostic.page;
+        item.append(link, " · " + diagnostic.message);
+        diagnostics.append(item);
+      }
+      const saveStyle = document.createElement("button");
+      saveStyle.type = "button";
+      saveStyle.textContent = "Save PDF layout as template";
+      const styleImport = pdfImportJob;
+      saveStyle.onclick = async () => {
+        saveStyle.disabled = true;
+        try {
+          const {template} = await submitTemplate("from_pdf", {id:styleImport,
+            name:value("pdfImportTitle") || "PDF layout"});
+          pdfImportStatus.textContent = `Saved ${template.name} in Academic templates.`;
+        } catch (error) {
+          pdfImportStatus.textContent = error.message;
+          saveStyle.disabled = false;
+        }
+      };
+      pdfImportResults.replaceChildren(open, saveStyle, archive, original, diagnostics);
+    } catch (error) {
+      pdfImportStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      document.querySelector("#pdfImportForm button").disabled = false;
+    }
+  });
 
   async function submitLocalProject(pathVal) {
     if (!pathVal || !pathVal.trim()) {
@@ -8396,7 +8739,7 @@
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
-    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open]")) return;
+    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open], #pdfImportDialog[open], #academicTemplates[open]")) return;
     if (figLightboxOpen && e.key === "Tab") {
       const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable.at(-1);

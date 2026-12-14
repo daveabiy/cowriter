@@ -13,7 +13,13 @@ set -u
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REQUESTED_PROJECT="${COWRITER_PROJECT:-}"
 if [[ -f "$DIR/.env" ]]; then set -a; . "$DIR/.env"; set +a; fi
-if [[ -n "$REQUESTED_PROJECT" ]]; then export COWRITER_PROJECT="$REQUESTED_PROJECT"; fi
+if [[ -n "$REQUESTED_PROJECT" ]]; then
+    export COWRITER_PROJECT="$REQUESTED_PROJECT"
+else
+    # A configured default is used only when there is no remembered project.
+    export COWRITER_DEFAULT_PROJECT="${COWRITER_PROJECT:-${COWRITER_DEFAULT_PROJECT:-}}"
+    unset COWRITER_PROJECT
+fi
 PORT="${COWRITER_PORT:-8765}"
 DATA_HOME="${COWRITER_HOME:-$HOME/.cowriter}"
 mkdir -p "$DATA_HOME"

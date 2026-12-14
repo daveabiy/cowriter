@@ -209,3 +209,19 @@ class TestWritingTasks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_startup_project_prefers_port_history_to_configured_default(tmp_path, monkeypatch):
+    projects = [tmp_path / name for name in ("default", "remembered", "explicit")]
+    for path in projects:
+        path.mkdir()
+    default, remembered, explicit = projects
+    monkeypatch.setattr(app, "_DATA_BASE", tmp_path / "private")
+    monkeypatch.setattr(app, "THESIS_ROOT", default)
+    monkeypatch.delenv("COWRITER_PROJECT", raising=False)
+    app._remember_project(8765, remembered)
+    assert app._startup_project(8765, True) == remembered
+    assert app._startup_project(2222, True) == default
+    assert app._startup_project(8765, False) == default
+    monkeypatch.setenv("COWRITER_PROJECT", str(explicit))
+    assert app._startup_project(8765, True) == explicit
