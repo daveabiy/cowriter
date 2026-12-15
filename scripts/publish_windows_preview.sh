@@ -12,6 +12,7 @@ exe=Cowriter-Studio-0.4.1.dev0-Windows-x64-Setup.exe
 zip=Cowriter-Studio-0.4.1.dev0-Windows-x64-Portable.zip
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cp docs/releases/SHA256SUMS "$work/expected.sha256"
 cp PRIVACY.md CODE_SIGNING.md docs/releases/windows-0.4.1.dev0.md "$work"
 cd "$work"
 api="repos/$GH_REPO"
@@ -28,6 +29,7 @@ unzip -Z1 "$zip" > files.txt
 grep -Fxq 'Cowriter/Cowriter.exe' files.txt
 grep -Fxq 'Cowriter/_internal/cowriter/index.html' files.txt
 sha256sum "$exe" "$zip" | tee SHA256SUMS
+cmp expected.sha256 SHA256SUMS
 sha256sum -c SHA256SUMS
 # A duplicate tag or published release must never be repointed or overwritten.
 gh api "$api/git/matching-refs/tags/$tag" | jq -e --arg tag "refs/tags/$tag" 'all(.[]; .ref != $tag)' >/dev/null
