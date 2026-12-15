@@ -148,7 +148,8 @@ def main():
         if "--gui-smoke" in sys.argv:
             window.confirm_close = False
             def loaded():
-                if window.evaluate_js("!!document.getElementById('desktopSetup')"):
+                # GTK run_js executes directly, avoiding evaluate_js wrapping the probe in eval().
+                if window.run_js("!!document.getElementById('desktopSetup')"):
                     window.destroy()
             window.events.loaded += loaded
         webview.start(gui="edgechromium" if os.name == "nt" else "gtk", private_mode=True)

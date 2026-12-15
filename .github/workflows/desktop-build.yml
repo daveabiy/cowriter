@@ -44,7 +44,7 @@ jobs:
           timeout 60 xvfb-run -a dist/Cowriter/Cowriter --gui-smoke
       - if: runner.os == 'Windows'
         run: python scripts/build_desktop.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: native-${{ runner.os }}
           if-no-files-found: error
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           pattern: native-*
           merge-multiple: true
@@ -70,7 +70,7 @@ jobs:
           sha256sum *.deb *.AppImage *.exe *.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
           printf 'Cowriter Studio %s\n\nExperimental unsigned candidates. Clean-machine validation required.\nSource https://github.com/%s/tree/%s\n' "$version" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > RELEASE_NOTES.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: desktop-candidates
           path: dist/
