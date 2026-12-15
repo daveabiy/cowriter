@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import tempfile
+import time
 import threading
 import urllib.request
 
@@ -134,7 +136,16 @@ def check_update():
 def main():
     if sys.stdout is None:
         sys.stdout = sys.stderr = open(os.devnull, "w")
-    profile = Profile()
+    if "--gui-smoke" in sys.argv:
+        with tempfile.TemporaryDirectory() as home:
+            for name in ("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                os.environ[name] = home
+            run_window(Profile(), smoke=True)
+    else:
+        run_window(Profile())
+
+
+def run_window(profile, smoke=False):
     with serve(profile) as (httpd, url):
         if "--smoke" in sys.argv:
             return
@@ -145,14 +156,29 @@ def main():
         def resized(width, height):
             profile.save(size=[width, height])
         window.events.resized += resized
-        if "--gui-smoke" in sys.argv:
+        ready = threading.Event()
+        if smoke:
             window.confirm_close = False
+
             def loaded():
-                # GTK run_js executes directly, avoiding evaluate_js wrapping the probe in eval().
-                if window.run_js("!!document.getElementById('desktopSetup')"):
+                # Private WebKit can load setup even when editor initialization failed.
+                # Run plain JS because the CSP disallows evaluate_js's eval wrapper.
+                try:
+                    deadline = time.monotonic() + 20
+                    while time.monotonic() < deadline:
+                        if window.run_js("""Boolean(document.getElementById('desktopSetup') &&
+                                document.querySelector('#chapterSelect option') &&
+                                document.querySelector('#fileSelect option') && getActiveBlock())"""):
+                            ready.set()
+                            break
+                        time.sleep(.1)
+                finally:
                     window.destroy()
+
             window.events.loaded += loaded
         webview.start(gui="edgechromium" if os.name == "nt" else "gtk", private_mode=True)
+        if smoke and not ready.is_set():
+            raise RuntimeError("The desktop editor did not load the example manuscript.")
 
 
 if __name__ == "__main__":

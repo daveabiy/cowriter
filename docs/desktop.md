@@ -11,6 +11,35 @@ These unsigned development builds are for testing with copies of manuscripts. Se
 * Save before closing. Reopening restores the last selected directory if it still exists. Browser recovery storage is tied to a temporary origin. Unsaved drafts may be lost on exit or a crash. Back up the project and user data before upgrades.
 * Update checks default to manual. Select startup checks or disable checks in Setup. Review stable release notes and verify the checksum independently before installing a newer package. The app does not download or replace binaries.
 
+## Test the Linux desktop from source
+
+Close the old desktop process before starting the updated launcher. From the repository root with the desktop dependencies in .venv and matching system GTK bindings, run
+
+```bash
+PYTHONPATH=/usr/lib/python3/dist-packages .venv/bin/python cowriter/desktop/launcher.py
+```
+
+Choose **Setup → Open a LaTeX project** and select the directory containing the root .tex file. Both chapter and file selectors should populate. Test editing with the example before working on an original. In private WebKit windows without browser storage, the editor keeps layout preferences, recent folders and the focus timer in memory for the page lifetime. Save manuscript edits explicitly. The desktop profile still remembers the last opened folder.
+
+### Compare with ./run.sh
+
+The comparison needs Linux, the desktop dependencies listed below, Playwright with Chromium, TeX Live including latex-extra, Ghostscript, Poppler utilities, util-linux and working bubblewrap namespaces. With these installed, run
+
+```bash
+PYTHONPATH=/usr/lib/python3/dist-packages timeout 180 xvfb-run -a .venv/bin/python scripts/check_launcher_parity.py
+```
+
+This runs the checkout's shell script in a temporary directory without the checkout .env. Chromium opens the shell server. The private GTK window uses the desktop server and opens a second demo copy through the native folder picker. Both run the same checks. A failed assertion or timeout means the comparison failed. Neither launcher should modify your actual project. The shorter `--gui-smoke` check opens a disposable demo and requires populated selectors and a manuscript block.
+
+| Coverage | What the comparison checks |
+| --- | --- |
+| Editor | Startup, project switching, chapter and file lists, navigation, preferences, save, search and backup |
+| Research tools | Bibliography count, graph, template and question endpoints, planner task, focus timer and figure retrieval |
+| Conversion | Sandboxed PDF compilation, PDF retrieval, inspection, first-page conversion, archive download and notebook conversion |
+| AI | Diagnostics and one chat request to a temporary local OpenAI-compatible test endpoint. No live model or external account is needed. |
+
+This comparison does not test external sign-in, Overleaf sync, speech hardware, real model output, GPU clusters, platform-specific installers or recovery after a crash. The shell's sharing, port control, SSH and background process flags are separate server administration features. Desktop keeps loopback-only access and does not source the shell .env. Browser CDN equation rendering and persistent browser storage also differ.
+
 ## PDF and AI options
 
 Linux isolated PDF builds require working bubblewrap namespaces and TeX. Install [TeX Live](https://tug.org/texlive/) using your distribution, then check Setup again. Select a trusted directory containing pdflatex and restart for a custom installation. The chosen directory is added to the process search path. Never point it at an untrusted project. Install missing classes and packages through your TeX package manager or obtain the original local files from the author. Keep the original compiler choice for publisher templates.

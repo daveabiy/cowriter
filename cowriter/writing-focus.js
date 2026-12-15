@@ -16,7 +16,7 @@ window.WritingFocus = (() => {
   }
 
   function read(storageKey) {
-    const raw = localStorage.getItem(storageKey);
+    const raw = workspaceStorage.getItem(storageKey);
     if (raw === null) return null;
     const value = JSON.parse(raw);
     if (!value || value.version !== 1 || typeof value.id !== "string" || !Object.hasOwn(label, value.phase) ||
@@ -31,8 +31,8 @@ window.WritingFocus = (() => {
 
   function write(storageKey, value) {
     try {
-      if (value === null) localStorage.removeItem(storageKey);
-      else localStorage.setItem(storageKey, JSON.stringify(value));
+      if (value === null) workspaceStorage.removeItem(storageKey);
+      else workspaceStorage.setItem(storageKey, JSON.stringify(value));
     } catch (cause) {
       throw new Error("Could not save the timer in browser storage. Check storage access and retry.", {cause});
     }

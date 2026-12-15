@@ -1775,6 +1775,24 @@
 </dialog>
 <div id="toast" class="toast"></div>
 
+<script>
+  // Private WebKit windows can omit localStorage or deny access to it.
+  // Keep the editor usable without changing the browser's privacy settings.
+  const workspaceStorage = (() => {
+    try {
+      const storage = window.localStorage;
+      storage.getItem("cowriter_dark");
+      return storage;
+    } catch {
+      const items = new Map();
+      return {
+        getItem: key => items.get(key) ?? null,
+        setItem: (key, value) => { items.set(key, String(value)); },
+        removeItem: key => { items.delete(key); }
+      };
+    }
+  })();
+</script>
 <script src="/writing-focus.js"></script>
 <script src="/writing-calendar.js"></script>
 <script src="/writing-planner.js"></script>
@@ -2226,7 +2244,7 @@
   function toggleTheme() {
     document.body.classList.toggle("dark");
     const isDark = document.body.classList.contains("dark");
-    localStorage.setItem("cowriter_dark", String(isDark));
+    workspaceStorage.setItem("cowriter_dark", String(isDark));
     setFocusTheme("continuity");
   }
 
@@ -2300,7 +2318,7 @@
   function setFocusTheme(themeName) {
     const t = themeName || "continuity";
     document.body.setAttribute("data-focus-theme", t);
-    localStorage.setItem("phd_refiner_focus_palette", t);
+    workspaceStorage.setItem("phd_refiner_focus_palette", t);
     const sel = document.getElementById("focusThemeSelect");
     if (sel && sel.value !== t) sel.value = t;
     document.getElementById("themeBtn").textContent = document.body.classList.contains("dark") ? "Use light appearance" : "Use dark appearance";
@@ -2357,15 +2375,15 @@
     return "phd_refiner_streak_" + new Date().toISOString().slice(0, 10);
   }
   function getDailyGoal() {
-    const target = Number(localStorage.getItem("phd_refiner_daily_goal"));
+    const target = Number(workspaceStorage.getItem("phd_refiner_daily_goal"));
     return Number.isInteger(target) && target >= 1 && target <= 100 ? target : 5;
   }
   function getDailyCount() {
-    return parseInt(localStorage.getItem(getTodayKey()) || "0", 10);
+    return parseInt(workspaceStorage.getItem(getTodayKey()) || "0", 10);
   }
   function incrementDailyCount() {
     const next = getDailyCount() + 1;
-    localStorage.setItem(getTodayKey(), String(next));
+    workspaceStorage.setItem(getTodayKey(), String(next));
     renderProgress();
     const goal = getDailyGoal();
     if (next === goal) {
@@ -2378,7 +2396,7 @@
     if (val === null) return;
     const num = Number(val);
     if (Number.isInteger(num) && num >= 1 && num <= 100) {
-      localStorage.setItem("phd_refiner_daily_goal", String(num));
+      workspaceStorage.setItem("phd_refiner_daily_goal", String(num));
       renderProgress();
       showToast(`Daily review target set to ${num} blocks.`);
     } else showToast("Enter a whole number from 1 to 100.");
@@ -2397,7 +2415,7 @@
   function showEmptyProjectState() {
     const ep = document.getElementById("emptyProjectContainer");
     if (!ep) return;
-    const savedToken = localStorage.getItem("cowriter_overleaf_token") || "";
+    const savedToken = workspaceStorage.getItem("cowriter_overleaf_token") || "";
     ep.innerHTML = `
       <div style="max-width:760px;margin:32px auto;background:var(--card);border:2px solid var(--border);border-radius:16px;padding:32px;box-shadow:0 12px 40px rgba(0,0,0,0.25);">
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;">
@@ -2484,7 +2502,7 @@
 
   function getRecentProjects() {
     try {
-      const entries = JSON.parse(localStorage.getItem(recentProjectsKey) || "[]");
+      const entries = JSON.parse(workspaceStorage.getItem(recentProjectsKey) || "[]");
       return Array.isArray(entries) ? entries.filter(entry =>
         typeof entry?.name === "string" && typeof entry.path === "string") : [];
     } catch {
@@ -2497,7 +2515,7 @@
     const recent = getRecentProjects().filter(entry => entry.path !== project.project_path);
     recent.unshift({name:project.project_name, path:project.project_path});
     try {
-      localStorage.setItem(recentProjectsKey, JSON.stringify(recent.slice(0, 20)));
+      workspaceStorage.setItem(recentProjectsKey, JSON.stringify(recent.slice(0, 20)));
     } catch {
       // The project remains open if browser storage is unavailable.
     }
@@ -2507,7 +2525,7 @@
     const modal = document.getElementById("projectModal");
     if (!modal) return;
     projectModalOpen = true;
-    const savedToken = localStorage.getItem("cowriter_overleaf_token") || "";
+    const savedToken = workspaceStorage.getItem("cowriter_overleaf_token") || "";
 
     try {
       const res = await fetch("/api/project");
@@ -2692,9 +2710,9 @@
     idVal = idVal.trim();
     tokenVal = (tokenVal || "").trim();
     if (tokenVal) {
-      localStorage.setItem("cowriter_overleaf_token", tokenVal);
+      workspaceStorage.setItem("cowriter_overleaf_token", tokenVal);
     }
-    const tokenToUse = tokenVal || localStorage.getItem("cowriter_overleaf_token") || "";
+    const tokenToUse = tokenVal || workspaceStorage.getItem("cowriter_overleaf_token") || "";
     if (!tokenToUse) {
       showToast("Overleaf Git token is required to clone private Overleaf projects.");
       return;
@@ -7314,7 +7332,7 @@
     await refreshLlmStatus();
   }
   async function chatgptSelect(id) { await chatgptPost("select", { profile_id: id }); await refreshChatgpt(); await refreshLlmStatus(); }
-  function chatgptAck() { localStorage.setItem("cowriter_chatgpt_ack", "1"); renderInspector(); }
+  function chatgptAck() { workspaceStorage.setItem("cowriter_chatgpt_ack", "1"); renderInspector(); }
   function chatgptCardHtml(cfg) {
     const st = cgStatus || { state: "signed_out", profiles: [] };
     const acct = st.account;
@@ -7328,7 +7346,7 @@
     const limit = st.state === "usage_limit"
       ? `<a class="primary" style="display:inline-block;padding:4px 10px;border-radius:6px;" href="${escapeHtml(st.usage_url)}" target="_blank" rel="noopener">Manage usage</a>` : "";
     const crypto = st.crypto_available === false ? `<div style="color:var(--red);">Install the optional package on the server: <code>pip install cryptography</code></div>` : "";
-    const ack = (st.state === "usage_authorized" && !localStorage.getItem("cowriter_chatgpt_ack"))
+    const ack = (st.state === "usage_authorized" && !workspaceStorage.getItem("cowriter_chatgpt_ack"))
       ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>ChatGPT authorization detected</strong><br/>Inference requests send manuscript context to OpenAI.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
     const remote = cgLogin ? `<details open style="margin-top:6px;"><summary>Browser did not open?</summary>
       <div style="word-break:break-all;">Open this link on the machine running your browser, signing in on OpenAI's site only:<br/><input readonly style="width:100%;" value="${escapeHtml(cgLogin.auth_url)}" onclick="this.select()"/>
@@ -8817,7 +8835,7 @@
     const workspace = divider.parentElement, inspector = document.getElementById("inspectorPane");
     const outline = workspace.querySelector(".outline-pane");
     const key = "cowriter_manuscript_split";
-    let preference = Number(localStorage.getItem(key)) || null;
+    let preference = Number(workspaceStorage.getItem(key)) || null;
     let drag = null;
     const available = () => workspace.clientWidth - outline.offsetWidth - divider.offsetWidth;
     const current = () => (available() - inspector.offsetWidth) / available();
@@ -8836,8 +8854,8 @@
       divider.setAttribute("aria-valuetext", `${percent(current())}% manuscript`);
     }
     function save() {
-      if (preference === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, preference);
+      if (preference === null) workspaceStorage.removeItem(key);
+      else workspaceStorage.setItem(key, preference);
     }
     function reset() { preference = null; render(); save(); }
     divider.addEventListener("pointerdown", event => {
@@ -8877,7 +8895,7 @@
     picker.value = value;
     if (picker.selectedIndex < 0) picker.value = "lora";
     document.getElementById("manuscriptPane").dataset.proseFont = picker.value;
-    localStorage.setItem("cowriter_prose_font", picker.value);
+    workspaceStorage.setItem("cowriter_prose_font", picker.value);
   }
 
   document.getElementById("projectSearchForm").addEventListener("input", invalidateProjectSearch);
@@ -8885,9 +8903,9 @@
   document.getElementById("projectReplaceAll").addEventListener("click", replaceProjectSearch);
   document.getElementById("projectSearchResults").addEventListener("click", openProjectSearchMatch);
   installManuscriptResize();
-  setProseFont(localStorage.getItem("cowriter_prose_font") || "lora");
-  document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");
-  setFocusTheme(localStorage.getItem("phd_refiner_focus_palette") || "continuity");
+  setProseFont(workspaceStorage.getItem("cowriter_prose_font") || "lora");
+  document.body.classList.toggle("dark", workspaceStorage.getItem("cowriter_dark") === "true");
+  setFocusTheme(workspaceStorage.getItem("phd_refiner_focus_palette") || "continuity");
   RefinerUX.install();
   initApp().catch(error => showToast("Could not load workspace: " + error.message));
 </script>
