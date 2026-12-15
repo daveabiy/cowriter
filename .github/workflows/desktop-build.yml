@@ -1,0 +1,72 @@
+name: Desktop candidates
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv python3-gi python3-gi-cairo gir1.2-webkit2-4.1 squashfs-tools xvfb xauth bubblewrap texlive-latex-extra ghostscript
+          /usr/bin/python3 -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        run: |
+          python -m venv .venv
+          "$PWD\.venv\Scripts" >> $env:GITHUB_PATH
+          "${env:ProgramFiles(x86)}\Inno Setup 6" >> $env:GITHUB_PATH
+      - run: python -m pip install -r packaging/requirements.txt pytest==8.4.2
+      - run: python -m pytest -q tests/test_desktop.py
+      - if: runner.os == 'Linux'
+        run: |
+          python -m pytest -q
+          PYTHONPATH=/usr/lib/python3/dist-packages python scripts/build_desktop.py
+          dpkg-deb --info dist/*.deb
+          dist/*.AppImage --appimage-extract-and-run --smoke
+          timeout 60 xvfb-run -a dist/Cowriter/Cowriter --gui-smoke
+      - if: runner.os == 'Windows'
+        run: python scripts/build_desktop.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.zip
+            dist/*.exe
+  prepare:
+    needs: native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: dist
+      - run: |
+          version=$(python -c 'from cowriter.desktop import __version__; print(__version__)')
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          cd dist
+          sha256sum *.deb *.AppImage *.exe *.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          printf 'Cowriter Studio %s\n\nExperimental unsigned candidates. Clean-machine validation required.\nSource https://github.com/%s/tree/%s\n' "$version" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > RELEASE_NOTES.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-candidates
+          path: dist/

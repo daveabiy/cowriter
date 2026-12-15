@@ -31,6 +31,17 @@ def ensure_texlive_env() -> Dict[str, Any]:
     custom = os.environ.get("TEXLIVE_BIN", "").strip()
     if custom and os.path.isdir(custom):
         _prepend_path(custom)
+        if shutil.which("pdflatex", path=custom):
+            return get_latex_status()
+
+    if os.name == "nt" and not shutil.which("pdflatex"):
+        roots = [Path(os.getenv("ProgramFiles", "C:/Program Files")), Path.home() / "AppData/Local/Programs"]
+        candidates = [root / "MiKTeX/miktex/bin/x64" for root in roots]
+        candidates.extend(sorted(Path("C:/texlive").glob("*/bin/windows"), reverse=True))
+        for directory in candidates:
+            if (directory / "pdflatex.exe").is_file():
+                _prepend_path(str(directory))
+                break
 
     # 2. Check known HPC / Maxwell TeX Live directories
     for cand in KNOWN_TEXLIVE_PATHS:
@@ -158,3 +169,9 @@ def probe_compile_sandbox() -> tuple[bool, str]:
     if proc.returncode:
         return False, "Bubblewrap could not initialize its namespaces. Check host/container support."
     return True, "Bubblewrap initialized the required namespaces."
+
+
+def discover_tools():
+    """Report engines separately from the ability to run isolated builds."""
+    names = ("pdflatex", "xelatex", "lualatex", "latexmk", "tectonic", "bibtex", "biber", "kpsewhich")
+    return {name: shutil.which(name) for name in names}

@@ -22,7 +22,8 @@ import math
 import mimetypes
 import os
 import re
-import resource
+if os.name == "posix":
+    import resource
 import secrets
 import shutil
 import socketserver
@@ -91,6 +92,7 @@ _LATEX_ENV_INFO = latex_env.ensure_texlive_env()
 logger.info(f"TeX Live compiler initialized: {_LATEX_ENV_INFO}")
 
 REFINER_DIR = Path(__file__).resolve().parent  # app assets (index.html, calm.*)
+DEMO_DIR = REFINER_DIR.parent / "demo"
 THESIS_ROOT = Path(os.environ.get("COWRITER_PROJECT") or os.environ.get("COWRITER_DEFAULT_PROJECT") or os.getcwd()).expanduser().resolve()
 _DATA_BASE = Path(os.environ.get("COWRITER_HOME") or (Path.home() / ".cowriter")).expanduser()
 DATA_DIR = _DATA_BASE / f"{THESIS_ROOT.name}-{hashlib.sha1(str(THESIS_ROOT).encode()).hexdigest()[:8]}"
@@ -163,7 +165,7 @@ def _startup_project(port: int, history_enabled: bool) -> Path:
 
 
 def _is_demo_project(path: Path) -> bool:
-    return path == (REFINER_DIR.parent / "demo").resolve()
+    return path == DEMO_DIR.resolve()
 
 
 def _ensure_private_dir(path: Path) -> None:
@@ -3477,7 +3479,9 @@ def _save_repair_history(history: Dict[str, Any]) -> None:
         try:
             json.dump(history, handle, ensure_ascii=False, indent=2)
             handle.flush()
-            os.fchmod(handle.fileno(), 0o600)
+            if os.name == "posix":
+                os.fchmod(handle.fileno(), 0o600)
+            handle.close()
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -3597,7 +3601,7 @@ def _python_install_environment() -> Dict[str, Any]:
     is_venv = sys.prefix != sys.base_prefix
     is_conda = bool(conda_prefix and Path(conda_prefix).resolve() == prefix and
                     (prefix / "conda-meta" / "history").is_file())
-    return {"available": is_venv or is_conda, "python": sys.executable, "prefix": str(prefix)}
+    return {"available": not getattr(sys, "frozen", False) and (is_venv or is_conda), "python": sys.executable, "prefix": str(prefix)}
 
 
 def _install_python_package(package: str) -> Dict[str, Any]:
@@ -5842,6 +5846,8 @@ def _synthesize_voice_text(text: str) -> bytes:
             "~/.cowriter/voices (see README) or set REFINER_PIPER_MODEL to a local .onnx voice."
         )
 
+    if getattr(sys, "frozen", False):
+        raise RuntimeError("Voice tools require the source installation.")
     with tempfile.TemporaryDirectory(prefix="refiner-voice-") as directory:
         source = Path(directory) / "text.txt"
         output = Path(directory) / "narration.wav"
@@ -6159,7 +6165,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             has_tex = bool(list(THESIS_ROOT.glob("*.tex")) or list(THESIS_ROOT.glob("*/*.tex")))
             chapters = discover_thesis_structure()
             notebooks = sorted(path.name for path in THESIS_ROOT.glob("*.ipynb") if path.is_file())
-            demo_dir = (REFINER_DIR.parent / "demo").resolve()
+            demo_dir = DEMO_DIR.resolve()
             self._send_json({
                 "project_path": str(THESIS_ROOT),
                 "project_name": THESIS_ROOT.name,
@@ -6700,7 +6706,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
     def _open_project(self, path: Path) -> None:
         with STATE_LOCK:
             set_project_root(path)
-            if self._can_use_project_history() and not _is_demo_project(THESIS_ROOT):
+            if getattr(getattr(self, "server", None), "profile", None):
+                self.server.profile.save(project=str(THESIS_ROOT))
+            elif self._can_use_project_history() and not _is_demo_project(THESIS_ROOT):
                 _remember_project(self.server.server_port, THESIS_ROOT)
 
     def do_POST(self) -> None:
@@ -6793,7 +6801,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             if route == "/api/project/open":
                 path_arg = (body.get("path") or "").strip()
                 if body.get("demo"):
-                    path_arg = str(REFINER_DIR.parent / "demo")
+                    path_arg = str(DEMO_DIR)
                 overleaf_id_raw = (body.get("overleaf_id") or "").strip()
                 overleaf_token = (body.get("overleaf_token") or "").strip()
 

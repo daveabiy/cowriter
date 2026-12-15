@@ -30,3 +30,7 @@ node_modules/
 *.blg
 *.toc
 *.out
+
+/build/
+/dist/
+/Cowriter.spec

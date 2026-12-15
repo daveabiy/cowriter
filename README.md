@@ -48,6 +48,10 @@ Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
 
 ## Quickstart
 
+[Experimental desktop builds and verification](docs/desktop.md) cover Windows and Linux. No public desktop release is available here yet.
+
+### Source installation
+
 Cowriter requires Python 3.12 or newer. A virtual environment uses the interpreter
 that creates it; it does not upgrade Python. The example uses `python3.12`.
 If `python3 --version` already reports 3.12 or newer, you can use `python3` instead.
