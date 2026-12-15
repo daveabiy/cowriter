@@ -1,8 +1,12 @@
 name: Desktop candidates
+
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    branches:
+      - feature/desktop-distribution
+    tags:
+      - 'v*'
 permissions:
   contents: read
 jobs:
