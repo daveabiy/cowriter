@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/desktop-distribution
+      - release/windows-0.4.1.dev0
     tags:
       - 'v*'
 permissions:
