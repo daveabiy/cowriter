@@ -48,7 +48,9 @@ Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
 
 ## Quickstart
 
-[Experimental desktop builds and verification](docs/desktop.md) cover Windows and Linux. No public desktop release is available here yet.
+[Desktop installation and verification](docs/desktop.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md)
+
+The first Windows preview is **unsigned**. Check [GitHub Releases](https://github.com/daveabiy/cowriter/releases) for available downloads and SHA-256 checksums.
 
 ### Source installation
 
