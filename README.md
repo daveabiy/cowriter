@@ -1,52 +1,71 @@
 <div align="center">
 
-# 🖋️ Cowriter Studio
-### *A calm, question-first writing studio for LaTeX theses and research papers*
+# Cowriter Studio
+
+### Think critically. Write independently.
+
+**An open-source workspace for scientific writing, critical review, and manuscript preparation.**
+
+[Download the Windows preview](https://github.com/daveabiy/cowriter/releases) · [Getting started](#quickstart) · [Explore the demo](demo/README.md) · [Documentation](docs/README.md)
+
+</div>
+
+Turn a Jupyter notebook into an editable LaTeX manuscript, or open a paper or thesis you’re already writing. Follow a result from the figure that shows it to the equation that explains it and the claim you make in your discussion.
+
+Cowriter’s optional AI reviewer asks questions grounded in your manuscript. Where does an assumption enter the derivation? Does the evidence support the conclusion? You decide what to investigate and how to revise the argument in your own words.
+
+**Work directly with your files. Choose your AI model. Keep control of your research.**
+
+<img src="docs/images/current-workspace.png" alt="Cowriter manuscript workspace with the outline, passage tools and review controls" width="100%"/>
+
+## Why Cowriter?
+
+### Better scientific writing begins with better questions.
+
+Consider a sentence from a draft paper.
+
+> The proposed reconstruction method significantly improves image quality under low-photon conditions.
+
+What would a reader need to know to evaluate that claim? Here are five questions you might explore with Cowriter’s AI reviewer.
+
+| Perspective | Illustrative review question |
+| --- | --- |
+| Scientific advisor | What physical mechanism could explain the improvement? |
+| Critical reviewer | Does “significantly” mean a statistically significant difference? If so, which analysis supports it? |
+| Curious reader | How many detected photons per pixel count as low-photon conditions in this experiment? |
+| Technical reviewer | Did every method use the same input data and photon budget? |
+| Scientific editor | Which image-quality metric improved, by how much, and relative to which baseline? |
+
+You might return to the notebook to check the uncertainty, compare the methods section with the figure caption, or narrow the claim to the conditions you tested. **The researcher remains the author.**
+
+## From computation to publication.
+
+| Research task | What you can do in Cowriter |
+| --- | --- |
+| Computational publishing | [Convert a notebook](docs/notebook-to-latex.md) into a LaTeX project using saved outputs. Bring figures, tables and code into the manuscript without rerunning the analysis. |
+| Scientific writing | Edit a passage alongside its LaTeX source, preview equations in the browser and compile a PDF when TeX and the sandbox are available. |
+| Scientific navigation | Jump between chapters, equations, figures and tables. Pin a related passage beside the one you’re revising. |
+| Literature management | Check citation keys against your bibliography, inspect the cited entries and discover related papers. |
+| Critical review | Compare claims across chapters, tailor review questions to your field and revisit saved answers as the draft evolves. |
+| Research organization | Link a revision task to a passage, start a focus session, export a calendar event and track what still needs review. |
+
+Cowriter is local-first and works directly with your existing LaTeX files. You can keep using VS Code, Overleaf Git Sync or another editor. Core editing works without an AI account. For question-driven review, [choose a local or remote model](#-pick-your-ai-backend).
+
+[What to click](#-what-to-click-for-each-task) · [Visual tour](#-visual-tour) · [Detailed guide](docs/README.md)
+
+## Quickstart
+
+[Windows installation guide](https://github.com/daveabiy/cowriter/releases/tag/v0.4.1.dev0) · [Privacy](https://github.com/daveabiy/cowriter/releases/download/v0.4.1.dev0/PRIVACY.md) · [Code signing](https://github.com/daveabiy/cowriter/releases/download/v0.4.1.dev0/CODE_SIGNING.md)
+
+The first Windows preview is **unsigned**. Check [GitHub Releases](https://github.com/daveabiy/cowriter/releases) for available downloads and SHA-256 checksums.
+
+### Source installation
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![TeX Live](https://img.shields.io/badge/LaTeX-TeX%20Live-008080?style=for-the-badge&logo=latex&logoColor=white)](https://www.tug.org/texlive/)
 [![CI](https://github.com/daveabiy/cowriter/actions/workflows/ci.yml/badge.svg)](https://github.com/daveabiy/cowriter/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/core-python%20stdlib%20only-blueviolet?style=for-the-badge)](docs/README.md#system-architecture)
 [![License: AGPL-3.0 / Apache-2.0](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20Apache--2.0-blue?style=for-the-badge)](LICENSE)
-
-<br/>
-
-Cowriter is a local-first writing and review studio for research manuscripts in LaTeX.
-Open an existing project to navigate its source as editable cards, inspect equations and
-citations, and compile a PDF when TeX and the sandbox are available. An optional AI
-partner asks questions about your evidence and reasoning so you can revise in your own words.
-
-Use Cowriter alongside VS Code, Overleaf Git Sync, or another LaTeX editor.
-
-<br/>
-
-<img src="docs/images/current-workspace.png" alt="Cowriter manuscript workspace with the outline, passage tools and review controls" width="100%"/>
-
-<br/>
-
-[Quickstart](#quickstart) •
-[What to Click](#-what-to-click-for-each-task) •
-[Visual Tour](#-visual-tour) •
-[AI Backends](#-pick-your-ai-backend) •
-[Detailed Guide](docs/README.md)
-
-</div>
-
----
-
-## ✨ Why Cowriter?
-
-| Typical AI Writing Tools | Cowriter Studio |
-| :--- | :--- |
-| Rewrite your paragraphs in generic AI style | **Keeps your voice** — asks sharp questions while *you* do the writing |
-| Break LaTeX comments, spacing, and custom macros | **Safe exact-line saves** — touches only the lines you edit, with automatic backups |
-| Only see a pasted snippet at a time | **Knows your whole project** — follows `\input` files, `\label`/`\ref`, and figures |
-| Invent fake papers and broken citations | **Grounded citations** — checks your real `.bib` file and local OpenAlex exports |
-| Heavy desktop installs or cloud lock-in | **Local editor** — the core server uses standard Python |
-
----
-
-## Quickstart
 
 Cowriter requires Python 3.12 or newer. A virtual environment uses the interpreter
 that creates it; it does not upgrade Python. The example uses `python3.12`.
@@ -125,7 +144,10 @@ and review controls in reach.
 
 ---
 
-### 2. Passage-specific questions (**AI Review**)
+### 2. A thinking partner for scientific writing
+
+Select **AI Review** to explore questions about the current passage.
+
 Challenge your draft from different viewpoints—**🎓 Advisor**, **😈 Harsh Critic**, **🤝 Friendly Peer**, **🧑‍🔬 Curious Student**, and **✒️ Scientific Editor**—or chat in the live discussion box. Each question links to an exact sentence, can be pinned or dismissed, and all questions, answers, and discussions are saved cleanly to JSON outside your LaTeX folder.
 
 <img src="docs/images/current-ai-review.png" alt="AI Review with Personalized instructions and a saved passage question" width="100%"/>
