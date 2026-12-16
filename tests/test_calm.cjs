@@ -431,14 +431,18 @@ async function main() {
         scroll:pane.scrollTop,
         drift:after.y - before.y,
         visible:after.top >= bounds.top && after.bottom <= bounds.bottom,
-        besideReview:arrow.previousElementSibling?.textContent.includes('Mark reviewed'),
+        grouped: [...arrow.parentElement.children].map(button => button.id),
       };
       body.style.removeProperty('min-height');
       pane.scrollTop = 0;
       return position;
     });
     assert.ok(arrowPosition.scroll > 0);
-    assert.ok(arrowPosition.visible && arrowPosition.besideReview && Math.abs(arrowPosition.drift) < 2, JSON.stringify(arrowPosition));
+    assert.ok(arrowPosition.visible && Math.abs(arrowPosition.drift) < 2, JSON.stringify(arrowPosition));
+    assert.deepEqual(arrowPosition.grouped, ['prevSectionFooter','prevBlockFooter','nextBlockFooter','nextSectionFooter']);
+    const sectionIcon = await page.locator('#nextSectionFooter svg').boundingBox();
+    const passageIcon = await page.locator('#nextBlockFooter svg').boundingBox();
+    assert.ok(sectionIcon.width > passageIcon.width);
     assert.ok(await page.locator('#prevBlock').isDisabled());
     assert.ok(await page.locator('#prevBlockFooter').isDisabled());
     await page.locator('#nextBlockFooter').click();
@@ -1377,8 +1381,8 @@ async function main() {
     lastBlock.status = 'verified';
     await page.evaluate(index => reloadCurrentFile(index), lastBlock.index);
     const nextBlock = page.locator('#nextBlock');
-    const previousSection = page.getByRole('button',{name:'Previous section',exact:true});
-    const followingSection = page.locator('.section-navigation').getByRole('button',{name:'Next section',exact:true});
+    const previousSection = page.locator('#prevSectionFooter');
+    const followingSection = page.locator('#nextSectionFooter');
     assert.ok(await nextBlock.isDisabled());
     assert.ok(await previousSection.isDisabled());
     await page.keyboard.press('Alt+ArrowDown');
@@ -1403,7 +1407,7 @@ async function main() {
     console.log('PASS Next section requires all blocks reviewed, waits for an explicit click, and stops at the end');
     const focusPreviousSection = page.locator('#prevSectionFooter');
     const focusNextSection = page.locator('#nextSectionFooter');
-    assert.equal(await focusPreviousSection.isVisible(),false);
+    assert.ok(await focusPreviousSection.isVisible());
     await focusButton.click();
     await timerPopover.waitFor();
     await focusButton.click();

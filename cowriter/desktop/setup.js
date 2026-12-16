@@ -5,7 +5,7 @@
   panel.style.cssText = 'background:var(--card,#fffaf3);color:inherit;border:1px solid var(--border);border-radius:16px;padding:26px;width:min(520px,85vw);line-height:1.55';
   panel.innerHTML = `
     <h2 id="desktopTitle">Cowriter Studio</h2>
-    <p>A question-first writing environment for scientific manuscripts.</p>
+    <p>Think critically. Write independently.</p>
     <p><button class="primary" data-action="demo">Explore the example manuscript</button></p>
     <p><button data-action="folder">Open a LaTeX project…</button>
        <button data-action="notebook">Convert a notebook…</button></p>

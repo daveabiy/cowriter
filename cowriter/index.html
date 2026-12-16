@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Thesis Refiner — Paragraph, Figure & Citation Studio</title>
+  <title>Cowriter Studio — Scientific writing and review</title>
   <link rel="stylesheet" href="/calm.css" />
   <!-- KaTeX for instant 0ms equation rendering -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
@@ -1410,11 +1410,7 @@
   <button id="returnNavBtn" class="return-nav-pill" onclick="popReturnHistory()" title="Return to your previous paragraph before jumping">⬅ Back</button>
 
   <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
-  <div class="section-navigation" role="group" aria-label="Section navigation">
-    <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
-    <button id="previousSection" type="button" aria-label="Previous section" title="Previous section" onclick="openAdjacentSection(-1)" disabled>←</button>
-    <button id="followingSection" type="button" aria-label="Next section" title="Next section" onclick="openAdjacentSection(1)" disabled>→</button>
-  </div>
+  <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
   <button type="button" id="resumePassage" title="Continue where you left off" hidden><span aria-hidden="true">↪</span> Resume</button>
   <nav class="primary-tools" aria-label="Writing tools">
   <details class="workspace-options"><summary>View</summary><div class="workspace-options-body">
@@ -1636,13 +1632,21 @@
             </div>
           </details>
           <button id="needsWorkPassage" onclick="saveCurrentBlock('needs_work')">Needs work</button>
-          <div class="passage-review-actions">
-            <button id="prevSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(-1)" title="Previous section" aria-label="Previous section" disabled>«</button>
-            <button id="prevBlockFooter" class="passage-arrow" type="button" onclick="stepBlock(-1)" title="Previous passage" aria-label="Previous passage" disabled>‹</button>
-            <button id="markPassageReviewed" class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
-            <button id="nextBlockFooter" class="passage-arrow" type="button" onclick="goNext()" title="Next passage" aria-label="Next passage" disabled>›</button>
-            <button id="nextSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(1)" title="Next section" aria-label="Next section" disabled>»</button>
-          </div>
+          <button id="markPassageReviewed" class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
+        </div>
+        <div class="passage-review-actions" role="group" aria-label="Manuscript navigation">
+          <button id="prevSectionFooter" class="passage-arrow section-arrow" type="button" onclick="openAdjacentSection(-1)" title="Previous section" aria-label="Previous section" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-7-8 7 8 7"/></svg>
+          </button>
+          <button id="prevBlockFooter" class="passage-arrow" type="button" onclick="stepBlock(-1)" title="Previous passage" aria-label="Previous passage" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-7 6 7 6"/></svg>
+          </button>
+          <button id="nextBlockFooter" class="passage-arrow" type="button" onclick="goNext()" title="Next passage" aria-label="Next passage" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 7 6-7 6"/></svg>
+          </button>
+          <button id="nextSectionFooter" class="passage-arrow section-arrow" type="button" onclick="openAdjacentSection(1)" title="Next section" aria-label="Next section" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-8-7 8 7-8 7"/></svg>
+          </button>
         </div>
       </div>
   </main>
@@ -4046,11 +4050,10 @@
   }
 
   function renderSectionNavigation() {
-    for (const [direction, headerId, footerId] of [
-      [-1, "previousSection", "prevSectionFooter"], [1, "followingSection", "nextSectionFooter"]
+    for (const [direction, footerId] of [
+      [-1, "prevSectionFooter"], [1, "nextSectionFooter"]
     ]) {
       const disabled = sectionNavigationPending || !adjacentSectionFile(direction);
-      document.getElementById(headerId).disabled = disabled;
       document.getElementById(footerId).disabled = disabled;
     }
     const button = document.getElementById("nextBlock");

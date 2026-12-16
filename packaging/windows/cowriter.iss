@@ -1,6 +1,7 @@
 [Setup]
 AppId=CowriterStudio
 AppName=Cowriter Studio
+AppComments=An open-source workspace for scientific writing, critical review, and manuscript preparation.
 AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\Cowriter Studio
 DisableDirPage=no
