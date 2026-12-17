@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Bounded, reviewable inputs to the passage explanation workspace."""
 
 import hashlib
