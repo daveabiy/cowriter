@@ -43,6 +43,15 @@ async function checkWorkspace(project) {
     check('diagnostics', Array.isArray((await api('llm_diagnostics')).calls));
     const reply = await api('llm_chat', {file: currentFile, block_index:getActiveBlock().index, message:'Review this example'});
     check('local chat fixture', reply.reply === 'Local test reply');
+    const explainBlock = getActiveBlock().id;
+    await Explain.open(getActiveBlock(),currentProjectInfo.project_name);
+    await until(() => document.querySelector('#inspectorContent #explainBranches summary'), 'Explain topic map');
+    document.getElementById('explainGenerate').click();
+    await until(() => document.getElementById('explainGenerate').textContent === 'Generate', 'Explain preview');
+    document.getElementById('explainGenerate').click();
+    await until(() => document.querySelector('#explainArticle p')?.textContent === 'Local test reply', 'Explain saved reader');
+    document.getElementById('explainClose').click();
+    check('Explain round trip', (document.getElementById('inspectorPane').classList.contains('collapsed') || partnerSubTab !== 'explain' || inspectorTab !== 'partner') && getActiveBlock().id === explainBlock);
     const first = currentFile;
     await openAdjacentSection(1);
     check('navigate', first !== currentFile && !!getActiveBlock());

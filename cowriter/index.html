@@ -1554,6 +1554,7 @@
           <button id="navSource" onclick="toggleInspector('source')">LaTeX</button>
           <button id="navPdf" onclick="toggleInspector('pdf')">PDF</button>
           <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
+          <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage" disabled>Notes</button>
         </div>
         <div id="activeMeta" style="font-size:12px;color:var(--muted);font-weight:600;"></div>
       </div>
@@ -1621,7 +1622,6 @@
           <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
           <span id="sourceSaveStatus" role="status">Saved</span>
           <button id="tab_add" aria-pressed="false" onclick="setMode('add')">Add passage</button>
-          <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage">Notes</button>
           <button id="savePassage" onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
           <details id="editingOptions">
             <summary>Edit options</summary>
@@ -1800,6 +1800,28 @@
 <script src="/writing-focus.js"></script>
 <script src="/writing-calendar.js"></script>
 <script src="/writing-planner.js"></script>
+<section id="explainReader" hidden aria-labelledby="explainHeading">
+  <header><div><h2 id="explainHeading">Passage explanation</h2><small id="explainPath"></small></div><button id="explainClose">Return</button></header>
+  <main><div class="explain-controls">
+    <label>Library <select id="explainLibrary"><option value="">Current passage</option></select></label>
+    <label>Depth <select id="explainDepth"><option>Quick</option><option>Intuitive</option><option>Mathematical</option><option selected>Deep</option><option>Research-level</option></select></label>
+    <label>Answer format <select id="explainFormat"><option value="md">Markdown (.md)</option><option value="tex">LaTeX (.tex)</option></select></label>
+  </div>
+  <article id="explainArticle" aria-label="Scientific explanation"></article>
+  <section id="explainRecent" hidden aria-labelledby="explainRecentHeading"><h3 id="explainRecentHeading">Previously answered here</h3><ul></ul></section>
+  <section id="explainEvidence" aria-label="Sources"><div class="explain-actions" id="explainSourceLinks"></div><details id="explainSourceText" hidden><summary>Exact source text</summary><pre></pre></details></section>
+  <div id="explainSymbols"></div>
+  <label id="explainQuestionLabel" for="explainQuestion">Question or emphasis (optional)</label><textarea id="explainQuestion" maxlength="1200" rows="2"></textarea>
+  <details id="explainLearning"><summary>Whole-thesis learning path</summary><fieldset id="explainSteps"><legend>Manuscript sections</legend><div id="explainStepList"></div></fieldset></details>
+  <details id="explainMap"><summary>Topics &amp; questions<span id="explainSelectionCount"></span></summary><div class="focus-review-options"><div id="explainBranches"></div><div><button id="explainContext">Find Context matches</button> <button id="explainOutline">Chapter outline</button></div></div></details>
+  <label><input id="explainQuestionFocus" type="checkbox" checked> Question-focused evidence when a question is typed</label>
+  <div class="explain-actions"><button id="explainExisting" hidden>Open saved answer</button><button id="explainGenerate">Preview request</button><button id="explainCancel" hidden>Cancel request</button><button id="explainCopy" disabled>Copy Markdown</button><button id="explainExport" disabled>Export Markdown</button><button id="explainShare" disabled>Share answer</button></div>
+  <p id="explainModel"></p><details id="explainDiagnostics" hidden><summary>Request details</summary><p></p></details><p id="explainStatus" role="status" aria-live="polite"></p>
+  <aside id="explainPeek" role="tooltip" hidden></aside>
+  </main>
+</section>
+<link rel="stylesheet" href="/explanation.css">
+<script src="/explanation.js"></script>
 <script src="/thesis-review.js"></script>
 <script src="/calm.js"></script>
 <script>
@@ -3221,6 +3243,7 @@
     manuscriptFiles = data.file_info || {};
     lastPdfResult = null;
     pdfRequestSerial++;
+    Explain.setProject(data.repository_id);
     await RefinerUX.init(data.repository_id);
     if (innerWidth < 900) document.getElementById("outlinePane").classList.add("collapsed");
 
@@ -4127,13 +4150,13 @@
 
   function updateToolNavigation() {
     const open = !document.getElementById("inspectorPane").classList.contains("collapsed");
-    const partnerNames = {interview:"AI Review", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
+    const partnerNames = {interview:"AI Review", explain:"Explain", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
       figure:"Figures", plan:"Revision Plan", log:"Model"};
     const names = {source:"LaTeX", cite:"Citations", pdf:"PDF", comment:"Notes", git:"Backups", writing:"Writing session",
       thesisReview:"Project review"};
     document.getElementById("inspectorHeading").textContent = inspectorTab === "partner" ? partnerNames[partnerSubTab] : names[inspectorTab];
     document.getElementById("wholeThesisReview").setAttribute("aria-expanded", String(open && inspectorTab === "thesisReview"));
-    const primary = inspectorTab === "partner" ? ({interview:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
+    const primary = inspectorTab === "partner" ? ({interview:"navReview", explain:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
       ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes", writing:"navWriting"}[inspectorTab] || "toolsBtn");
     for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","navWriting","toolsBtn"]) {
       const el = document.getElementById(id);
@@ -5476,6 +5499,7 @@
     window.RefinerUX?.captureInputs();
     const b = getActiveBlock();
     const body = document.getElementById("activeBody");
+    document.getElementById("navNotes").disabled = !b;
     const meta = document.getElementById("activeMeta");
     const posInd = document.getElementById("blockPosIndicator");
     const cardEl = document.getElementById("activeCardEl");
@@ -7052,6 +7076,9 @@
     const previousSource = document.getElementById("sourceEditor");
     if (previousSource) sourceHighlightResize.unobserve(previousSource);
     updateToolNavigation();
+    if (inspectorTab === 'partner' && partnerSubTab === 'explain' && getActiveBlock()) {
+      await Explain.mount(pane,getActiveBlock(),currentProjectInfo?.project_name); return;
+    }
     if (inspectorTab === "thesisReview") { WholeThesisReview.render(pane); return; }
     if (inspectorTab === "writing") { pane.replaceChildren(); return; }
     if (readingSelection && document.getElementById("inspectorPane").classList.contains("collapsed")) {
@@ -7808,7 +7835,8 @@
       showToast("Run Find related passages again for the current draft.");
       return;
     }
-    if (action === "reference") insertRefIntoCurrentDraft(match.suggested_ref);
+    if (action === "explain") Explain.open(block, match);
+    else if (action === "reference") insertRefIntoCurrentDraft(match.suggested_ref);
     else jumpToThesisBlock(match.file, match.block_index, true);
   }
 
@@ -8432,6 +8460,7 @@
                   <button class="primary" style="font-size:11px;padding:4px 9px;background:var(--purple);border-color:var(--purple-dark);box-shadow:0 2px 0 var(--purple-dark);" onclick="openSideBySideComparison(${mi})">
                     ${isComparing ? "⚖️ Comparing (Active)" : "⚖️ Compare Side-by-Side"}
                   </button>
+                  <button onclick="useContextMatch(${mi}, 'explain')">Explain with this passage</button>
                   ${m.suggested_ref ? `<button style="font-size:11px;padding:3px 8px;" onclick="useContextMatch(${mi}, 'reference')" title="Insert into current block & copy">➕ ${escapeHtml(m.suggested_ref)}</button>` : ""}
                   <button style="font-size:11px;padding:3px 8px;" onclick="useContextMatch(${mi}, 'open')" title="Switch editor to this block (with ⬅ Back button to return here)">↗ Switch (Saves ⬅ Back)</button>
                 </div>
@@ -8750,6 +8779,7 @@
         <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check model servers">↻ Ping</button>
       </div>` : compactReview ? "" : `<div class="model-status"><span>${escapeHtml(badgeLabel)} · ${escapeHtml(shortModel)}</span>
         <button onclick="openPartnerTool('log')">Models</button></div>`}
+      ${partnerSubTab === "interview" ? `<button id="navExplain" onclick="Explain.open(getActiveBlock())">Explain this passage</button>` : ""}
       ${partnerSubTab === "interview" && (!compactReview || draftContent !== b.content) ? `<p class="tool-scope">Review the saved passage, with section/thesis context where requested. Save local source edits before asking AI.</p>` : ""}
       ${partnerSubTab === "similar" ? `<p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
 
@@ -8776,7 +8806,7 @@
         document.getElementById("writingTimerBadge").focus({preventScroll:true});
         return;
       }
-      const reviewOptions = document.querySelector("#focusReviewOptions[open], #focusPdfOptions[open]");
+      const reviewOptions = document.querySelector("#focusReviewOptions[open], #focusPdfOptions[open], #explainMap[open]");
       if (reviewOptions) {
         e.preventDefault();
         reviewOptions.open = false;

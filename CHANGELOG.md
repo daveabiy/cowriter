@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Explain a manuscript passage from AI Review. Choose related topics and
+  questions, inspect the evidence before generation, and reopen saved answers.
+- Hover or focus a source citation to read its typeset passage. Open the source
+  in the manuscript without overwriting an unsaved draft.
+- Read, share, and export answers as Markdown or LaTeX. Labeled Python examples
+  can be copied or downloaded separately without running them.
+
 ## 0.4.0 (2026-12-10)
 
 - Added previous and next section arrows beside the file selector. They follow

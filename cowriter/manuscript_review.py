@@ -21,7 +21,13 @@ MATH = re.compile(
     r"|(?<!\\)\$\$.+?(?<!\\)\$\$|(?<!\\)\$(?!\$).+?(?<!\\)\$"
     r"|\\\[.*?\\\]|\\\(.*?\\\)", re.S,
 )
-SYMBOL = r"(?:\\(?:lambda|alpha|beta|gamma|delta|epsilon|mu|sigma|theta|tau|rho|eta|kappa|omega|phi|varphi|nu)\b|[A-Za-z])(?:_(?:\{[^{}]+\}|\w))?"
+ATOM = r"(?:\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)(?![A-Za-z])|[A-Za-z])"
+SYMBOL = rf"(?:\\(?:vec|mathbf|boldsymbol)\s*\{{{ATOM}\}}|{ATOM})(?:_(?:\{{[^{{}}]+\}}|{ATOM}|\d))?"
+MATH_TOKEN = re.compile(rf"(?P<symbol>{SYMBOL})|(?P<command>\\[A-Za-z]+)(?:_(?:\{{[^{{}}]+\}}|{ATOM}|\d))?|\\.")
+NON_SYMBOL = re.compile(r"\\(?:begin|end|label|ref|eqref|text|operatorname|mathrm|mathsf)\*?\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?<![A-Za-z\\])(?:sin|cos|tan|log|exp|lim|max|min)(?![A-Za-z])")
+MATH_COMMANDS = frozenset('frac dfrac tfrac sqrt sum prod int lim sin cos tan log exp min max cdot times div pm mp '
+                          'le leq ge geq neq approx sim in left right big Big bigg Bigg mid lvert rvert lVert rVert '
+                          'partial nabla infty quad qquad hat bar overline tilde mathcal mathbb mathit'.split())
 PARAMETER = re.compile(rf"(?<![A-Za-z\\])(?P<symbol>{SYMBOL})\s*=\s*(?P<value>[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w.])")
 CHOICE = re.compile(r"\b(?:take|set|choose|chose|chosen|select(?:ed|ion)?|fix(?:ed)?|use[ds]?)\b", re.I)
 REASON = re.compile(r"\b(?:because|so that|in order to|based on|chosen to|selected to|"
@@ -113,18 +119,16 @@ def _symbol_key(symbol):
     return re.sub(r"[\s{}]", "", symbol)
 
 
-def _facts(node):
+def node_facts(node):
     facts = []
     for match in node["math"]:
         latex = match[0]
-        content = re.sub(r"\\(?:begin|end|label|text|operatorname)\{[^{}]*\}", "", latex)
-        content = re.sub(r"\\[A-Za-z]+(?:_(?:\{[^{}]+\}|\w))?",
-                         lambda match: match[0] if re.fullmatch(SYMBOL, match[0]) else " ", content)
-        symbols = list(dict.fromkeys(_symbol_key(s[0]) for s in re.finditer(SYMBOL, content)
-                                     if not (s.start() and content[s.start() - 1].isalpha())
-                                     and not (s.end() < len(content) and content[s.end()].isalpha())
-                                     and not (s.start() and content[s.start() - 1] == "\\")))
+        content = NON_SYMBOL.sub(" ", latex)
+        tokens = list(MATH_TOKEN.finditer(content))
+        symbols = list(dict.fromkeys(_symbol_key(token['symbol']) for token in tokens if token['symbol']))
+        opaque_commands = sorted({token['command'] for token in tokens if token['command'] and token['command'][1:] not in MATH_COMMANDS})
         facts.append({"kind": "equation", "latex": latex, "labels": extract_labels(latex), "symbols": symbols,
+                  "opaque_commands": opaque_commands,
                       "source": source(node, latex)})
     for sentence in node["sentences"]:
         for match in MATH.finditer(sentence):
@@ -162,7 +166,7 @@ def scoped_definitions(definitions, node, symbol):
 
 def build(nodes):
     passages = [node for node in nodes if node["kind"] == "paragraph"]
-    facts = [fact for node in nodes for fact in _facts(node)]
+    facts = [fact for node in nodes for fact in node_facts(node)]
     labels = {}
     for node in nodes:
         for label in node["labels"]:

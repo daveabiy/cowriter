@@ -16,7 +16,7 @@ cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed",
 for package in ("playwright", "faster_whisper", "piper", "torch", "numpy", "pytest", "IPython", "matplotlib", "scipy"):
     cmd.extend(["--exclude-module", package])
 for path in ("cowriter/*.js", "cowriter/*.css", "cowriter/index.html", "cowriter/desktop/setup.js",
-             "cowriter/fonts", "demo", "LICENSE", "LICENSES", "NOTICE"):
+             "cowriter/fonts", "cowriter/vendor/explain", "demo", "LICENSE", "LICENSES", "NOTICE"):
     target = path if Path(path).is_dir() else str(Path(path).parent)
     cmd.extend(["--add-data", f"{path}:{target}"])
 if sys.platform == "linux":
