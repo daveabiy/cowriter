@@ -48,6 +48,7 @@ import llm_diag
 import latex_env
 import latex_repair
 import manuscript_review
+import knowledge
 import thesis_review
 import explanation
 import paper_suggest
@@ -467,7 +468,62 @@ def state_transaction(*, strict=False):
 
 
 def repository_id():
-    return hashlib.sha256(str(THESIS_ROOT.resolve()).encode("utf-8")).hexdigest()
+    return knowledge.project_id(THESIS_ROOT)
+
+
+_knowledge_jobs = knowledge.Jobs()
+
+
+def knowledge_request(operation, fields):
+    with STATE_LOCK:
+        project = THESIS_ROOT.resolve()
+        if fields.get('project') != repository_id():
+            raise ValueError('Project changed. Reload the workspace.')
+        if operation == 'status' and not fields.get('root'):
+            names = list(dict.fromkeys(name for chapter in discover_thesis_structure() for name in chapter['files']))
+            candidates = [name for name in names if '/' not in name and name.lower() in ('main.tex', 'paper.tex', 'article.tex', 'thesis.tex')]
+            return {'choices': names, 'name': project.name, 'suggested': candidates[0] if len(candidates) == 1 else None}
+        store = knowledge.Store(project, fields.get('root'), _DATA_BASE)
+    job = re.fullmatch(r'jobs/([a-f0-9]{32})(/cancel)?', operation)
+    if job:
+        return {'job': _knowledge_jobs.status(store, job[1], bool(job[2]))}
+    if operation == 'build':
+        return {'job': _knowledge_jobs.start(store, fields.get('mode', 'build'))}
+    if operation == 'remove':
+        if fields.get('confirm') is not True:
+            raise ValueError('Confirm index removal first.')
+        store.remove(fields.get('revision'))
+        return {'removed': True}
+    try:
+        graph = store.read()
+    except ValueError as error:
+        if operation != 'status':
+            raise
+        return {'job': _knowledge_jobs.status(store), 'index': None, 'stale': True, 'notice': str(error)}
+    if operation == 'status':
+        return {'job': _knowledge_jobs.status(store), 'index': knowledge.summary(graph) if graph else None,
+                'stale': bool(graph and not knowledge.current(project, graph))}
+    if not graph or graph['revision'] != fields.get('revision'):
+        raise ValueError('Index changed. Reopen the knowledge graph.')
+    stale = not knowledge.current(project, graph)
+    if operation == 'query':
+        options = {key: fields[key] for key in ('anchor', 'terms', 'offset', 'file', 'line') if key in fields}
+        return {'stale': stale, **knowledge.query(graph, fields.get('intent'), **options)}
+    if operation != 'locate' or stale:
+        raise ValueError('Saved sources changed. Refresh before opening a passage.')
+    source = next((node for node in graph['nodes'] if node['id'] == fields.get('anchor')), None)
+    if not source or sum(node['file'] == source['file'] and node['text'] == source['text'] and
+                         node['scope_headings'] == source['scope_headings'] for node in graph['nodes']) != 1:
+        raise ValueError('Passage missing or ambiguous. Use the source preview.')
+    with STATE_LOCK:
+        if project != THESIS_ROOT.resolve():
+            raise ValueError('Project changed. Reload the workspace.')
+        blocks = parse_tex_into_blocks(source['file'], load_state())
+        matches = [block for block in blocks if block['start_line'] <= source['line'] and
+                   block['end_line'] >= source['end_line'] and source['text'] in block['content']]
+        if len(matches) != 1:
+            raise ValueError('Could not verify this passage. Use the source preview.')
+        return {key: matches[0][key] for key in ('file', 'index', 'id', 'content_hash')}
 
 
 def _explain_document(file, owners):
@@ -6414,6 +6470,23 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             output.seek(0)
             shutil.copyfileobj(output, self.wfile)
 
+    def _knowledge(self, route, fields, method):
+        operation = route.removeprefix('/api/knowledge/')
+        allowed = (r'status|jobs/[a-f0-9]{32}' if method == 'GET' else
+                   r'build|query|locate|remove|jobs/[a-f0-9]{32}/cancel')
+        if not re.fullmatch(allowed, operation):
+            self._send_json({'error': 'Unknown graph operation.'}, status=404)
+            return
+        try:
+            result = knowledge_request(operation, fields)
+        except ValueError as error:
+            self._send_json({'error': str(error)}, status=409)
+            return
+        except (OSError, RuntimeError, KeyError, TypeError, AttributeError):
+            self._send_json({'error': 'Index unavailable. Check the project or rebuild.'}, status=400)
+            return
+        self._send_json(result, status=202 if operation == 'build' else 200)
+
     def do_GET(self) -> None:
         if not self._valid_host():
             self._send_json({"error": "Invalid Host header."}, status=403)
@@ -6421,6 +6494,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+
+        if route.startswith('/api/knowledge/'):
+            return self._knowledge(route, {key: values[0] for key, values in qs.items()}, 'GET')
 
         if route == "/api/templates":
             if not self._can_use_project_history():
@@ -6468,7 +6544,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
             return
 
-        if route in ("/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/explanation.js", "/explanation.css"):
+        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/explanation.js", "/explanation.css"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
@@ -7066,6 +7142,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self._send_json({"error": "JSON body must be an object."}, status=400)
             return
+
+        if route.startswith('/api/knowledge/'):
+            return self._knowledge(route, body, 'POST')
 
         try:
             if route == "/api/project/search":

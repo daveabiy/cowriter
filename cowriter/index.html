@@ -1408,6 +1408,7 @@
     <span>📂</span><span id="projectNavLabel">Project</span>
   </button>
   <button id="returnNavBtn" class="return-nav-pill" onclick="popReturnHistory()" title="Return to your previous paragraph before jumping">⬅ Back</button>
+  <button id="kgReturn" hidden onclick="CowriterKnowledge.resume()">Back to graph</button>
 
   <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
   <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
@@ -1820,6 +1821,27 @@
   <aside id="explainPeek" role="tooltip" hidden></aside>
   </main>
 </section>
+<link rel="stylesheet" href="/knowledge.css">
+<dialog id="knowledge" aria-labelledby="kgTitle">
+  <div class="kgRow"><h2 id="kgTitle">Knowledge graph</h2><button id="kgClose" aria-label="Close knowledge graph" title="Close knowledge graph">&times;</button></div>
+  <div class="kgRow"><strong id="kgProject"></strong><label for="kgRoot">Main document</label><select id="kgRoot"></select>
+    <button class="primary" id="kgBuild">Build knowledge graph</button><button id="kgRebuild" hidden>Rebuild</button>
+    <button id="kgRemove" hidden>Remove index</button><button id="kgCancel" hidden>Cancel build</button></div>
+  <small>Saved files only &middot; On this device &middot; No AI request</small>
+  <div id="kgDraft" hidden>Unsaved draft <button id="kgSaved">Build from saved files</button> <button id="kgSave">Save first</button> <button id="kgAbort">Cancel</button></div>
+  <p id="kgStatus" role="status"></p><div id="kgCoverage"></div>
+  <div id="kgWorkspace" hidden>
+    <div class="kgRow" id="kgViews">
+      <button id="kgOverview">Overview</button><button id="kgPassages">Passages</button><button id="kgTrace">Trace claim</button><button id="kgAudit">Citations</button>
+      <input type="search" id="kgSearch" aria-label="Search indexed passages or citation keys" placeholder="Search passages" maxlength="512">
+    </div>
+    <div id="kgPanels">
+      <div><div id="kgMap"></div><div class="kgRow" id="kgPages"></div></div>
+      <div id="kgDetail" tabindex="-1"></div>
+    </div>
+  </div>
+</dialog>
+<script src="/knowledge.js"></script>
 <link rel="stylesheet" href="/explanation.css">
 <script src="/explanation.js"></script>
 <script src="/thesis-review.js"></script>
@@ -2627,6 +2649,7 @@
           '<p class="tool-scope">Recent projects are available when Cowriter is started for local access. On the cluster, use an SSH tunnel to connect to that local server.</p>' : ""}
 
         <div class="pdf-project-actions">
+          <button type="button" id="kgProjectOpen" onclick="closeProjectModal(); CowriterKnowledge.open()">Knowledge graph</button>
           <button type="button" onclick="openPdfImport()">Import PDF</button>
           <button type="button" onclick="openAcademicTemplates()">Templates</button>
           ${currentProjectInfo?.pdf_import_id ? `
@@ -3244,6 +3267,7 @@
     lastPdfResult = null;
     pdfRequestSerial++;
     Explain.setProject(data.repository_id);
+    window.CowriterKnowledge?.setProject(data.repository_id);
     await RefinerUX.init(data.repository_id);
     if (innerWidth < 900) document.getElementById("outlinePane").classList.add("collapsed");
 
@@ -8781,7 +8805,7 @@
         <button onclick="openPartnerTool('log')">Models</button></div>`}
       ${partnerSubTab === "interview" ? `<button id="navExplain" onclick="Explain.open(getActiveBlock())">Explain this passage</button>` : ""}
       ${partnerSubTab === "interview" && (!compactReview || draftContent !== b.content) ? `<p class="tool-scope">Review the saved passage, with section/thesis context where requested. Save local source edits before asking AI.</p>` : ""}
-      ${partnerSubTab === "similar" ? `<p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
+      ${partnerSubTab === "similar" ? `<button id="kgOpen" onclick="CowriterKnowledge.open()">Knowledge graph</button><p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
 
       ${bodyHtml}
     `;

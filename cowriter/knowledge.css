@@ -1,0 +1,44 @@
+#knowledge {
+  width:min(1120px,94vw); max-width:96vw; max-height:90dvh; overflow:auto; padding:20px;
+  box-sizing:border-box; border:1px solid var(--border); border-radius:8px;
+  color:var(--text); background:var(--card); font-size:14px; line-height:1.5; overflow-wrap:anywhere;
+}
+#knowledge::backdrop {background:#122c3077}
+#knowledge [hidden], #kgReturn[hidden] {display:none!important}
+#knowledge h2, #knowledge h3 {margin:0; font-family:Lora, Georgia, serif; color:var(--text)}
+#knowledge h2 {font-size:22px; flex:1}
+#knowledge h3 {font-size:17px}
+#knowledge small {display:block; color:var(--muted); font-size:12px; margin:4px 0}
+#knowledge .kgRow {display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px}
+#knowledge :is(input,select,button) {max-width:100%; min-width:0; box-sizing:border-box; white-space:normal; overflow-wrap:anywhere; font-size:13px}
+#kgClose {font:22px/1 Georgia,serif!important; min-height:32px; width:34px}
+#kgRoot {flex:1 1 170px}
+#kgSearch {margin-left:auto; padding:7px; border:1px solid var(--border); border-radius:5px; color:inherit; background:var(--card)}
+#kgViews {margin-top:16px; padding:12px 0; border-block:1px solid var(--border)}
+#kgStatus:empty {margin:0}
+#kgDraft {margin:12px 0; padding:12px; background:var(--subtle)}
+#kgPanels {display:grid; grid-template-columns:minmax(0, 1fr) minmax(0,1fr); gap:18px}
+#kgMap, #kgDetail {max-height:50dvh; overflow:auto; padding:8px; scrollbar-gutter:stable}
+#kgMap {background:radial-gradient(var(--border) .8px, transparent .9px) 0 0/16px 16px}
+#kgMap :is(ol,ul) {margin:0; padding:0; list-style:none}
+#kgMap ul:not(:empty) {padding-left:18px}
+#kgMap li {position:relative; padding:5px 0; list-style:none}
+#kgMap ul li {border-left:1px solid var(--muted); padding-left:15px}
+#kgMap ul li::before {content:'';position:absolute; top:24px;left:0;width:14px;border-top:1px solid var(--muted)}
+#kgMap ul li:not([data-basis=explicit])::before {border-top:2px dashed #b67c33}
+#knowledge .kgNode {display:block; text-align:left; padding:8px 12px; width:100%; background:var(--card); border:1px solid var(--border); border-left:4px solid var(--tone,var(--accent)); border-radius:5px; line-height:1.4; color:var(--text)}
+#knowledge .kgNode:hover, #knowledge button[aria-pressed=true] {background:var(--accent-soft); color:var(--accent-dark); border-color:var(--accent)}
+#knowledge button:focus-visible {outline:2px solid var(--accent); outline-offset:2px}
+#kgDetail pre {font-size:13px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; background:var(--subtle); color:var(--text); max-height:none}
+#kgDetail pre span {display:grid; grid-template-columns:5ch minmax(0,1fr)}
+#kgDetail pre i {font-style:normal; user-select:none; color:var(--muted)}
+#kgDetail button {margin:6px 5px 0 0}
+#kgPages {margin-top:8px}
+@media(max-width:760px){
+  #knowledge {padding:12px}
+  #kgPanels {display:block}
+  #kgSearch {width:100%}
+  #kgMap ul:not(:empty) {padding-left:5px}
+  #kgMap {max-height:38dvh}
+  #kgDetail {margin-top:12px; max-height:none}
+}
