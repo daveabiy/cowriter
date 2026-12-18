@@ -201,6 +201,28 @@ def test_smart_fit_grows_into_blank_space_without_crossing_frame(layout_pdf):
 
 
 @pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
+def test_smart_fit_respects_skewed_frame_edges_not_interior(tmp_path):
+    pdf = pytest.importorskip("pymupdf")
+    source = tmp_path / "source.pdf"
+    with pdf.open() as doc:
+        page = doc.new_page(width=400, height=300)
+        page.draw_quad(pdf.Quad((20, 36), (260, 30), (20, 176), (260, 170)), width=1.5)
+        page.insert_text((40, 60), "Original paragraph.", fontsize=14)
+        doc.save(source)
+    extractor = Extractor(tmp_path, trusted=True)
+    text = "This revised paragraph can wrap inside the frame without crossing the border."
+    edit = {"page": 1, "block": 0, "text": text}
+    fit = json.loads(extractor.layout([edit], page=1))["fits"]["0"]
+    assert fit["lines"] > 1
+    assert fit["bounds"][2] < 260 and fit["bounds"][3] < 170
+    with pdf.open(stream=extractor.layout([edit])) as result, pdf.open(source) as original:
+        assert " ".join(result[0].get_text().split()) == text
+        assert result[0].get_drawings() == original[0].get_drawings()
+    with pytest.raises(ValueError, match="width or height"):
+        extractor.layout([{**edit, "text": text * 5}])
+
+
+@pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
 def test_smart_fit_joins_continuation_and_avoids_illustration(tmp_path):
     pdf = pytest.importorskip("pymupdf")
     with pdf.open() as doc:

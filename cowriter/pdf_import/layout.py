@@ -177,6 +177,12 @@ def artwork(page):
                 yield pdf.Rect(edge - padding, y, edge + padding, bottom)
             for edge in (y, bottom):
                 yield pdf.Rect(x, edge - padding, right, edge + padding)
+        elif len(path["items"]) == 1 and path["items"][0][0] == "qu" and path["type"] == "s":
+            quad = path["items"][0][1]
+            corners = (quad.ul, quad.ur, quad.lr, quad.ll, quad.ul)
+            for a, b in zip(corners, corners[1:]):
+                yield pdf.Rect(min(a.x, b.x) - padding, min(a.y, b.y) - padding,
+                               max(a.x, b.x) + padding, max(a.y, b.y) + padding)
         else:
             yield rect
 
