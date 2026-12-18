@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 
 MAX_BYTES = 48 * 1024 * 1024
 MAX_PAGES = 500
+EXPORT_TIMEOUT = 120
 
 
 @dataclass(frozen=True)
@@ -63,10 +64,11 @@ class Extractor:
         argv = [str(Path(sys.executable).resolve()), "-I", "-S", str(worker), str(package.parent)]
         request = json.dumps({"page": page, "edits": edits}).encode()
         data = self._run("Preserve Layout", argv, mounts=mounts, request=request,
+                         export=page is None,
                          max_output=(16 if page is not None else 64) * 1024 * 1024)
         return layout_result(data, export=page is None)
 
-    def _run(self, tool: str, argv: list[str], *, mounts=(), request=None,
+    def _run(self, tool: str, argv: list[str], *, mounts=(), request=None, export=False,
              max_output: int = 8 * 1024 * 1024) -> bytes:
         limit = shutil.which("prlimit")
         if not limit:
@@ -78,9 +80,10 @@ class Extractor:
             argv = [self.sandbox, "--unshare-net", "--die-with-parent", "--new-session",
                     "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *system, *mounts,
                     "--ro-bind", str(self.directory / "source.pdf"), "/work/source.pdf", "--chdir", "/work", "--", *argv]
-        argv = [limit, "--as=1073741824", "--fsize=67108864", "--cpu=25", "--core=0", "--", *argv]
+        seconds = EXPORT_TIMEOUT if export else 25
+        argv = [limit, "--as=1073741824", "--fsize=67108864", f"--cpu={seconds}", "--core=0", "--", *argv]
         try:
-            timeout = min(25, self.deadline - time.monotonic())
+            timeout = min(seconds, self.deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError
             # Regular files keep parser diagnostics out of unbounded Python pipes.
@@ -97,6 +100,8 @@ class Extractor:
                     raise ValueError("PDF extraction exceeded the per-step output limit.")
                 return data
         except (subprocess.TimeoutExpired, TimeoutError) as error:
+            if export:
+                raise ValueError("PDF export timed out. Keep the editor open; your edits are still available. Retry export.") from error
             raise ValueError("PDF processing timed out. Try importing a smaller selection.") from error
 
     def inspect(self) -> dict:

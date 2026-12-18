@@ -6,10 +6,19 @@ function openPdfLayout(id, count) {
   const status = get("pdfLayoutStatus");
   const sheet = get("pdfSheet");
   const text = get("pdfReplacement");
-  const mode = get("pdfFitMode");
+  const font = get("pdfFont");
   const shrink = get("pdfShrink");
-  const substitute = get("pdfSubstitute");
   const download = get("pdfExport");
+  const copy = get("pdfCopy");
+  const link = get("pdfCopyLink");
+  const saveAs = get("pdfSaveAs");
+  let readyPdf = null;
+  function clearCopy() {
+    if (readyPdf) URL.revokeObjectURL(link.href);
+    readyPdf = null;
+    link.removeAttribute("href");
+    copy.hidden = true;
+  }
   let page = 1;
   let blocks = [];
   let selected = null;
@@ -20,13 +29,12 @@ function openPdfLayout(id, count) {
   let fits = {};
 
   const current = edit => edit.page === page && edit.block === selected;
-  const original = () => mode.value === "smart" ? blocks[selected].text.replaceAll("\n", " ") : blocks[selected].text;
+  const original = () => blocks[selected].text.replaceAll("\n", " ");
   function pending() {
     if (selected === null) return false;
     const saved = edits.find(current);
-    if (!saved) return text.value !== original();
-    return text.value !== saved.text || mode.value !== saved.mode || substitute.checked !== saved.substitute ||
-      (mode.value === "smart" && shrink.checked !== saved.shrink);
+    if (!saved) return text.value !== original() || font.value !== "auto";
+    return text.value !== saved.text || font.value !== saved.font || shrink.checked !== saved.shrink;
   }
   const discard = () => !pending() || confirm("Discard the unapplied text change?");
 
@@ -34,6 +42,7 @@ function openPdfLayout(id, count) {
     if (tools.disabled) return;
     if ((pending() || (edits.length && !exported)) && !confirm("Close without exporting all changes?")) return;
     dialog.close();
+    clearCopy();
     sheet.replaceChildren();
     text.value = "";
     blocks = [];
@@ -58,21 +67,17 @@ function openPdfLayout(id, count) {
     return response;
   }
 
-  function showMode() {
-    const smart = mode.value === "smart";
-    text.wrap = smart ? "soft" : "off";
-    get("pdfShrinkOption").hidden = !smart;
-    get("pdfFitHint").textContent = smart
-      ? "Type naturally. Words wrap into free space. Enter forces a new line."
-      : "Keep the original line breaks and fit each line inside the block.";
+  function showFont() {
+    const source = font.value === "original" ? blocks[selected] : null;
+    const name = source?.font ?? font.value;
+    const bold = source?.bold ?? name.includes("Bold");
+    const italic = source?.italic ?? /Italic|Oblique/.test(name);
+    text.style.fontWeight = bold ? "bold" : "normal";
+    text.style.fontStyle = italic ? "italic" : "normal";
+    text.style.fontFamily = name.startsWith("Times") ? '"Times New Roman", serif'
+      : name.startsWith("Courier") ? '"Courier New", monospace' : 'Helvetica, Arial, sans-serif';
   }
-
-  mode.onchange = () => {
-    const block = blocks[selected];
-    if (mode.value === "smart") text.value = text.value.replaceAll("\n", " ");
-    else if (text.value === block.text.replaceAll("\n", " ")) text.value = block.text;
-    showMode();
-  };
+  font.onchange = showFont;
 
   function select(index) {
     selected = index;
@@ -84,10 +89,9 @@ function openPdfLayout(id, count) {
     const spacing = lines.length > 1 ? ` · ${(lines[1] - lines[0]).toFixed(1)} pt line spacing` : "";
     get("pdfTypography").textContent = `${block.font} · ${block.size.toFixed(1)} pt · ${block.color}${spacing} · ${block.tracking} pt tracking · ${block.word_gap} pt extra word spacing · x ${x.toFixed(1)}, y ${y.toFixed(1)} pt`;
     const saved = edits.find(current);
-    mode.value = saved?.mode ?? "smart";
-    showMode();
+    font.value = saved?.font ?? "auto";
+    showFont();
     text.value = saved?.text ?? original();
-    substitute.checked = saved?.substitute ?? false;
     shrink.checked = saved?.shrink ?? false;
     const fit = fits[index];
     status.textContent = fit
@@ -112,6 +116,7 @@ function openPdfLayout(id, count) {
       blocks = result.blocks;
       fits = result.fits;
       if (edits !== proposed) {
+        clearCopy();
         exported = false;
         if (history) history.pop();
         else redo.length = 0;
@@ -149,31 +154,53 @@ function openPdfLayout(id, count) {
     }
   }
 
-  function apply(value) {
+  function apply(restore = false) {
     const proposed = edits.filter(edit => !current(edit));
-    if (value !== original()) {
-      proposed.push({page, block: selected, text: value, mode: mode.value,
-        substitute: substitute.checked, shrink: mode.value === "smart" && shrink.checked});
+    if (!restore && (text.value !== original() || font.value !== "auto")) {
+      proposed.push({page, block: selected, text: text.value, font: font.value, shrink: shrink.checked});
     }
     preview(page, proposed, selected);
   }
 
+  saveAs.hidden = typeof window.showSaveFilePicker !== "function";
+  saveAs.onclick = async () => {
+    if (!readyPdf || tools.disabled) return;
+    tools.disabled = true;
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: link.download,
+        types: [{description: "PDF document", accept: {"application/pdf": [".pdf"]}}]
+      });
+      const stream = await handle.createWritable();
+      await stream.write(readyPdf);
+      await stream.close();
+      exported = true;
+      status.textContent = `Saved ${handle.name}.`;
+    } catch (error) {
+      status.textContent = error.name === "AbortError" ? "Save cancelled. The PDF is still ready." : `Save failed: ${error.message}`;
+    } finally {
+      tools.disabled = false;
+    }
+  };
   download.onclick = async () => {
     if (pending()) {
       status.textContent = "Apply your text change before exporting.";
       return;
     }
     tools.disabled = true;
-    status.textContent = "Preparing edited copy…";
+    status.textContent = "Preparing edited copy… Keep this tab open until the PDF is ready.";
     try {
       const response = await request("export", {edits});
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+      if (await blob.slice(0, 5).text() !== "%PDF-") throw new Error("Export did not return a PDF. Please retry.");
+      clearCopy();
+      readyPdf = blob;
+      link.href = URL.createObjectURL(blob);
       link.download = `${id.slice(0, -33)}-edited.pdf`;
+      link.textContent = `Download ${link.download}`;
+      copy.hidden = false;
+      status.textContent = "PDF ready. Verify the download before closing.";
       link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-      exported = true;
-      status.textContent = "Download requested. Check the edited copy before closing.";
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -182,8 +209,8 @@ function openPdfLayout(id, count) {
   };
   get("pdfPrevious").onclick = () => { if (discard()) preview(page - 1); };
   get("pdfNext").onclick = () => { if (discard()) preview(page + 1); };
-  get("pdfApply").onclick = () => apply(text.value);
-  get("pdfRestore").onclick = () => apply(original());
+  get("pdfApply").onclick = () => apply();
+  get("pdfRestore").onclick = () => apply(true);
   for (const [button, history] of [["pdfUndo", undo], ["pdfRedo", redo]]) {
     get(button).disabled = true;
     get(button).onclick = () => {

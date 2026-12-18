@@ -112,6 +112,24 @@ def layout_pdf(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
+def test_export_has_longer_budget_than_preview(layout_pdf, monkeypatch):
+    def slow_worker(argv, **kwargs):
+        if kwargs["timeout"] < 30 or int(next(arg for arg in argv if arg.startswith("--cpu=")).split("=")[1]) < 30:
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        kwargs["stdout"].write(b"%PDF-test")
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, "run", slow_worker)
+    extractor = Extractor(layout_pdf.parent, trusted=True)
+    with pytest.raises(ValueError, match="timed out"):
+        extractor.layout([], page=1)
+    assert extractor.layout([{"page": 1, "block": 0, "text": "Edited."}]) == b"%PDF-test"
+    extractor.deadline = 0
+    with pytest.raises(ValueError, match="PDF export timed out"):
+        extractor.layout([])
+
+
+@pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
 def test_preserve_layout_replaces_only_changed_lines(layout_pdf):
     import pymupdf as pdf
 
@@ -139,11 +157,28 @@ def test_preserve_layout_replaces_only_changed_lines(layout_pdf):
         for clip in [(0, 0, 595, 55), (0, 75, 595, 842), (180, 55, 595, 75)]:
             assert result[0].get_pixmap(clip=clip).digest == original[0].get_pixmap(clip=clip).digest
     with pytest.raises(ValueError, match="width"):
-        extractor.layout([{**edit, "text": "This will not fit. " * 10}])
-    with pytest.raises(ValueError, match="line count"):
-        extractor.layout([{**edit, "text": "a\nb\nc"}])
+        extractor.layout([{**edit, "text": "This will not fit. " * 30}])
+    with pytest.raises(ValueError, match="supported PDF font"):
+        extractor.layout([{**edit, "font": "missing-font"}])
     with pytest.raises(ValueError, match="glyphs"):
         extractor.layout([{**edit, "text": "漢"}])
+
+
+@pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
+def test_smart_fit_regular_default_and_original_style(tmp_path):
+    pdf = pytest.importorskip("pymupdf")
+    with pdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((60, 70), "Bold label", fontname="hebo")
+        doc.save(tmp_path / "source.pdf")
+    extractor = Extractor(tmp_path, trusted=True)
+    edit = {"page": 1, "block": 0, "text": "New label"}
+    for choice, expected in [("auto", "Helvetica"), ("original", "Helvetica-Bold"),
+                             ("Times-BoldItalic", "Times-BoldItalic")]:
+        with pdf.open(stream=extractor.layout([{**edit, "font": choice}])) as result:
+            span = result[0].get_text("dict")["blocks"][0]["lines"][0]["spans"][0]
+            assert span["font"] == expected
+            assert span["text"] == "New label"
 
 
 @pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
@@ -152,7 +187,7 @@ def test_smart_fit_grows_into_blank_space_without_crossing_frame(layout_pdf):
 
     extractor = Extractor(layout_pdf.parent, trusted=True)
     text = ("A longer paragraph wraps naturally without disturbing the content below it. " * 3).strip()
-    edit = {"page": 1, "block": 0, "mode": "smart", "text": text}
+    edit = {"page": 1, "block": 0, "text": text}
     preview = json.loads(extractor.layout([edit], page=1))
     fit = preview["fits"]["0"]
     assert fit["size"] == 14 and fit["lines"] > 2
@@ -178,7 +213,7 @@ def test_smart_fit_joins_continuation_and_avoids_illustration(tmp_path):
         page.insert_image((160, 20, 260, 120), pixmap=picture)
         doc.save(tmp_path / "source.pdf")
     extractor = Extractor(tmp_path, trusted=True)
-    edit = {"page": 1, "block": 0, "mode": "smart", "text": "A longer title with more words."}
+    edit = {"page": 1, "block": 0, "text": "A longer title with more words."}
     preview = json.loads(extractor.layout([edit], page=1))
     block, = preview["blocks"]
     assert block["text"] == "Continue this line\ninto the next one."
@@ -197,7 +232,7 @@ def test_smart_fit_only_shrinks_with_permission(tmp_path):
         page.insert_text((36, 57), "Do not move.", fontsize=12)
         doc.save(tmp_path / "source.pdf")
     extractor = Extractor(tmp_path, trusted=True)
-    edit = {"page": 1, "block": 0, "mode": "smart", "text": "W" * 13}
+    edit = {"page": 1, "block": 0, "text": "W" * 13}
     with pytest.raises(ValueError, match="width"):
         extractor.layout([edit])
     edit["shrink"] = True
@@ -221,7 +256,7 @@ line. Word spacing may vary in real documents.
     block = json.loads(extractor.layout([], page=1))["blocks"][0]
     assert block["text"].startswith("A simple example sentence")
     assert len(block["baselines"]) > 1
-    data = extractor.layout([{"page": 1, "block": 0, "text": "New wording.", "substitute": True}])
+    data = extractor.layout([{"page": 1, "block": 0, "text": "New wording."}])
     with pdf.open(stream=data) as edited:
         assert "New wording." in edited[0].get_text()
         assert "example" not in edited[0].get_text()
@@ -277,37 +312,55 @@ def test_preserve_layout_browser(layout_pdf, tmp_path, monkeypatch):
             page.get_by_role("button", name="Open Preserve Layout").click()
             page.locator("#pdfSheet button").first.click()
             text = page.locator("#pdfReplacement")
-            mode = page.locator("#pdfFitMode")
-            playwright.expect(mode).to_have_value("smart")
+            font = page.locator("#pdfFont")
+
+            def render_edit(button):
+                page.locator(button).click()
+                page.locator("#pdfLayoutTools:enabled").wait_for(timeout=30000)
+
+            playwright.expect(font).to_have_value("auto")
             playwright.expect(text).to_have_value("Original sentence. Keep this line.")
-            mode.select_option("exact")
-            playwright.expect(text).to_have_value("Original sentence.\nKeep this line.")
-            text.fill("Too long " * 15)
-            page.locator("#pdfApply").click()
+            text.fill("Too long " * 60)
+            render_edit("#pdfApply")
             playwright.expect(page.locator("#pdfLayoutStatus")).to_contain_text("width")
             playwright.expect(page.locator("#pdfExport")).to_be_disabled()
-            mode.select_option("smart")
+            font.select_option("Times-Italic")
+            text.fill("Original sentence. Keep this line.")
+            render_edit("#pdfApply")
+            playwright.expect(page.locator("#pdfLayoutStatus")).to_contain_text("Times-Italic")
+            playwright.expect(page.locator("#pdfExport")).to_be_enabled()
+            font.select_option("Courier-Bold")
             replacement = "New. This longer replacement can use the free space in the paragraph without manual wrapping."
             text.fill(replacement)
-            page.locator("#pdfApply").click()
-            playwright.expect(page.locator("#pdfLayoutStatus")).to_contain_text("Fits in")
-            page.locator("#pdfUndo").click()
+            render_edit("#pdfApply")
+            playwright.expect(page.locator("#pdfLayoutStatus")).to_contain_text("Courier-Bold")
+            render_edit("#pdfUndo")
             playwright.expect(text).to_have_value("Original sentence. Keep this line.")
-            page.locator("#pdfRedo").click()
+            playwright.expect(font).to_have_value("Times-Italic")
+            render_edit("#pdfRedo")
             playwright.expect(text).to_have_value(replacement)
-            page.locator("#pdfNext").click()
+            render_edit("#pdfNext")
             playwright.expect(page.locator("#pdfPageCount")).to_have_text("2 / 2")
-            page.locator("#pdfPrevious").click()
+            render_edit("#pdfPrevious")
             page.locator("#pdfSheet button").first.click()
             playwright.expect(text).to_have_value(replacement)
+            playwright.expect(font).to_have_value("Courier-Bold")
+            link = page.locator("#pdfCopyLink")
+            link.evaluate("a => a.addEventListener('click', e => e.preventDefault(), {once:true})")
+            render_edit("#pdfExport")
+            playwright.expect(link).to_be_visible()
             with page.expect_download() as download:
-                page.locator("#pdfExport").click()
+                link.click()
             assert download.value.suggested_filename == "source-edited.pdf"
             with pdf.open(download.value.path()) as result:
                 assert replacement in " ".join(result[0].get_text().split())
+                assert any(span["font"] == "Courier-Bold" for block in result[0].get_text("dict")["blocks"]
+                           for line in block["lines"] for span in line["spans"] if "New." in span["text"])
                 assert "Second page." in result[1].get_text()
-            page.locator("#pdfRestore").click()
+            render_edit("#pdfRestore")
+            playwright.expect(link).to_be_hidden()
             playwright.expect(text).to_have_value("Original sentence. Keep this line.")
+            playwright.expect(font).to_have_value("auto")
             browser.close()
         finally:
             server.shutdown()

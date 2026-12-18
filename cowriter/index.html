@@ -1771,18 +1771,40 @@
       <div id="pdfViewport"><div id="pdfSheet"></div></div>
       <div>
         <p id="pdfLayoutStatus" role="status"></p>
+        <div id="pdfCopy" hidden>
+          <a id="pdfCopyLink" download></a>
+          <button id="pdfSaveAs" hidden>Save PDF as…</button>
+          <p>Check your browser downloads (Ctrl+J). If nothing appeared, click the link or right-click it and choose Save link as.</p>
+        </div>
         <div id="pdfTextPanel" hidden>
           <p id="pdfTypography"></p>
-          <label for="pdfFitMode">Editing mode</label>
-          <select id="pdfFitMode">
-            <option value="smart">Smart Fit</option>
-            <option value="exact">Exact</option>
+          <label for="pdfFont">Font and style</label>
+          <select id="pdfFont">
+            <option value="auto">Automatic — regular</option>
+            <option value="original">Original PDF font and style</option>
+            <optgroup label="Helvetica">
+              <option value="Helvetica">Helvetica Regular</option>
+              <option value="Helvetica-Bold">Helvetica Bold</option>
+              <option value="Helvetica-Oblique">Helvetica Italic</option>
+              <option value="Helvetica-BoldOblique">Helvetica Bold Italic</option>
+            </optgroup>
+            <optgroup label="Times">
+              <option value="Times-Roman">Times Regular</option>
+              <option value="Times-Bold">Times Bold</option>
+              <option value="Times-Italic">Times Italic</option>
+              <option value="Times-BoldItalic">Times Bold Italic</option>
+            </optgroup>
+            <optgroup label="Courier">
+              <option value="Courier">Courier Regular</option>
+              <option value="Courier-Bold">Courier Bold</option>
+              <option value="Courier-Oblique">Courier Italic</option>
+              <option value="Courier-BoldOblique">Courier Bold Italic</option>
+            </optgroup>
           </select>
-          <p id="pdfFitHint"></p>
+          <p>Smart Fit wraps text into free space. Enter forces a new line. Automatic uses Helvetica Regular if the original font is styled or unavailable.</p>
           <label for="pdfReplacement">Replacement text</label>
           <textarea id="pdfReplacement" rows="9" maxlength="20000"></textarea>
-          <p id="pdfShrinkOption"><label><input type="checkbox" id="pdfShrink"> Allow up to 10% smaller text if needed</label></p>
-          <label><input type="checkbox" id="pdfSubstitute"> Allow Helvetica if the original font lacks characters</label>
+          <p><label><input type="checkbox" id="pdfShrink"> Allow up to 10% smaller text if needed</label></p>
           <div class="pdf-layout-bar">
             <button id="pdfApply">Apply and preview</button>
             <button id="pdfRestore">Restore original</button>

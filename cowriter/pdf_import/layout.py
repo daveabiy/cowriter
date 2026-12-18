@@ -94,6 +94,8 @@ def describe(lines):
         bounds |= pdf.Rect(line["bbox"])
     return {"text": "\n".join(line["text"] for line in lines), "bounds": list(bounds),
             "font": first["font"], "size": first["size"], "color": f'#{first["color"]:06x}',
+            "bold": bool(first["flags"] & pdf.TEXT_FONT_BOLD),
+            "italic": bool(first["flags"] & pdf.TEXT_FONT_ITALIC),
             "tracking": first["tracking"], "word_gap": first["word_gap"],
             "baselines": [line["origin"][1] for line in lines]}
 
@@ -118,16 +120,21 @@ def original_font(page, name, text):
     return None
 
 
-def resolve_font(page, line, text, substitute):
-    font = original_font(page, line["font"], text)
-    name = line["font"]
-    if not font:
-        if not substitute:
-            raise ValueError("Original font or glyphs unavailable. Allow a substitute for this block to preview it.")
+def resolve_font(page, line, text, choice):
+    if choice in ("auto", "original"):
+        font = original_font(page, line["font"], text)
+        if choice == "original":
+            if not font:
+                raise ValueError("Original font or glyphs unavailable. Choose Automatic or another font.")
+            return line["font"], font
+        if font and not (font.is_bold or font.is_italic or line["flags"] & (pdf.TEXT_FONT_BOLD | pdf.TEXT_FONT_ITALIC)):
+            return line["font"], font
         name = "Helvetica"
-        font = pdf.Font(name)
-        if not all(font.has_glyph(ord(char)) for char in text):
-            raise ValueError("The substitute font cannot display these characters.")
+    else:
+        name = choice
+    font = pdf.Font(name)
+    if not all(font.has_glyph(ord(char)) for char in text):
+        raise ValueError(f"{name} lacks glyphs for this text. Choose another font.")
     return name, font
 
 
@@ -136,13 +143,11 @@ def text_width(font, line, text):
             + line["word_gap"] * text[:-1].count(" "))
 
 
-def replacement(page, line, text, right, face):
+def replacement(page, line, text, face):
     name, font = face
     x, y = line["origin"]
     size = line["size"]
     tracking, gap = line["tracking"], line["word_gap"]
-    if x + text_width(font, line, text) > right + 0.5:
-        raise ValueError("Text exceeds the original block width. Shorten it or adjust line breaks.")
     color = pdf.sRGB_to_pdf(line["color"])
     # TextWriter embeds metric-compatible replacements for standard PDF fonts.
     if not tracking and not gap and name in pdf.Base14_fontnames and text.isascii():
@@ -219,7 +224,7 @@ def wrap_lines(text, rows, right, font):
 
 def smart_fit(page, lines, edit, obstacles):
     text = edit["text"]
-    face = resolve_font(page, lines[0], text.replace("\n", " "), edit.get("substitute") is True)
+    face = resolve_font(page, lines[0], text.replace("\n", " "), edit.get("font", "auto"))
     size = lines[0]["size"]
     right, bottom = available_space(page, lines, obstacles)
     original_right = max(line["bbox"][2] for line in lines)
@@ -260,9 +265,8 @@ def apply(page, groups, changes):
     protected = [link["from"] for link in page.get_links()]
     protected.extend(widget.rect for widget in page.widgets())
     obstacles = list(protected)
-    if any(edit.get("mode") == "smart" for edit in changes.values()):
-        obstacles.extend(annot.rect for annot in page.annots())
-        obstacles.extend(artwork(page))
+    obstacles.extend(annot.rect for annot in page.annots())
+    obstacles.extend(artwork(page))
     writers = []
     areas = []
     strips = []
@@ -271,9 +275,7 @@ def apply(page, groups, changes):
         if not 0 <= index < len(groups):
             raise ValueError("Select an editable text block.")
         lines = groups[index]
-        right = max(line["bbox"][2] for line in lines)
-        smart = edit.get("mode") == "smart"
-        if smart and edit["text"].strip():
+        if edit["text"].strip():
             others = [pdf.Rect(line["bbox"]) for group in groups if group is not lines for line in group]
             barriers = obstacles + others + areas
             rows, texts, face, tightened = smart_fit(page, lines, edit, barriers)
@@ -284,28 +286,16 @@ def apply(page, groups, changes):
                 area = pdf.Rect(row["bbox"])
                 area.x1 = row["origin"][0] + text_width(face[1], row, value)
                 if any(area.intersects(rect) for rect in barriers):
-                    raise ValueError("Smart Fit would overlap other content. Try Exact mode.")
-                writers.append(replacement(page, row, value, area.x1, face))
+                    raise ValueError("Smart Fit would overlap other content. Try shorter text or another font.")
+                writers.append(replacement(page, row, value, face))
                 areas.append(area)
                 bounds |= area
             fits[index] = {"bounds": list(bounds), "lines": len(texts), "size": rows[0]["size"],
                            "font": face[0], "tightened": tightened}
-        else:
-            texts = edit["text"].split("\n")
-            if len(texts) > len(lines):
-                raise ValueError("Keep the original line count or use fewer lines.")
-        for i, line in enumerate(lines):
-            text = texts[i] if i < len(texts) else ""
-            if not smart and text == line["text"]:
-                continue
+        for line in lines:
             area = pdf.Rect(line["bbox"])
-            if not smart:
-                area.x1 = right
             if any(area.intersects(rect) for rect in protected):
                 raise ValueError("This text overlaps a link or form field.")
-            if not smart and text.strip():
-                face = resolve_font(page, line, text, edit.get("substitute") is True)
-                writers.append(replacement(page, line, text, right, face))
             areas.append(area)
             # A thin strip through glyph interiors avoids deleting adjoining rows.
             x0, y0, x1, y1 = line["bbox"]
@@ -321,8 +311,8 @@ def apply(page, groups, changes):
         page.add_redact_annot(strip, fill=False, cross_out=False)
     if not page.apply_redactions(images=pdf.PDF_REDACT_IMAGE_NONE, graphics=pdf.PDF_REDACT_LINE_ART_NONE):
         raise ValueError("The original text could not be removed.")
-    for word in page.get_text("words"):
-        if any(area.intersects(word[:4]) for area in areas):
+    for x0, y0, x1, y1, *_ in page.get_text("words"):
+        if any(area.y0 < y1 and y0 < area.y1 and area.intersects((x0, y0, x1, y1)) for area in areas):
             raise ValueError("The replacement area contains other text.")
     for write in writers:
         if write() == 0:
@@ -349,10 +339,14 @@ def process(doc, request):
         pages[number] = {}
     for edit in edits:
         if (not isinstance(edit, dict) or type(edit.get("page")) is not int
-                or edit.get("mode", "exact") not in ("exact", "smart")
+                or edit.get("mode", "smart") != "smart"
                 or type(edit.get("block")) is not int or not isinstance(edit.get("text"), str)
                 or len(edit["text"]) > 20000 or any(ord(c) < 32 and c != "\n" for c in edit["text"])):
             raise ValueError("Invalid PDF text change.")
+        choice = edit.get("font", "auto")
+        if choice not in ("auto", "original") and (
+                choice not in pdf.Base14_fontnames or choice in ("Symbol", "ZapfDingbats")):
+            raise ValueError("Choose a supported PDF font and style.")
         if number is not None and edit["page"] != number:
             raise ValueError("Preview one page at a time.")
         changes = pages.setdefault(edit["page"], {})

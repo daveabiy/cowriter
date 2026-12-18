@@ -854,15 +854,24 @@ move the next paragraph or flow to another page. If the text still doesn't
 fit, shorten it or break long words. Mixed formatting can split a paragraph
 into separate blocks.
 
-Choose **Exact** to keep the original line positions and width limits. Use
-**Undo edit** or **Redo edit** for applied changes, or **Restore original**
+**Font and style** defaults to **Automatic — regular**. It uses the original
+regular font when possible and otherwise uses Helvetica Regular. Choose
+**Original PDF font and style** to retain bold or italic styling, or select
+Helvetica, Times or Courier in regular, bold, italic or bold italic. You can
+apply a style without changing the words. The PDF preview shows the actual
+result; the typing area approximates the font.
+
+Use **Undo edit** or **Redo edit** for applied changes, or **Restore original**
 to reset a block.
-**Export edited PDF** downloads a separate copy with all pages. Changes live
+**Export edited PDF** prepares a separate copy with all pages. If the browser
+doesn't download it automatically, click the displayed filename or use
+**Save PDF as…** in supported browsers. Verify the file before closing.
+The link stays available until you apply another edit or close the editor. Changes live
 only in memory until export. Cowriter retains the uploaded original locally.
 
 The editor starts with the original line positions, size and colour. Embedded font
-subsets may lack a usable character map or glyphs. Only allow the Helvetica
-substitute if the preview looks acceptable. Check the exported copy: spacing
+subsets may lack a usable character map or glyphs. If the original font is
+unavailable, select another font. Check the exported copy: spacing
 within changed lines can differ. Scans and rotated pages are view-only.
 Use unsigned drafts: edits invalidate digital signatures. This is not a
 secure redaction tool.
