@@ -42,6 +42,16 @@ This comparison does not test external sign-in, Overleaf sync, speech hardware, 
 
 ## PDF and AI options
 
+The unsigned Windows **0.4.1.dev1** candidate includes the source-linked
+Explain reader and exports, offline knowledge graph, interactive manuscript
+graphs, rendered evidence, argument comparisons and Preserve Layout.
+WebView2 asks where to save downloads. Use **Project → Import PDF → Open
+Preserve Layout** with a trusted PDF. Windows asks for confirmation for each
+upload before parsing it. The bundled PyMuPDF worker runs in a separate
+process **without a sandbox**. Cancel if you do not trust the file. The
+original upload stays in the local profile. Export edits before closing.
+Windows does not provide the Linux PDF-to-LaTeX reconstruction pipeline.
+
 Linux isolated PDF builds require working bubblewrap namespaces and TeX. Install [TeX Live](https://tug.org/texlive/) using your distribution, then check Setup again. Select a trusted directory containing pdflatex and restart for a custom installation. The chosen directory is added to the process search path. Never point it at an untrusted project. Install missing classes and packages through your TeX package manager or obtain the original local files from the author. Keep the original compiler choice for publisher templates.
 
 Windows discovery covers PATH, common [MiKTeX](https://miktex.org/download) locations and TeX Live under C:\texlive. Windows lacks the existing Linux build sandbox. Leave isolated compilation blocked and use a supported Linux environment for PDF builds. Tectonic is listed when found. Its resource cache, bibliography workflow and package compatibility have not been validated. No managed compiler downloads are implemented.

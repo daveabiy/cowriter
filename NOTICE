@@ -18,6 +18,9 @@ Section 4d). If you use Cowriter in academic work, please cite it as
 described in CITATION.cff.
 
 Third-party assets:
+- Windows builds include PyMuPDF and MuPDF by Artifex Software, Inc.,
+  under the GNU Affero General Public License v3. See LICENSE and
+  https://github.com/pymupdf/PyMuPDF/tree/1.28.2.
 - Cowriter Studio loads KaTeX 0.16.9 from jsDelivr at runtime. KaTeX is
   distributed under the MIT license by its authors.
   See https://github.com/KaTeX/KaTeX/blob/v0.16.9/LICENSE.

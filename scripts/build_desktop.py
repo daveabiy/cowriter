@@ -22,6 +22,8 @@ for path in ("cowriter/*.js", "cowriter/*.css", "cowriter/index.html", "cowriter
 if sys.platform == "linux":
     import gi
     cmd.extend(["--collect-submodules", "gi.overrides", "--hidden-import", "gi._gi"])
+elif sys.platform == "win32":
+    cmd.extend(["--collect-all", "pymupdf", "--copy-metadata", "PyMuPDF"])
 subprocess.run(cmd + ["cowriter/desktop/launcher.py"], check=True)
 bundle = root / "dist/Cowriter"
 with tempfile.TemporaryDirectory() as home:

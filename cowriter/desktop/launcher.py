@@ -101,6 +101,12 @@ def serve(profile):
     with server.ThreadedHTTPServer(("127.0.0.1", 0), Handler) as httpd:
         httpd.profile = profile
         httpd.project_history_enabled = True
+        if os.name == "nt":
+            httpd.confirm_pdf = lambda title: httpd.window.create_confirmation_dialog(
+                "Trust this PDF?",
+                f"Open {title} in Preserve Layout?\n\n"
+                "Windows PDF processing is not sandboxed. Only open a PDF from a source you trust. "
+                "Cancel if you are unsure.")
         host = f"127.0.0.1:{httpd.server_port}"
         origin = "http://" + host
         cookie = f"cw{httpd.server_port}={token}"
@@ -113,6 +119,13 @@ def serve(profile):
             with client.open(url, timeout=5) as response:
                 if b"/desktop.js" not in response.read():
                     raise RuntimeError("Desktop interface unavailable")
+            if "--smoke" in sys.argv:
+                for asset in ("explanation.js", "explanation.css", "vendor/explain/katex.min.js",
+                              "vendor/explain/markdown-it.min.js", "knowledge.js", "knowledge.css",
+                              "knowledge-network.js", "knowledge-vendor.min.js", "pdf-layout.js"):
+                    with client.open(origin + "/" + asset, timeout=5) as response:
+                        if not response.read(1):
+                            raise RuntimeError(f"Missing desktop asset: {asset}")
             yield httpd, url
         finally:
             httpd.shutdown()
@@ -134,6 +147,8 @@ def check_update():
 
 
 def main():
+    import multiprocessing
+    multiprocessing.freeze_support()
     if sys.stdout is None:
         sys.stdout = sys.stderr = open(os.devnull, "w")
     if "--gui-smoke" in sys.argv:
@@ -145,11 +160,34 @@ def main():
         run_window(Profile())
 
 
+def check_windows_pdf():
+    import pymupdf
+    from pdf_import.extract import windows_layout
+
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        with pymupdf.open() as sample:
+            sample.new_page().insert_text((60, 70), "Original sentence.")
+            sample.save(root / "source.pdf")
+        preview = json.loads(windows_layout(root, {"page": 1, "edits": []}))
+        if preview["blocks"][0]["text"] != "Original sentence.":
+            raise RuntimeError("PDF text detection failed.")
+        edit = {"page": 1, "block": 0, "text": "Edited."}
+        data = windows_layout(root, {"page": None, "edits": [edit]})
+        with pymupdf.open(stream=data) as result:
+            if result[0].get_text().strip() != "Edited.":
+                raise RuntimeError("PDF export failed.")
+
+
 def run_window(profile, smoke=False):
     with serve(profile) as (httpd, url):
         if "--smoke" in sys.argv:
+            if os.name == "nt":
+                check_windows_pdf()
             return
         import webview
+        if os.name == "nt":
+            webview.settings["ALLOW_DOWNLOADS"] = True
         width, height = profile.settings.get("size", [1200, 800])
         window = httpd.window = webview.create_window("Cowriter Studio", url, width=width,
             height=height, min_size=(760, 540), confirm_close=True)
@@ -185,7 +223,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception:
-        if os.name == "nt":
+        if os.name == "nt" and "--smoke" not in sys.argv:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, "Check WebView2 and access to your user profile.", "Cowriter Studio", 16)
         raise

@@ -36,6 +36,12 @@ jobs:
           "${env:ProgramFiles(x86)}\Inno Setup 6" >> $env:GITHUB_PATH
       - run: python -m pip install -r packaging/requirements.txt pytest==8.4.2
       - run: python -m pytest -q tests/test_desktop.py
+      - name: Check Windows Explain, knowledge graph and argument comparison
+        if: runner.os == 'Windows'
+        run: >-
+          python -m pytest -q tests/test_explanation.py
+          tests/test_knowledge.py::test_inventory tests/test_knowledge.py::test_citation_network
+          tests/test_knowledge.py::test_trace tests/test_knowledge.py::test_argument_preview
       - if: runner.os == 'Linux'
         run: |
           python -m pytest -q
@@ -44,7 +50,12 @@ jobs:
           dist/*.AppImage --appimage-extract-and-run --smoke
           timeout 60 xvfb-run -a dist/Cowriter/Cowriter --gui-smoke
       - if: runner.os == 'Windows'
-        run: python scripts/build_desktop.py
+        run: |
+          python scripts/build_desktop.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 -Path dist/*.exe,dist/*.zip |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Encoding ascii dist/SHA256SUMS-Windows
       - uses: actions/upload-artifact@v5
         with:
           name: native-${{ runner.os }}
@@ -54,6 +65,7 @@ jobs:
             dist/*.AppImage
             dist/*.zip
             dist/*.exe
+            dist/SHA256SUMS-Windows
   prepare:
     needs: native
     runs-on: ubuntu-latest

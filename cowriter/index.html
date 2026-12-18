@@ -2984,6 +2984,8 @@
     const available = Boolean(currentProjectInfo?.pdf_import_available ?? currentProjectInfo?.remember_projects);
     document.getElementById("pdfImportAccess").hidden = available;
     document.getElementById("pdfImportForm").hidden = !available;
+    document.querySelector("#pdfImportForm button").textContent =
+      currentProjectInfo?.pdf_layout_only ? "Open Preserve Layout" : "Inspect PDF";
     const showConfiguration = available && pdfImportJob && !pdfImportResults.hasChildNodes();
     pdfReconstructForm.hidden = !showConfiguration;
     pdfImportStatus.hidden = !available;
@@ -3013,6 +3015,11 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
+      if (result.layout_only) {
+        pdfImportStatus.textContent = "Windows supports direct PDF text edits only.";
+        openPdfLayout(result.id, result.inspection.pages);
+        return;
+      }
       pdfImportJob = result.id;
       if (pdfImportOriginal) URL.revokeObjectURL(pdfImportOriginal);
       pdfImportOriginal = URL.createObjectURL(new Blob([file], {type:"application/pdf"}));

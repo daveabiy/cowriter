@@ -223,11 +223,18 @@ def process(doc, request):
     return doc.tobytes(garbage=1, deflate=True)
 
 
-if __name__ == "__main__":
+def run(source, request):
     pdf.TOOLS.set_small_glyph_heights(True)
     try:
-        with pdf.open("source.pdf") as document:
-            output = process(document, json.load(sys.stdin))
+        with pdf.open(source) as document:
+            if request is None:
+                if not document.is_pdf or document.is_encrypted or not 1 <= len(document) <= 500:
+                    raise ValueError("Select an unencrypted PDF with 1–500 pages.")
+                return json.dumps({"pages": len(document)}).encode()
+            return process(document, request)
     except ValueError as error:
-        output = json.dumps({"error": str(error)}).encode()
-    sys.stdout.buffer.write(output)
+        return json.dumps({"error": str(error)}).encode()
+
+
+if __name__ == "__main__":
+    sys.stdout.buffer.write(run("source.pdf", json.load(sys.stdin)))

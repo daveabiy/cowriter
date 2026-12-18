@@ -6449,6 +6449,11 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         uploaded = False
         try:
             title = query.get("title", ["Imported PDF"])[0][:180]
+            confirm = getattr(self.server, "confirm_pdf", None)
+            if confirm and not confirm(title):
+                self.close_connection = True
+                self._send_json({"error": "PDF opening cancelled. No PDF was processed."}, status=403)
+                return
             stem = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "document"
             identifier = f"{stem}-{uuid.uuid4().hex}"
             directory = self._pdf_import_directory(identifier)
@@ -6468,10 +6473,14 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                         raise ValueError("The file does not start with a PDF header.")
                     output.write(chunk)
                     remaining -= len(chunk)
-            extractor = pdf_extract.Extractor(directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
-            inspection = extractor.inspect()
+            if confirm:
+                inspection = json.loads(pdf_extract.windows_layout(directory, None))
+                self.server.approved_pdf_id = identifier
+            else:
+                extractor = pdf_extract.Extractor(directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
+                inspection = extractor.inspect()
             uploaded = True
-            self._send_json({"id": identifier, "inspection": inspection})
+            self._send_json({"id": identifier, "inspection": inspection, "layout_only": bool(confirm)})
         except (OSError, ValueError) as error:
             self.close_connection = True
             self._send_json({"error": str(error)}, status=400)
@@ -6610,6 +6619,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "notebooks": notebooks,
                 "remember_projects": self._can_use_project_history(),
                 "pdf_import_available": self._can_use_project_history(),
+                "pdf_layout_only": hasattr(self.server, "confirm_pdf"),
                 "pdf_import_id": THESIS_ROOT.parent.name if (
                     self._can_use_project_history() and THESIS_ROOT.name == "project" and
                     THESIS_ROOT.parent.parent == (_DATA_BASE / "pdf-imports").resolve() and
@@ -7339,17 +7349,26 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     return
                 try:
                     directory = self._pdf_import_directory(str(body.get("id", "")))
+                    windows = hasattr(self.server, "confirm_pdf")
+                    if windows and (route == "/api/pdf_import/convert" or
+                                    directory.name != getattr(self.server, "approved_pdf_id", None)):
+                        self._send_json({"error": "Open and confirm this PDF in Preserve Layout first."}, status=403)
+                        return
                     if route != "/api/pdf_import/convert":
-                        extractor = pdf_extract.Extractor(
-                            directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
                         edits = body.get("edits", [])
-                        if route == "/api/pdf_import/preview":
-                            page = body.get("page")
-                            if type(page) is not int:
-                                raise ValueError("Select a PDF page.")
-                            self._send_json(json.loads(extractor.layout(edits, page=page)))
+                        preview = route == "/api/pdf_import/preview"
+                        page = body.get("page") if preview else None
+                        if preview and type(page) is not int:
+                            raise ValueError("Select a PDF page.")
+                        if windows:
+                            data = pdf_extract.windows_layout(directory, {"page": page, "edits": edits})
                         else:
-                            data = extractor.layout(edits)
+                            extractor = pdf_extract.Extractor(
+                                directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
+                            data = extractor.layout(edits, page=page)
+                        if preview:
+                            self._send_json(json.loads(data))
+                        else:
                             self.send_response(200)
                             self.send_header("Content-Type", "application/pdf")
                             self.send_header("Content-Disposition", 'attachment; filename="edited.pdf"')

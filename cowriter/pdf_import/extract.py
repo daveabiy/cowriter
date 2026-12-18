@@ -64,13 +64,7 @@ class Extractor:
         request = json.dumps({"page": page, "edits": edits}).encode()
         data = self._run("Preserve Layout", argv, mounts=mounts, request=request,
                          max_output=(16 if page is not None else 64) * 1024 * 1024)
-        if not data.startswith(b"%PDF-"):
-            result = json.loads(data)
-            if "error" in result:
-                raise ValueError(result["error"])
-            if page is None:
-                raise ValueError("Unable to export the edited PDF.")
-        return data
+        return layout_result(data, export=page is None)
 
     def _run(self, tool: str, argv: list[str], *, mounts=(), request=None,
              max_output: int = 8 * 1024 * 1024) -> bytes:
@@ -147,3 +141,45 @@ class Extractor:
         if not png.startswith(b"\x89PNG\r\n\x1a\n"):
             raise ValueError(f"Could not preserve the page {page} image.")
         (self.directory / relative_path).write_bytes(png)
+
+
+def layout_result(data, *, export):
+    if not data.startswith(b"%PDF-"):
+        result = json.loads(data)
+        if "error" in result:
+            raise ValueError(result["error"])
+        if export:
+            raise ValueError("Unable to export the edited PDF.")
+    return data
+
+
+def _windows_worker(source, request, output):
+    from .layout import run
+    with output:
+        output.send_bytes(run(source, request))
+
+
+def windows_layout(directory, request):
+    """Run only after native confirmation. Process separation is not a sandbox."""
+    import multiprocessing
+
+    context = multiprocessing.get_context("spawn")
+    reader, writer = context.Pipe(duplex=False)
+    worker = context.Process(target=_windows_worker, args=(directory / "source.pdf", request, writer))
+    export = request is not None and request["page"] is None
+    with reader, writer:
+        worker.start()
+        writer.close()
+        try:
+            if not reader.poll(25):
+                raise ValueError("PDF processing timed out.")
+            data = reader.recv_bytes((64 if export else 16) * 1024 * 1024)
+        except (EOFError, OSError) as error:
+            raise ValueError("The Windows PDF worker failed or exceeded its output limit.") from error
+        finally:
+            worker.join(timeout=1)
+            if worker.is_alive():
+                worker.terminate()
+                worker.join()
+            worker.close()
+    return layout_result(data, export=export)
