@@ -1,6 +1,26 @@
 # Cowriter knowledge graph: implementation plan
 
-**Status: first offline implementation, phases 0–3.** The [feasibility study](graphrag-feasibility.md) records the baseline. The [interactive research example](research-graph.html) is still a fixed-data design prototype. The live application uses a keyboard-accessible branching map of the selected saved manuscript. The design sections below describe targets, not a guarantee that every proposed refinement has shipped.
+**Status: first offline implementation, phases 0–3.** The [feasibility study](graphrag-feasibility.md) records the baseline. The [interactive research example](research-graph.html) remains a fixed-data prototype. The live browser renders a force-directed network from the saved index. The design sections below also describe future work.
+
+![Live network for the four-chapter public demo, showing 40 nodes and the map controls](images/live-knowledge-network.png)
+
+### Live network
+
+1. **Network** starts with up to 24 TeX files per page, adds up to eight cited keys, then fills the remaining space with non-heading passages, prioritizing linked sources. Each view shows at most 40 nodes. File and citation pages count files and keys respectively, not all circles. Select a file or search **Passages** for sources outside the sample.
+2. **Trace claim** shows indexed links between retrieved passages and the path to additional candidates. Solid lines show explicit relationships such as inclusion, containment or a reference. Dashed lines are inferred; dotted lines are candidates. Select a circle to inspect direction, provenance and connected sources. Circle size reflects visible neighbors with extra weight for file hubs, not evidential strength. Red flags conflicting notation.
+3. **Citations** shows up to 24 keys per page and the most frequent citing files that fit, reporting omitted files. Labels use local first-author and year metadata when available, otherwise the key. Isolated keys have no visible use. File-to-key links record mentions, not support or paper-to-paper citations.
+
+Hover or focus a passage for its full source. Drag circles to rearrange, drag the background to pan, or use the toolbar to switch to a list, fit the map, center the selection or zoom. At distant scales, file and selected labels remain visible. Zoom in or use the list to see the rest.
+
+The [renderer](../cowriter/knowledge-network.js) runs 160 stopped simulation ticks and draws straight SVG edges beneath keyboard-accessible buttons. The [local bundle](../cowriter/knowledge-vendor.min.js) includes D3 Force 3.0.0 and Lucide 0.468.0, bundled with esbuild 0.25.12 and upstream notices. Rendering requires no CDN, model or literature service. Restart an older server and reload the browser for the new queries; existing schema-3 indexes need no rebuild for this layout.
+
+### Argument comparison
+
+The graph docks on the right and can expand to full width. Select a file, **Expand file**, then **Expand section** to page through its passages. Each expansion has one parent and up to 39 children. Headings are grouped by position, not title. A cross-section edge represents an indexed link between members of the two groups. Hover or focus a passage for typeset text and equations, or expand **Exact source**.
+
+From Explain choose **Compare with GraphRAG**, or choose **Argument** in the graph. The first passage is the saved anchor. Leave the question empty to ask the model to propose and answer one question per arm. For a controlled same-question comparison, type a shared question instead. **Preview comparison** is local. Both arms use the same instructions and 4,096-byte source-record ceiling. Passage only uses the anchor alone; GraphRAG adds compatible trace excerpts. The exact outbound payload uses aliases; the file and line mapping stays local. Review the text itself for identifying details.
+
+Each **Generate argument** is a separate confirmed request to the displayed destination. The reader shows provisional interpretations, source roles and a limiting-case check. For two supplied affine estimates of a known target, the browser computes the estimates and absolute errors locally from numeric coefficients. It never executes model code. Results are temporary and are not inserted into the manuscript or added to the index. A preview change requires fresh confirmation. ChatGPT plan usage has no enforced output cap.
 
 ### Try the current implementation
 
@@ -22,7 +42,7 @@ Static extraction does not execute TeX. Review coverage warnings and check macro
 
 **Decision: retain the hybrid for local exploration; do not yet replace Context or Review.** On four fixed selections the hybrid ranked required evidence earlier than keyword search alone at 2,048 bytes. Graph paths alone did not recover unlinked evidence. Neither the graph nor a shared citation establishes scientific support.
 
-Run `.venv/bin/python scripts/evaluate_retrieval.py` from the repository root. The [offline evaluator](../scripts/evaluate_retrieval.py) emits JSON with ordered IDs, source locations, required IDs, missing roles, budget exclusions and actual bytes for 72 packets. It uses temporary demo copies and one synthetic case. No model, remote metadata or private project is needed.
+Run `.venv/bin/python scripts/evaluate_retrieval.py` from the repository root. The [offline evaluator](../scripts/evaluate_retrieval.py) emits JSON with ordered IDs, source locations, required IDs, missing roles, budget exclusions and actual bytes for 96 packets, including separate prioritized and formula-aware arms. It uses temporary demo copies and one synthetic case. No model, remote metadata or private project is needed.
 
 | Ranking | 1,024 bytes | 2,048 bytes | 4,096 bytes | Caveats at 2,048 | Complete cases at 2,048 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -32,6 +52,8 @@ Run `.venv/bin/python scripts/evaluate_retrieval.py` from the repository root. T
 | Keyword ranking | 5/11 | 7/11 | 10/11 | 3/4 | 1/4 |
 | Two-hop paths only | 2/11 | 3/11 | 3/11 | 1/4 | 0/4 |
 | Hybrid claim trace | 5/11 | 9/11 | 11/11 | 4/4 | 2/4 |
+| Prioritized hybrid | 5/11 | 11/11 | 11/11 | 4/4 | 4/4 |
+| Formula-aware hybrid | 5/11 | 11/11 | 11/11 | 4/4 | 4/4 |
 
 **Scoring.** Count required passage IDs, not mentions or links. The research anchor already contains one caveat, so the hybrid recovered 8/10 additional targets at 2,048 bytes, Context 4/10 and Review 1/10. These are equal ceilings, not equal spend. Each ranking starts with the same saved paragraph and uses the same root files. Context runs in Zoomed mode with full matches mapped to passages; Review uses `trace_packets` with a 12,000 native input ceiling and its four-pair limit. The evaluator checks native Review evidence and allowed IDs, then repacks all methods identically. Paths retain only connected non-candidate branches of `check_claim`. Keyword uses the engine's lexical ranker. Each compact UTF-8 JSON array includes IDs, files, line bounds and full text, deduplicated in order. Skip whole passages that do not fit and continue. This compares retrieval, not actual prompts, billed tokens or latency.
 
@@ -45,6 +67,39 @@ Run `.venv/bin/python scripts/evaluate_retrieval.py` from the repository root. T
 Both peak packets could have fit all required sources. At 2,048 bytes the hybrid missed two targets in packing, whereas Context and Review never proposed six and nine respectively. At 4,096 bytes the hybrid included two table/figure pairs across the four selections. A repeated display receives no extra credit. Context, keyword and hybrid all included the synthetic distractor at every cap. This is exposure to irrelevant evidence, not a measured false-support claim. At 1,024 bytes none of the three public selections could fit all required sources.
 
 The two peak selections share a manuscript and are not independent trials. These examples motivated the graph design; they are not a held-out evaluation. Human verification time, false scientific assertions, question novelty and answer quality remain unmeasured. Follow the [review protocol](scientific-review-evaluation.md) separately for those outcomes.
+
+### Evidence selection and holdouts
+
+The offline `knowledge.select_evidence` function accepts ordered claim-trace candidates and a UTF-8 byte ceiling. It keeps the anchor, protects direct explicit links, then favors new counterevidence, local qualifications and uncovered calculations, assumptions or measurements. These are heuristic cues, not scientific judgments. Exact text is deduplicated within a file and section. A grouped figure is normally omitted when its linked table fits, except when the figure contains a counterevidence cue. A reference does not prove that all data are repeated. The original graph remains available. Returned roles, redundant IDs and over-budget IDs are separate from the measured evidence array. The optional argument comparison uses this selector.
+
+At 2,048 bytes per case, both peak cases now fit and the late qualification remains. Aggregate packet size rose from 5,825 to 6,401 bytes for the two extra hits. At 4,096 bytes, the same 11 targets took 9,682 instead of 11,008 bytes, with zero instead of two table/figure pairs. The shared-citation distractor still appears.
+
+Run `.venv/bin/python scripts/evaluate_retrieval.py --holdout` for 48 separate packets. The [scaling example](../demo/examples/advanced/sections/theory.tex) requires the premise and proof (one passage), the zero-scale boundary and the numerical table. It has one coverage warning: the extractor interprets a literal input inside a verbatim example. The synthetic transit-time case requires an assumption, arithmetic, a table and a contrary winter observation. Neither case was used to design the initial selector. Both informed the new candidate generator, so they are now regression cases, not independent validation.
+
+| Ranking | 1,024 bytes | 2,048 bytes | 4,096 bytes |
+| --- | ---: | ---: | ---: |
+| Selection alone | 0/7 | 0/7 | 0/7 |
+| Context | 2/7 | 2/7 | 2/7 |
+| Review | 1/7 | 1/7 | 1/7 |
+| Keyword | 2/7 | 5/7 | 6/7 |
+| Paths | 1/7 | 1/7 | 1/7 |
+| Hybrid | 2/7 | 5/7 | 5/7 |
+| Prioritized hybrid | 3/7 | 5/7 | 5/7 |
+| Formula-aware hybrid | 5/7 | 7/7 | 7/7 |
+
+The original selector recovered one more passage at the smallest cap. At 2,048 bytes, it retained five targets while using 3,072 instead of 3,244 bytes across both packets. Neither the zero-scale boundary nor the transit calculation reached the original hybrid candidate list, even at the largest budget.
+
+### Formula-aware candidates
+
+Choose **Refresh** on older indexes to update the notation inventory. **Trace claim** uses the candidate generator locally. The evaluator's `formula` arm uses that generator with the same selector and caps as `prioritized`; the earlier arms leave expansion off. The optional GraphRAG argument arm uses those candidates. Standard Explain, Discuss and Review requests are unchanged.
+
+- The index retains case-sensitive math symbols, subscripts, command names and definition sites from the review parser. A nearer section definition shadows an ancestor. Conflicting definitions at the same depth do not establish a binding. An ordinary text match may still appear separately.
+- A trace considers up to four notation seeds and adds up to five unlinked formula candidates within the 40-node limit. Same-section mathematical notation or two shared prose terms can surface a calculation. A common unambiguous definition can connect a parent and a child section. Across a direct file include, a shared command and at least two compatible symbols are required for a notation match. No macros are executed or assumed equivalent.
+- The scaling proof now leads to the piecewise boundary expression via common notation. The transit calculation matches on same-section prose even though the arithmetic has no named variables. Both are candidates, not evidence of correctness. At 2,048 bytes the two packets contained all seven targets in 3,160 bytes combined. At 1,024 bytes the scaling proof and table did not fit. The shared-citation distractor in the original suite remains unresolved.
+
+On a separate 100-file synthetic workload with 5,000 passages (4,999 with math), publication took 0.68 s and one-file refresh 0.72 s. Twenty local trace calls including snapshot load and freshness checks measured 92 ms median and 116 ms nearest-rank p95, with at most 13 returned nodes. This is not a direct comparison with the earlier prose workload.
+
+For a separate structural check, run `.venv/bin/python scripts/evaluate_retrieval.py --local-file PATH` on a saved TeX file. Only that file is copied to an isolated temporary directory. Output is aggregate counts, not manuscript text, paths or IDs. Each paragraph is an anchor. Targets are distinct other passages with uniquely defined local labels referenced by that anchor. An anchor too large to fit is reported and excluded equally for every ranking. External dependencies are not resolved. This measures local reference retention, not scientific recall.
 
 **First release goal:** A writer opens a manuscript, chooses **Context > Knowledge graph > Build knowledge graph**, and follows a claim to the original passages that explain it. No terminal, package installation, account or internet connection is required for a user already running Cowriter. Building is a deliberate action. Opening a project, visiting Context, searching or asking a question must not trigger a build, a literature search or a model call.
 
@@ -207,4 +262,28 @@ Ship the browser action with the first usable indexer. The CLI alone is an engin
 - **Performance:** record baseline machine, fixture size, cold build, one-file refresh, warm query median and p95, memory, idle CPU and visible nodes. Start with a synthetic 100-file, 5,000-block project. Provisional targets: first progress within one second, warm local query p95 below 300 ms, at most 40 visible nodes before expansion and no idle polling. Publish measured results before setting build-time guarantees.
 - **Scientific utility:** compare selection only, current trace, keyword search, graph paths and the hybrid under equal budgets. Record required-source recall, caveat retention, false support, duplicate evidence and time to verify. Compare review prompts separately with identical evidence using the [review protocol](scientific-review-evaluation.md). No live inference is needed for retrieval acceptance.
 
-**Next evaluation:** compare an evidence packer that prioritizes calculations and measurements over repeated displays and unrelated lexical matches. Require both peak cases to fit at 2,048 bytes without losing the late qualification, and test on new held-out manuscripts before enabling AI integration.
+### Frozen mathematical retrieval audit
+
+**Decision: hold AI integration.** Run `.venv/bin/python scripts/evaluate_math.py` for the [fixed synthetic challenge](../scripts/evaluate_math.py). Six anchors across five new sections cover parent and child meanings, case, subscripts, a within-section redefinition, ambiguous definitions and an inherited Greek symbol. The expected and incompatible passages were specified before scoring. The graph and review parser were not tuned during this evaluation. These are authored controls, not independent human ratings.
+
+| Ranking | Required passages recovered | Incompatible passages included (of 15) |
+| --- | ---: | ---: |
+| Context | 3/6 | 1 |
+| Review | 4/6 | 1 |
+| Keyword | 4/6 | 6 |
+| Prioritized hybrid | 6/6 | 6 |
+| Formula-aware hybrid | 6/6 | 6 |
+
+Counts were the same at 1,024, 2,048 and 4,096 bytes. The six required passages comprise five definitions and one calculation. The ambiguous anchor has no required source. An incompatible passage in the packet is exposure, not necessarily a claimed binding. For the formula-aware arm, four of five direct notation links went to expected passages and one linked the wrong meaning. The second clock reintroduced a symbol with `let ... be` inside the same section. The trace linked to the earlier clock's definition even though the packet contained the correct passage. This also occurred without formula expansion. Do not pool repeated budgets as independent trials.
+
+For an aggregate-only local audit, pass a directory as the sole argument. The evaluator copies direct, non-symlink TeX files under anonymous names into one temporary document and blocks network connections. It does not reproduce original inclusion order, external dependencies or the full document's scope. It independently scans literal references and simple definition phrases in saved passage spans. It scores uniquely resolved other passages and flags competing definitions in other scopes. Complex TeX and implicit redefinitions may escape these checks. A lack of competing definitions or direct links does not establish correctness. Check oversized anchors, warnings, candidate misses, suppressed duplicates and budget exclusions separately. The last three count distinct source IDs, since reference and definition targets may overlap.
+
+### Position-aware retrieval
+
+The frozen table above is historical. Refresh older snapshots to build schema 3. Within the nearest applicable heading, the parser checks the source line and math offset at each use. Explicit `let ... be`, `now denotes`, `now means`, `now represents` and `is redefined as` declarations start a new binding. Multiple ordinary definitions remain ambiguous. A later declaration does not retroactively change an earlier equation. Conflicting bindings block inferred formula matches. The prioritized selector reports incompatible suggestions separately and omits them, while explicit references remain available for comparison.
+
+Prioritized packets keep the anchor intact. For secondary mathematical passages the selector tries a contiguous source excerpt covering the math, labels and detected qualifications. It includes absolute character offsets (zero-based, end exclusive in normalized saved text) and one-based line bounds only when the new record costs fewer UTF-8 bytes. Comments and macro definitions trigger full-text fallback. This heuristic cannot guarantee that every scientific condition has been recognized.
+
+On the same six control anchors, the formula-aware arm retained 6/6 required passages, matched 5/5 direct links and included no labeled incompatible passages at each cap. These are now regression cases, not an independent estimate of error. The excerpt test separately checks exact source slices, a retained qualification and a 650-byte packet that otherwise fits only the anchor.
+
+**Next evaluation:** independently annotate new cases with local rebinding, ambiguous notation and conditions outside the equation sentence. Compare excerpt meaning as well as passage IDs before enabling automatic AI integration.

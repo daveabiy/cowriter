@@ -345,6 +345,7 @@ const Explain = (() => {
     if (item.placement) element('Status').append(` Suggested insertion after ${item.placement.file}:${item.placement.end_line} (${item.placement.section}, saved revision). Review the answer before adding it to your manuscript.`);
     controls(); await Promise.all([render(item.content,version),topics()]);
   }
+  element('Argument').onclick = () => CowriterKnowledge.explain(source(),element('Question').value);
   async function generate() {
     if (preview?.existing) return read(preview.existing);
     if (selected?.status==='completed' && !element('Question').value.trim()) return;

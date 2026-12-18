@@ -21,7 +21,7 @@ from parser.resolver import INCLUDE_COMMANDS, BIB_COMMANDS, resolve_include_path
 from parser.tokenizer import extract_macro_call, is_escaped, split_comment
 
 
-SCHEMA = 1
+SCHEMA = 3
 COMMANDS = set(INCLUDE_COMMANDS + BIB_COMMANDS) | CITE_COMMANDS | REF_COMMANDS | {'label', 'bibitem', 'nocite'}
 
 
@@ -165,9 +165,32 @@ def build(project, root, progress=lambda stage, count: None):
             warnings.append(('Duplicate label: ' if labels[key] else 'Unresolved reference: ') + key)
     nodes = [{field: item[field] for field in ('id', 'file', 'line', 'start', 'end', 'end_line', 'kind',
               'text', 'section', 'section_path', 'summary', 'scope_headings')} for item in indexed]
+    review = manuscript_review.build(indexed)
+    notation = {}
+    for fact in review['facts']:
+        if fact['kind'] not in ('equation', 'variable'):
+            continue
+        ident = fact['source']['node']
+        entry = notation.setdefault(ident, dict(symbols=[], commands=[], definitions=[], bindings={}, formula=False))
+        if fact['kind'] == 'variable':
+            entry['definitions'].append(fact['symbol'])
+        else:
+            for symbol in fact['symbols']:
+                target = fact['bindings'].get(symbol, '')
+                if entry['bindings'].setdefault(symbol, target) != target:
+                    entry['bindings'][symbol] = None
+            entry['symbols'].extend(fact['symbols'])
+            entry['commands'].extend(fact['opaque_commands'])
+            if re.search(r'[=<>]|\\(?:leq?|geq?|approx|sim|propto|equiv|begin|frac)\b', fact['latex']):
+                entry['formula'] = True
+    for entry in notation.values():
+        for key in ('symbols', 'commands'):
+            entry[key] = sorted(set(entry[key]))
     edges = []
-    for link in manuscript_review.build(indexed)['links']:
+    for link in review['links']:
         source, target = link['from']['node'], link['to']['node']
+        if link['kind'] == 'defines' and notation[source]['bindings'].get(link['topic']) != target:
+            continue
         if source != target and ('label' not in link or len(labels[link['label']]) == 1):
             edges.append(dict(source=source, target=target, relation=link['kind'], basis=link['confidence'],
                               label=link.get('label', '')))
@@ -175,7 +198,7 @@ def build(project, root, progress=lambda stage, count: None):
                     inputs=inputs, files=files, includes=includes, warnings=warnings)
     revision = digest(json.dumps(manifest, sort_keys=True).encode())
     return dict(**manifest, revision=revision, audit=audit, labels=dict(labels), refs=dict(refs),
-                nodes=nodes, edges=edges)
+                nodes=nodes, edges=edges, notation=notation)
 
 
 def ranked(nodes, text):
@@ -198,13 +221,191 @@ def ranked(nodes, text):
         database.close()
 
 
-def query(graph, intent, *, anchor='', terms='', offset=0, file='', line=0):
+def _conflicts(left, right):
+    first, second = left.get('bindings', {}), right.get('bindings', {})
+    return any(first[key] is None or first[key] != second[key] for key in first.keys() & second.keys())
+
+
+def _formula_candidates(graph, by_id, selected, found, add):
+    notation = graph.get('notation', {})
+    anchor = notation.get(selected['id'], {})
+    includes = {(site['file'], site['target']) for site in graph['includes'] if site['target']}
+    scope = selected['section_path']
+    seeds = [item for item in found.values() if item['id'] in notation and
+             (item['id'] == selected['id'] or item['basis'] == 'explicit' or
+              (item['section_path'] == scope and notation[item['id']]['formula']))
+             and item['kind'] not in ('figure', 'table') and not _conflicts(anchor, notation[item['id']])][:4]
+
+    def words(text):
+        prose = manuscript_review.MATH.sub(' ', text)
+        return set(re.findall(r'\b[a-z]{4,}\b', re.sub(r'\\[a-zA-Z]+(?:\{[^{}]*\})?', ' ', prose).lower())) - manuscript_review.STOP
+
+    terms = words(selected['text'])
+    ranked_formulas = []
+    for ident, entry in notation.items():
+        node = by_id[ident]
+        if not entry['formula'] or node['kind'] in ('figure', 'table') or ident == selected['id'] or _conflicts(anchor, entry):
+            continue
+        score, parent, reason = 0, selected['id'], ''
+        for seed in seeds:
+            if seed['id'] == ident:
+                continue
+            origin = notation[seed['id']]
+            if _conflicts(origin, entry):
+                continue
+            common = sorted(origin['bindings'].keys() & entry['bindings'].keys())
+            inherited = [symbol for symbol in common if origin['bindings'][symbol]]
+            macro = sorted(set(origin['commands']).intersection(entry['commands']))
+            linked = (seed['file'], node['file']) in includes or (node['file'], seed['file']) in includes
+            if inherited and (seed['section_path'] == node['section_path'][:len(seed['section_path'])] or
+                              node['section_path'] == seed['section_path'][:len(node['section_path'])]):
+                strength = 6 + len(inherited)
+                explanation = 'Shared definition in formula: ' + ', '.join(inherited[:4])
+            elif common and seed['section_path'] == node['section_path']:
+                strength = 4 + len(common)
+                explanation = 'Same-scope formula: ' + ', '.join(common[:4])
+            elif linked and macro and len(common) >= 2:
+                strength = 4
+                explanation = 'Related formula across include: ' + macro[0] + ' and ' + ', '.join(common[:4])
+            else:
+                continue
+            if strength > score:
+                score, parent, reason = strength, seed['id'], explanation
+        if not score and node['section_path'] == scope:
+            overlap = sorted(terms & words(node['text']))
+            if len(overlap) >= 2:
+                score, reason = 2, 'Same-section formula: ' + ', '.join(overlap[:4])
+        if score and ident not in found:
+            ranked_formulas.append((score, ident, parent, reason))
+    connected = {seed['id'] for seed in seeds}
+    for _, ident, parent, reason in sorted(ranked_formulas, key=lambda item: -item[0])[:5]:
+        add(by_id[ident], reason, 'candidate', parent)
+        connected.add(ident)
+    for item in list(found.values()):
+        if item['id'] not in connected:
+            continue
+        for symbol, target in notation[item['id']]['bindings'].items():
+            if target and target != item['id']:
+                add(by_id[target], 'Scoped definition: ' + symbol, 'inferred', item['id'])
+
+
+def _citation_node(row):
+    label = row['key']
+    entries = []
+    for entry in row['entries']:
+        fields = parse_bibtex(entry['text']).get(row['key'], {})
+        entries.append(dict(entry, title=fields.get('title', ''), author=fields.get('author', ''),
+                            venue=fields.get('journal') or fields.get('booktitle', ''), year=fields.get('year', '')))
+    if len(entries) == 1:
+        fields = entries[0]
+        author = fields.get('author', '').split(' and ')[0].strip()
+        year = fields.get('year', '').strip()
+        if author and re.fullmatch(r'\d{4}', year):
+            family = author.split(',')[0] if ',' in author else author.split()[-1]
+            if family and not re.search(r'[{}\\]', family):
+                label = f'{family}, {year}'
+    return dict(row, id='cite:' + row['key'], kind='citation', label=label, entries=entries)
+
+
+def _expanded_network(graph, file, anchor, offset):
+    if file not in graph['files']:
+        raise ValueError('Unknown indexed file.')
+    groups = {}
+    owners = {}
+    for node in graph['nodes']:
+        if node['file'] != file:
+            continue
+        if not groups or node['kind'] == 'heading':
+            cluster = 'section:' + node['id']
+            groups[cluster] = []
+        groups[cluster].append(node)
+        owners[node['id']] = cluster
+    hub = dict(id='file:' + file, file=file, kind='file', title='', count=len(owners))
+    if anchor and anchor not in groups:
+        raise ValueError('Unknown indexed section.')
+    clusters = []
+    for ident, members in groups.items():
+        first = members[0]
+        clusters.append(dict(id=ident, file=file, kind='cluster', title=first['section'] or 'Opening',
+                             line=first['line'], end_line=members[-1]['end_line'], count=len(members)))
+    if anchor:
+        hub = next(item for item in clusters if item['id'] == anchor)
+        children = groups[anchor]
+    else:
+        children = clusters
+    shown = children[offset:offset + 39]
+    ids = {item['id'] for item in shown}
+    edges = [dict(source=hub['id'], target=item['id'], relation='contains', basis='explicit') for item in shown]
+    seen = set()
+    for edge in graph['edges']:
+        source, target = edge['source'], edge['target']
+        if not anchor:
+            source, target = owners.get(source), owners.get(target)
+        if source == target or source not in ids or target not in ids:
+            continue
+        key = (source, target, edge['relation'], edge['basis'])
+        if key not in seen:
+            seen.add(key)
+            edges.append(dict(source=source, target=target, relation=edge['relation'], basis=edge['basis']))
+    return dict(items=[hub, *shown], edges=edges, total=len(children), offset=offset, limit=39,
+                revision=graph['revision'])
+
+
+def _network(graph, offset):
+    files = {name: dict(id='file:' + name, file=name, kind='file', count=0, title='') for name in graph['files']}
+    linked = {edge[key] for edge in graph['edges'] for key in ('source', 'target')}
+    for node in graph['nodes']:
+        hub = files[node['file']]
+        hub['count'] += 1
+        if not hub['title'] and node['kind'] == 'heading':
+            hub['title'] = node['section'][:80]
+    hubs = list(files.values())[offset:offset+24]
+    visible = {hub['file'] for hub in hubs}
+    items = list(hubs)
+    edges = []
+    for site in graph['includes']:
+        if site['file'] in visible and site['target'] in visible:
+            edges.append(dict(source=files[site['file']]['id'], target=files[site['target']]['id'],
+                              relation='includes', basis='explicit'))
+    for row in graph['audit']:
+        if len(items) >= min(40, len(hubs) + 8):
+            break
+        cited = sorted({site['file'] for site in row['uses']} & visible)
+        if cited:
+            citation = _citation_node(row)
+            items.append(citation)
+            edges.extend(dict(source=files[name]['id'], target=citation['id'], relation='cites', basis='explicit') for name in cited)
+    passages = [node for node in graph['nodes'] if node['file'] in visible and node['kind'] != 'heading']
+    passages.sort(key=lambda node: node['id'] not in linked)
+    shown = passages[:40-len(items)]
+    items.extend(shown)
+    ids = {item['id'] for item in items}
+    edges.extend(dict(source=files[node['file']]['id'], target=node['id'], relation='contains', basis='explicit')
+                 for node in shown)
+    edges.extend(edge for edge in graph['edges'] if edge['source'] in ids and edge['target'] in ids)
+    return dict(items=items, edges=edges, total=len(files), offset=offset, limit=24, revision=graph['revision'])
+
+
+def query(graph, intent, *, anchor='', terms='', offset=0, file='', line=0, formulas=True):
     if not isinstance(terms, str) or len(terms) > 512 or not isinstance(offset, int) or offset < 0:
         raise ValueError('Invalid search or page.')
+    if intent == 'network':
+        if file:
+            return _expanded_network(graph, file, anchor, offset)
+        return _network(graph, offset)
     nodes = graph['nodes']
     by_id = {node['id']: node for node in nodes}
     edges = graph['edges']
     results = []
+    if intent == 'citation_network':
+        rows = [row for row in graph['audit'] if terms.casefold() in row['key'].casefold()]
+        items = [_citation_node(row) for row in rows[offset:offset+24]]
+        sites = Counter(site['file'] for row in items for site in row['uses'])
+        hubs = [dict(id='file:' + name, file=name, kind='file', title='') for name, count in sites.most_common(40-len(items))]
+        edges = [dict(source=hub['id'], target=row['id'], relation='cites', basis='explicit')
+                 for row in items for hub in hubs if any(site['file'] == hub['file'] for site in row['uses'])]
+        return dict(items=items+hubs, edges=edges, total=len(rows), offset=offset, limit=24, revision=graph['revision'],
+                    omitted_files=len(sites)-len(hubs))
     if intent == 'citation_audit':
         results = [row for row in graph['audit'] if terms.lower() in row['key'].lower()]
     elif intent == 'overview':
@@ -260,11 +461,124 @@ def query(graph, intent, *, anchor='', terms='', offset=0, file='', line=0):
                     found[source['id']]['grouped'] = True
             elif source in matches[:7] and target['kind'] in ('equation', 'table'):
                 add(target, 'Reference: ' + edge['label'], 'explicit', source['id'])
+        if formulas and graph['schema'] == SCHEMA:
+            _formula_candidates(graph, by_id, selected, found, add)
+        notation = graph.get('notation', {})
+        for item in found.values():
+            if item['id'] != selected['id'] and _conflicts(notation.get(selected['id'], {}), notation.get(item['id'], {})):
+                item['incompatible'] = True
         results = list(found.values())
     else:
         raise ValueError('Unknown knowledge query.')
     page = results[offset:offset + 40]
-    return dict(items=page, total=len(results), offset=offset, revision=graph['revision'])
+    result = dict(items=page, total=len(results), offset=offset, revision=graph['revision'])
+    if intent == 'check_claim':
+        visible = {item['id']: item for item in page}
+        links = [dict(edge) for edge in edges if edge['source'] in visible and edge['target'] in visible]
+        pairs = {(edge['source'], edge['target']) for edge in links}
+        for item in page:
+            parent, child = item['parent'], item['id']
+            if parent not in visible or (parent, child) in pairs or (item['grouped'] and (child, parent) in pairs):
+                continue
+            links.append(dict(source=parent, target=child, relation=item['reason'], basis=item['basis']))
+        for link in links:
+            if any(visible[link[end]].get('incompatible') for end in ('source', 'target')):
+                link['incompatible'] = True
+        result['edges'] = links
+    return result
+
+
+def evidence_roles(node):
+    text = node['text']
+    roles = set()
+    if node['kind'] == 'equation' or re.search(r'\\begin\{(?:equation|align|gather)|\$[^$]*=|\\\[[\s\S]*?=', text):
+        roles.add('calculation')
+    if node['kind'] == 'table' or re.search(r'\b(?:measured|observed|recorded|detected|reported)\b[^.]{0,100}\d', text, re.I):
+        roles.add('measurement')
+    if re.search(r'\b(?:assum\w*|provided that|conditional on|requires?|only if|only when|suppose|we set|held constant)\b', text, re.I):
+        roles.add('assumption')
+    if re.search(r'\b(?:however|cannot|failed|fails?|contrary|except|unless|limitation\w*|insufficient|without|'
+                 r'(?:did|does|do|was|were|is|are|could) not|no (?:evidence|estimate|effect|difference|reference))\b', text, re.I):
+        roles.add('counterevidence')
+    return roles
+
+
+def packet_size(packet):
+    return len(json.dumps(packet, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+
+
+def _evidence_record(node, shorten):
+    record = {key: node[key] for key in ('id', 'file', 'line', 'end_line', 'text')}
+    text = node['text']
+    if not shorten or node['kind'] not in ('paragraph', 'equation') or 'start' not in node or '%' in text:
+        return record
+    math = list(manuscript_review.MATH.finditer(text))
+    if not math or manuscript_review.MACRO_DEFINITION.search(text):
+        return record
+    masked = manuscript_review.MATH.sub(lambda match: 'M' + ' ' * (len(match[0]) - 1), text)
+    boundaries = [0, *(match.end() for match in re.finditer(r'(?<=[.!?])\s+(?=[A-Z\\])', masked)), len(text)]
+    spans = []
+    for start, end in zip(boundaries, boundaries[1:]):
+        sentence = text[start:end].rstrip()
+        if (start <= math[-1].start() and end > math[0].start() or r'\label' in sentence or
+                evidence_roles({'kind': 'paragraph', 'text': sentence}) or
+                re.search(r'\b(?:if|when|where|provided|valid|subject to|only|but|except|limited)\b', sentence, re.I)):
+            spans.append((start, start + len(sentence)))
+    start, end = spans[0][0], spans[-1][1]
+    excerpt = dict(record, text=text[start:end], start=node['start'] + start, end=node['start'] + end,
+                   line=node['line'] + text.count('\n', 0, start), end_line=node['line'] + text.count('\n', 0, end))
+    return excerpt if packet_size(excerpt) < packet_size(record) else record
+
+
+def select_evidence(candidates, limit, *, prioritize=True):
+    if not candidates or not isinstance(limit, int) or limit < 1:
+        raise ValueError('Choose an anchor and a positive byte budget.')
+    remaining = {}
+    for node in candidates:
+        remaining.setdefault(node['id'], node)
+    order = list(remaining)
+    roles = {ident: evidence_roles(node) for ident, node in remaining.items()} if prioritize else {}
+    covered, included, texts = set(), set(), set()
+    packet, excluded, redundant, incompatible = [], [], [], []
+    used = packet_size([])
+
+    def priority(ident):
+        node = remaining[ident]
+        if node.get('basis') == 'explicit' and node.get('parent') == candidates[0]['id'] and not node.get('grouped'):
+            return (2,)
+        new = roles[ident] - covered
+        return (not node.get('grouped'), 'counterevidence' in new,
+                bool(new) or node.get('reason') == 'Nearby qualification to check',
+                node.get('basis') == 'explicit', len(new), bool(roles[ident]), node.get('basis') == 'inferred')
+
+    while order:
+        ident = max(order, key=priority) if prioritize and packet else order[0]
+        order.remove(ident)
+        node = remaining[ident]
+        if prioritize and packet and node.get('incompatible') and node.get('basis') != 'explicit':
+            incompatible.append(ident)
+            continue
+        scoped_text = (node['file'], tuple(node.get('section_path', ())), node['text'])
+        if prioritize and (scoped_text in texts or
+                           (node.get('grouped') and node.get('parent') in included and
+                            'counterevidence' not in roles[ident])):
+            redundant.append(ident)
+            continue
+        record = _evidence_record(node, prioritize and bool(packet))
+        cost = packet_size(record) + bool(packet)
+        if used + cost > limit:
+            if not packet:
+                raise ValueError('Budget cannot accommodate the anchor')
+            excluded.append(ident)
+            continue
+        packet.append(record)
+        used += cost
+        included.add(ident)
+        if prioritize:
+            texts.add(scoped_text)
+            covered.update(roles[ident])
+    return dict(packet=packet, used=used, excluded=excluded, redundant=redundant, incompatible=incompatible,
+                roles={ident: sorted(values) for ident, values in roles.items()})
 
 
 class Cancelled(Exception):
@@ -289,7 +603,16 @@ def current(project, graph):
 
 
 def summary(graph):
+    definitions = defaultdict(set)
+    for node in graph['nodes']:
+        if r'\newcommand' not in node['text']:
+            continue
+        for match in re.finditer(r'(?m)^\s*\\newcommand\s*\{(\\[A-Za-z]+)\}(?:\[[1-9]\])?\s*\{((?:[^{}\n]|\{[^{}\n]*\})+)\}\s*$', node['text']):
+            if len(match[2]) <= 256:
+                definitions[match[1]].add(match[2])
+    macros = {key: next(iter(values)) for key, values in definitions.items() if len(values) == 1}
     return {key: graph[key] for key in ('project', 'root', 'revision', 'files', 'warnings', 'built')} | {
+        'macros': dict(list(macros.items())[:128]),
         'passages': len(graph['nodes']), 'links': len(graph['edges']),
         'includes': [dict(file=site['file'], target=site['target']) for site in graph['includes']],
         'citations': dict(Counter(row['status'] for row in graph['audit'])),
@@ -332,7 +655,9 @@ class Store:
             raise ValueError('Unreadable index. Rebuild from saved files.') from None
         fields = {'inputs': dict, 'files': list, 'warnings': list, 'nodes': list, 'edges': list,
                   'audit': list, 'includes': list, 'revision': str, 'built': int}
-        if not isinstance(graph, dict) or graph.get('schema') != SCHEMA or any(
+        if isinstance(graph, dict) and graph.get('schema') == SCHEMA:
+            fields['notation'] = dict
+        if not isinstance(graph, dict) or graph.get('schema') not in (1, 2, SCHEMA) or any(
                 not isinstance(graph.get(key), kind) for key, kind in fields.items()):
             raise ValueError('Incompatible index. Rebuild from saved files.')
         if graph.get('project') != project_id(self.project) or graph.get('root') != self.root:

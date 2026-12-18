@@ -1,9 +1,11 @@
 #knowledge {
-  width:min(1120px,94vw); max-width:96vw; max-height:90dvh; overflow:auto; padding:20px;
-  box-sizing:border-box; border:1px solid var(--border); border-radius:8px;
+  position:fixed; inset:0 0 0 auto; margin:0; width:max(520px,var(--pane-width,55vw)); max-width:100vw; height:100dvh; max-height:100dvh; overflow:auto; padding:16px;
+  box-sizing:border-box; border:none; border-left:1px solid var(--border); border-radius:0; container:knowledge / inline-size;
   color:var(--text); background:var(--card); font-size:14px; line-height:1.5; overflow-wrap:anywhere;
 }
-#knowledge::backdrop {background:#122c3077}
+#knowledge.kgFull {width:100vw}
+#knowledge::backdrop {background:#122c301a}
+#kgExpand svg {display:block; width:16px; height:16px}
 #knowledge [hidden], #kgReturn[hidden] {display:none!important}
 #knowledge h2, #knowledge h3 {margin:0; font-family:Lora, Georgia, serif; color:var(--text)}
 #knowledge h2 {font-size:22px; flex:1}
@@ -15,12 +17,77 @@
 #kgRoot {flex:1 1 170px}
 #kgSearch {margin-left:auto; padding:7px; border:1px solid var(--border); border-radius:5px; color:inherit; background:var(--card)}
 #kgViews {margin-top:16px; padding:12px 0; border-block:1px solid var(--border)}
+#kgChapters {display:flex; overflow-x:auto; padding:0 0 10px; gap:5px}
+#kgChapters:empty {display:none}
+#knowledge .kgChapter {flex:none; max-width:190px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; background:none; border:none; box-shadow:none; font-size:12px; color:var(--muted); padding:5px 9px}
+#knowledge .kgChapter:hover {background:var(--subtle)}
 #kgStatus:empty {margin:0}
+#kgCoverage {display:flex; flex-wrap:wrap; align-items:center; gap:0 12px}
+#kgCoverage details {width:100%}
 #kgDraft {margin:12px 0; padding:12px; background:var(--subtle)}
-#kgPanels {display:grid; grid-template-columns:minmax(0, 1fr) minmax(0,1fr); gap:18px}
+#kgPanels {display:grid; grid-template-columns:minmax(0, 2fr) minmax(0,3fr); gap:18px}
+#kgPanels:not([data-view="Passages"]) {grid-template-columns:minmax(0,1fr) clamp(320px,37%,600px); gap:18px}
+#kgPanels:not([data-view="Passages"]) #kgMap {max-height:none; padding:0; background:none; overflow:visible; scrollbar-gutter:auto}
+#kgPanels:not([data-view="Passages"]) #kgDetail {border-left:1px solid var(--border); padding-left:16px; max-height:54dvh}
+#kgDetail .kgConnection {display:block; width:100%; text-align:left; padding:7px 0; border:0; border-radius:0; border-bottom:1px solid var(--border); box-shadow:none; margin:0}
+#kgDetail button+h3 {margin-top:20px}
+#kgMap .kgLegend {display:flex; align-items:center; gap:6px 14px; flex-wrap:wrap; color:var(--muted); font-size:12px; padding-bottom:6px}
+.kgLegend span::before {content:''; background:var(--tone,#7545d6); display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px}
+.kgLegend span[data-basis]::before {width:18px; height:0; border-top:2px dashed #bc7623; border-radius:0; vertical-align:middle; background:none}
+.kgLegend span[data-basis=explicit]::before {border-top:2px solid var(--muted)}
+.kgLegend span[data-basis=candidate]::before {border-top:2px dotted var(--muted)}
+#knowledge .kgLegend small {margin-left:auto}
 #kgMap, #kgDetail {max-height:50dvh; overflow:auto; padding:8px; scrollbar-gutter:stable}
 #kgMap {background:radial-gradient(var(--border) .8px, transparent .9px) 0 0/16px 16px}
 #kgMap :is(ol,ul) {margin:0; padding:0; list-style:none}
+.kgArgumentGraph {position:relative; isolation:isolate; height:clamp(350px,50dvh,680px); overflow:clip; background:var(--card); border:1px solid var(--border); border-radius:6px; touch-action:none; user-select:none; cursor:grab}
+.kgWorld {position:absolute; left:0; top:0; width:1px; height:1px; transform-origin:0 0}
+.kgEdgeLayer {position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none}
+.kgEdge {stroke:#96a1ad; stroke-opacity:.58; stroke-width:1.4; vector-effect:non-scaling-stroke}
+.kgEdge[data-basis=inferred] {stroke:#bc7623; stroke-dasharray:7 4}
+.kgEdge[data-basis=candidate] {stroke-dasharray:2 4}
+.kgEdge.kgActive {stroke:var(--accent-dark); stroke-opacity:.95; stroke-width:2}
+.kgEdge[data-conflict] {stroke:#c34040}
+#knowledge .kgWorld .kgTraceNode {position:absolute; transform:translate(-50%,-50%); width:var(--diameter); max-width:none; height:var(--diameter); border-radius:50%; border:none; padding:0; display:grid; place-content:center; box-shadow:none; background:var(--tone); color:white; line-height:1.2; font-size:12px; font-weight:600; transition:none; cursor:pointer}
+#kgMap [data-type=passage] {--tone:#7545d6}
+#kgMap [data-type=file] {--tone:#362269}
+#kgMap [data-type=cluster] {--tone:#905399}
+#kgMap [data-type=math] {--tone:#2368aa}
+#kgMap [data-type=display] {--tone:#007b76}
+#kgMap [data-type=citation] {--tone:#ad5b13}
+#kgMap [data-type=conflict] {--tone:#b83146}
+#knowledge .kgWorld .kgTraceNode:is(:hover,:focus-visible,[aria-pressed=true]) {outline:2px solid var(--tone); outline-offset:3px; z-index:2}
+#knowledge .kgWorld .kgTraceNode.kgAdjacent {box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 20%,transparent)}
+.kgTraceNode span {width:max-content; max-width:98px; font-size:var(--label-size); white-space:normal; overflow-wrap:anywhere; text-align:center; paint-order:stroke fill; -webkit-text-stroke:var(--label-stroke) var(--tone)}
+.kgArgumentGraph:not(.kgList) .kgDistant .kgTraceNode span {max-width:6em}
+.kgArgumentGraph:not(.kgList) .kgDistant .kgTraceNode:not([data-type=file],[aria-pressed=true],:hover,:focus-visible) span {visibility:hidden}
+#knowledge .kgTraceNode small {display:none}
+.kgGraphTools {position:absolute; top:10px; right:10px; display:grid; gap:6px}
+#knowledge .kgGraphTools button {display:grid; place-items:center; background:var(--panel); color:var(--text); width:34px; height:34px; min-height:0; padding:0; border-radius:5px; border:1px solid var(--border); box-shadow:0 1px 4px #15152812}
+#knowledge .kgGraphTools button:hover {background:var(--accent-soft); border-color:var(--accent)}
+.kgGraphTools svg {width:17px; height:17px}
+.kgArgumentGraph.kgList {cursor:auto; touch-action:pan-y}
+.kgList .kgWorld {width:100%; height:100%; overflow:auto; padding:10px 56px 10px 10px; transform:none!important}
+.kgList .kgEdgeLayer,.kgList .kgGraphTools button:not(:first-child) {display:none!important}
+#knowledge .kgList .kgWorld .kgTraceNode {display:block; position:static; transform:none; width:100%; height:auto; border-radius:4px; padding:8px; text-align:left; color:var(--text); background:var(--subtle); border-left:4px solid var(--tone); margin-bottom:9px}
+#knowledge .kgList .kgTraceNode span {-webkit-text-stroke:0; font-size:13px}
+#knowledge .kgList .kgTraceNode small {display:block}
+#kgPeek {position:fixed; z-index:100; width:min(29rem,calc(100vw - 16px)); overflow:auto; overscroll-behavior:contain; padding:14px 18px; border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:6px; background:var(--panel); color:var(--text); box-shadow:0 6px 24px #0002; overflow-wrap:anywhere}
+#kgPeek .kgRendered {border-top:1px solid var(--border); padding-top:8px}
+#knowledge .kgRendered {font:16px/1.65 Lora,Georgia,serif; overflow-x:auto; min-width:0; max-width:100%; overflow-wrap:anywhere}
+#knowledge .kgRendered :is(img,svg) {max-width:100%}
+#knowledge .kgRendered .katex-display {overflow-x:auto; overflow-y:hidden; padding-block:4px; margin:8px 0}
+#knowledge .kgRendered .ref-chip {font-size:.9em; font-weight:600; color:var(--accent-dark); background:var(--accent-soft); padding:1px 4px; border-radius:3px}
+#kgDetail .kgRendered {margin:10px 0}
+#kgDetail .kgRendered.kgMarked {padding:8px 12px; border-inline-start:3px solid #c89425}
+#kgDetail:has(.kgMarked.kgRendered) .kgRendered:not(.kgMarked) {font-size:15px; line-height:1.55}
+#kgDetail .kgExact {border-block:1px solid var(--border); margin:12px 0 8px}
+#kgDetail .kgExact summary {cursor:pointer; color:var(--muted); font-size:12px; padding:8px 0}
+#kgDetail .kgExact summary:hover {color:var(--accent-dark)}
+#kgDetail .kgRow {gap:6px; margin:0 0 12px}
+#kgDetail .kgRow button {margin:0; padding:6px 9px}
+#kgPeek pre {white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px}
+#kgPeek summary {cursor:pointer; color:var(--accent-dark); margin-top:8px}
 #kgMap ul:not(:empty) {padding-left:18px}
 #kgMap li {position:relative; padding:5px 0; list-style:none}
 #kgMap ul li {border-left:1px solid var(--muted); padding-left:15px}
@@ -30,13 +97,114 @@
 #knowledge .kgNode:hover, #knowledge button[aria-pressed=true] {background:var(--accent-soft); color:var(--accent-dark); border-color:var(--accent)}
 #knowledge button:focus-visible {outline:2px solid var(--accent); outline-offset:2px}
 #kgDetail pre {font-size:13px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; background:var(--subtle); color:var(--text); max-height:none}
-#kgDetail pre span {display:grid; grid-template-columns:5ch minmax(0,1fr)}
-#kgDetail pre i {font-style:normal; user-select:none; color:var(--muted)}
+#kgDetail .kgExact pre > span {display:grid; grid-template-columns:5ch minmax(0,1fr)}
+#kgDetail .kgExact pre i {font-style:normal; user-select:none; color:var(--muted)}
 #kgDetail button {margin:6px 5px 0 0}
 #kgPages {margin-top:8px}
+#kgQuestion {box-sizing:border-box; width:100%; margin:4px 0 6px; padding:8px; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--border); resize:vertical}
+#kgComparison {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px; border-top:1px solid var(--border); padding:16px 0}
+#kgComparison article {min-width:0; overflow-wrap:anywhere}
+#kgComparison pre {white-space:pre-wrap; font-size:12px}
+#kgComparison input[type=range],#kgComparison table {width:100%; accent-color:var(--accent); font-variant-numeric:tabular-nums}
+#kgComparison :is(th,td) {padding:5px 0; text-align:right; border-bottom:1px solid var(--border)}
+#kgComparison :is(th,td):first-child {text-align:left}
+#kgComparison :is(summary,button) {margin:8px 0; cursor:pointer}
+#kgComparison h3:not(:first-child) {margin-top:14px}
+#kgInterpretation {border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:12px}
+#kgInterpretation button {display:block; text-align:left; color:var(--accent-dark)}
+#kgInterpretation p,#kgComparison p {line-height:1.6}
+#knowledge.kgReasoning:not(.kgFull) {width:max(var(--pane-width),min(1060px,85vw))}
+#knowledge.kgReasoning > .kgRow:nth-child(2) {font-size:12px; margin-bottom:5px}
+#knowledge.kgReasoning > .kgRow:nth-child(2) :is(button,select) {padding:4px 8px; font-size:12px}
+#knowledge.kgReasoning > small,#knowledge.kgReasoning #kgChapters,#knowledge.kgReasoning #kgSearch {display:none}
+#knowledge.kgReasoning #kgViews {gap:18px; margin-top:6px; padding:0; border-top:none}
+#knowledge.kgReasoning #kgViews button {border:0; border-bottom:2px solid transparent; border-radius:0; box-shadow:none; background:none; padding:8px 0; color:var(--muted); font-weight:600}
+#knowledge.kgReasoning #kgViews button[aria-pressed=true] {color:var(--accent-dark); border-bottom-color:var(--accent)}
+#knowledge.kgReasoning #kgPanels {grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr); gap:clamp(14px,2%,28px); margin-top:12px}
+#knowledge.kgReasoning #kgDetail {border:none; padding:0; max-height:clamp(390px,55dvh,600px)}
+#knowledge.kgReasoning #kgMap > .kgRendered {margin:8px 0 14px; font:inherit; line-height:1.55}
+#knowledge.kgReasoning #kgDetail pre {margin:10px 0; border-block:1px solid var(--border); background:var(--panel); padding:8px 0; font-size:12px}
+#knowledge.kgReasoning #kgDetail .kgExact pre > span {padding:2px 7px}
+#kgDetail .kgMarked {background:color-mix(in srgb,#f4ba36 23%,var(--panel))}
+#kgDetail .kgLead {line-height:1.65; overflow:auto}
+#knowledge .kgLead h3 {margin:4px 0 10px; font-size:20px}
+#knowledge .kgLead small:first-child {color:var(--accent-dark); font-weight:600}
+#knowledge .kgLinks {display:flex; flex-wrap:wrap; gap:5px 14px}
+#knowledge .kgLinks button {color:var(--accent-dark); text-decoration:underline; text-underline-offset:2px; background:none; padding:0; border:none; box-shadow:none; text-align:left; margin:0}
+#knowledge .kgTree {--wire:color-mix(in srgb,var(--text) 70%,transparent); --proposal:#99571a; display:grid; justify-items:center; padding:14px 12px; border-block:1px solid var(--border); background:radial-gradient(var(--border) .7px,transparent .9px) 0 0/13px 13px, color-mix(in srgb,var(--accent) 3%,var(--card))}
+#knowledge .kgIdea {--ink:#2968ac; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; width:100%; min-height:56px; padding:6px; border:1px solid var(--border); border-top:2px solid var(--ink); border-radius:5px; background:var(--panel); color:var(--text); box-shadow:0 2px 4px #10203009; font-size:13px; line-height:1.25; text-align:center}
+#knowledge .kgIdea[data-tone=claim] {--ink:#a43e31}
+#knowledge .kgIdea[data-tone=data] {--ink:#147a63}
+#knowledge .kgIdea[data-tone=reason] {--ink:#a86614}
+#knowledge .kgIdea small {color:var(--ink); font-size:11px; font-weight:600; margin:0}
+#knowledge .kgIdea strong {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden}
+#knowledge .kgIdea:is(:hover,[aria-pressed=true]) {outline:2px solid var(--ink); outline-offset:2px}
+#knowledge .kgTree > .kgIdea {width:clamp(150px,32%,235px); color:white; background:var(--ink); border-color:var(--ink); outline:none}
+#knowledge .kgTree > .kgIdea small {color:white}
+#knowledge .kgTree > .kgIdea:focus-visible {outline:2px solid var(--ink)}
+.kgFork {display:flex; width:100%; gap:12px; justify-content:center}
+.kgFork > div {flex:1; min-width:0; max-width:48%}
+.kgStem {height:46px; position:relative; display:grid; place-items:center; font-size:11px; text-align:center; color:var(--wire); font-weight:600}
+.kgStem::before {content:''; position:absolute; height:100%; border-left:1.5px solid currentColor; left:50%}
+.kgStem:not([data-basis=explicit]) {color:var(--proposal)}
+.kgStem:not([data-basis=explicit])::before {border-left-style:dashed}
+.kgStem::after {content:''; position:absolute; bottom:0; left:calc(50% - 4px); border:4px solid transparent; border-top:7px solid currentColor; border-bottom:none}
+.kgStem[data-reverse=true]::after {bottom:auto; top:0; transform:rotate(180deg)}
+.kgStem span {z-index:1; padding:1px 4px; background:var(--card); max-width:100%; line-height:1.15}
+.kgFork > div:first-child:not(:only-child) > .kgStem:first-child::before,.kgFork > div:last-child:not(:only-child) > .kgStem:first-child::before {height:calc(100% - 9px); bottom:0; width:calc(50% + 7px); border-top:1.5px solid currentColor; border-top-left-radius:14px}
+.kgFork > div:last-child:not(:only-child) > .kgStem:first-child::before {transform:scaleX(-1); left:auto; right:50%}
+.kgFork > div:not(:only-child) > .kgStem:first-child:not([data-basis=explicit])::before {border-top-style:dashed}
+.kgFork:has(> div:nth-child(3)) > div:is(:first-child,:last-child) > .kgStem:first-child::before {width:calc(100% + 12px)}
+.kgFork {position:relative}
+.kgFork:has(> div:nth-child(2))::before {content:''; position:absolute; height:10px; border-left:1.5px solid var(--wire); left:50%; top:0}
+.kgProofKey {display:flex; gap:16px; flex-wrap:wrap; color:var(--muted); font-size:11px; margin:10px 0}
+.kgProofKey span::before {content:''; display:inline-block; width:22px; vertical-align:middle; margin-right:6px; border-top:2px solid currentColor}
+.kgProofKey span+span::before {border-top:2px dashed #aa641e}
+.kgMore summary {cursor:pointer; color:var(--accent-dark); font-size:13px}
+#knowledge .kgMore button {display:block; margin-top:5px}
+#kgCheck,#kgAsk {border-top:1px solid var(--border); margin-top:12px; padding-top:12px}
+#knowledge #kgCheck .kgRow {margin-bottom:4px}
+#kgCheck h3 {flex:1; font-size:19px}
+#kgCheck output {font-weight:600}
+#knowledge #kgCheck > small {display:inline; margin-left:16px}
+#kgCheck input[type=range] {display:block; width:100%; margin:4px 0; padding:0; height:20px; accent-color:var(--accent)}
+#kgCheck table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:13px}
+#kgCheck :is(th,td) {padding:5px 0; border-bottom:1px solid var(--border); text-align:right}
+#kgCheck :is(th,td):first-child {text-align:left}
+#kgCheck p {margin:8px 0; font-weight:600; color:var(--accent-dark)}
+#knowledge #kgCheck .kgRendered {margin-top:8px; font-size:15px; color:var(--accent-dark)}
+@container knowledge (max-width:810px){
+  #kgPanels[data-view="Audit"] .kgArgumentGraph:has(.kgTraceNode):not(:has(.kgTraceNode:nth-of-type(4))) {height:225px; min-height:225px}
+  #knowledge.kgReasoning #kgDetail {max-height:none; margin-top:16px}
+  #knowledge.kgReasoning #kgViews {gap:5px 12px}
+  #kgCheck .kgRow {display:block}
+}
+@container knowledge (max-width:480px){
+  #knowledge .kgTree {padding:12px 4px}
+  .kgFork {gap:6px}
+  .kgFork:has(> div:nth-child(3)) > div:is(:first-child,:last-child) > .kgStem:first-child::before {width:calc(100% + 6px)}
+  #knowledge .kgIdea {font-size:12px; padding:6px 3px}
+  #knowledge #kgCheck > small {display:block; margin-left:0}
+}
+@container knowledge (max-width:620px){
+  #kgComparison {grid-template-columns:1fr}
+}
 @media(max-width:760px){
-  #knowledge {padding:12px}
+  #knowledge {padding:12px; width:100vw}
+  #kgExpand {display:none}
+}
+@container knowledge (max-width:810px){
+  #knowledge .kgRow {gap:4px; margin-bottom:5px}
+  #knowledge .kgRow button {font-size:12px; padding:5px 7px}
+  #knowledge #kgViews {margin-top:6px; padding:7px 0}
+  #kgCoverage {font-size:12px}
+  #kgCoverage small {display:none}
+  #kgRoot {flex:1 1 110px}
+  #kgChapters {padding-bottom:4px}
+  #kgMap .kgLegend {font-size:11px; gap:4px 8px}
   #kgPanels {display:block}
+  #kgPanels:not([data-view="Passages"]) #kgDetail {border:none; padding:0; max-height:none}
+  .kgArgumentGraph {height:40dvh; min-height:280px}
   #kgSearch {width:100%}
   #kgMap ul:not(:empty) {padding-left:5px}
   #kgMap {max-height:38dvh}

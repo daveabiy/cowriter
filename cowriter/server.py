@@ -611,8 +611,45 @@ def _explain_source_status(item, members, nodes, file_blocks, coverage):
     return 'current'
 
 
+def _argument_request(body):
+    with STATE_LOCK:
+        if body.get('project') != repository_id():
+            raise ValueError('Project changed. Reopen the graph.')
+        store = knowledge.Store(THESIS_ROOT, body.get('root'), _DATA_BASE)
+        graph = store.read()
+        if not graph or graph['revision'] != body.get('revision') or not knowledge.current(THESIS_ROOT, graph):
+            raise ValueError('Refresh the saved graph before explaining this passage.')
+        config = get_effective_llm_config()
+        provider, model = config['provider'], config['model']
+        preview = explanation.argument_preview(graph, body.get('anchor'), body.get('mode'), body.get('question', ''), config)
+        account = chatgpt_auth.MANAGER.status().get('state') if provider == 'chatgpt' else None
+        limit_message = 'ChatGPT usage limit reached. Check Manage usage before trying again.'
+        _, context = thesis_review.budget(provider, os.environ.get('COWRITER_EXPLAIN_CONTEXT_TOKENS', '24576' if provider == 'chatgpt' else None))
+        supported = bool(model and preview['estimated_input'] + 900 <= context and (
+            provider == 'local_vllm' or (provider == 'openrouter' and config.get('openrouter_logged_in')) or
+            (provider == 'chatgpt' and account == 'usage_authorized')))
+        if body['action'] == 'argument_preview':
+            return dict(preview, provider=provider, model=model, supported=supported,
+                        reason=limit_message if account == 'usage_limit' else '',
+                        host=urllib.parse.urlsplit(config['base_url']).hostname or '')
+        if account == 'usage_limit':
+            raise ValueError(limit_message)
+        if not supported or body.get('confirm') is not True or preview['token'] != body.get('token'):
+            raise ValueError('Preview and confirm the current model and evidence first.')
+        _review_connection(body, config)
+    try:
+        content = _call_review_model(preview['messages'], config, {'call_output': 900}, 'explain-argument-1')
+    except (OSError, RuntimeError) as error:
+        if provider == 'chatgpt' and getattr(error.__cause__, 'code', '') == 'usage_limit':
+            raise ValueError(limit_message) from None
+        raise ValueError('Argument generation failed. Check the selected model and connection.') from None
+    return {'answer': explanation.argument_answer(content, preview['sources'])}
+
+
 def explanation_request(body):
     action = body.get("action")
+    if action in ('argument_preview', 'argument_run'):
+        return _argument_request(body)
     with STATE_LOCK:
         project = repository_id()
         if body.get("project") != project:
@@ -6549,7 +6586,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
 
-        if route in ("/vendor/explain/katex.min.js", "/vendor/explain/markdown-it.min.js"):
+        if route in ("/vendor/explain/katex.min.js", "/vendor/explain/markdown-it.min.js", "/knowledge-vendor.min.js", "/knowledge-network.js"):
             self._send_file(REFINER_DIR / route[1:], "text/javascript; charset=utf-8")
             return
 

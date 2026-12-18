@@ -1816,6 +1816,7 @@
   <details id="explainLearning"><summary>Whole-thesis learning path</summary><fieldset id="explainSteps"><legend>Manuscript sections</legend><div id="explainStepList"></div></fieldset></details>
   <details id="explainMap"><summary>Topics &amp; questions<span id="explainSelectionCount"></span></summary><div class="focus-review-options"><div id="explainBranches"></div><div><button id="explainContext">Find Context matches</button> <button id="explainOutline">Chapter outline</button></div></div></details>
   <label><input id="explainQuestionFocus" type="checkbox" checked> Question-focused evidence when a question is typed</label>
+  <div class="explain-actions"><button id="explainArgument">Compare with GraphRAG</button></div>
   <div class="explain-actions"><button id="explainExisting" hidden>Open saved answer</button><button id="explainGenerate">Preview request</button><button id="explainCancel" hidden>Cancel request</button><button id="explainCopy" disabled>Copy Markdown</button><button id="explainExport" disabled>Export Markdown</button><button id="explainShare" disabled>Share answer</button></div>
   <p id="explainModel"></p><details id="explainDiagnostics" hidden><summary>Request details</summary><p></p></details><p id="explainStatus" role="status" aria-live="polite"></p>
   <aside id="explainPeek" role="tooltip" hidden></aside>
@@ -1823,24 +1824,34 @@
 </section>
 <link rel="stylesheet" href="/knowledge.css">
 <dialog id="knowledge" aria-labelledby="kgTitle">
-  <div class="kgRow"><h2 id="kgTitle">Knowledge graph</h2><button id="kgClose" aria-label="Close knowledge graph" title="Close knowledge graph">&times;</button></div>
+  <div class="kgRow"><h2 id="kgTitle">Knowledge graph</h2><button id="kgExpand" title="Full width" aria-label="Full width" aria-pressed="false"></button><button id="kgClose" aria-label="Close knowledge graph" title="Close knowledge graph">&times;</button></div>
   <div class="kgRow"><strong id="kgProject"></strong><label for="kgRoot">Main document</label><select id="kgRoot"></select>
     <button class="primary" id="kgBuild">Build knowledge graph</button><button id="kgRebuild" hidden>Rebuild</button>
     <button id="kgRemove" hidden>Remove index</button><button id="kgCancel" hidden>Cancel build</button></div>
-  <small>Saved files only &middot; On this device &middot; No AI request</small>
+  <small>Saved files only &middot; Local index &middot; AI requires confirmation</small>
   <div id="kgDraft" hidden>Unsaved draft <button id="kgSaved">Build from saved files</button> <button id="kgSave">Save first</button> <button id="kgAbort">Cancel</button></div>
   <p id="kgStatus" role="status"></p><div id="kgCoverage"></div>
   <div id="kgWorkspace" hidden>
     <div class="kgRow" id="kgViews">
-      <button id="kgOverview">Overview</button><button id="kgPassages">Passages</button><button id="kgTrace">Trace claim</button><button id="kgAudit">Citations</button>
+      <button id="kgOverview">Network</button><button id="kgPassages">Passages</button><button id="kgTrace">Trace claim</button><button id="kgArgument">Argument</button><button id="kgAudit">Citations</button>
       <input type="search" id="kgSearch" aria-label="Search indexed passages or citation keys" placeholder="Search passages" maxlength="512">
     </div>
+    <nav id="kgChapters" aria-label="Chapters in the selected document"></nav>
     <div id="kgPanels">
       <div><div id="kgMap"></div><div class="kgRow" id="kgPages"></div></div>
       <div id="kgDetail" tabindex="-1"></div>
     </div>
+    <section id="kgCheck" hidden></section>
+    <div id="kgAsk" hidden>
+      <label for="kgQuestion">Argument question</label>
+      <textarea id="kgQuestion" rows="2" maxlength="1200" placeholder="Leave blank to generate a question and answer"></textarea>
+      <div class="kgRow"><button id="kgPreview">Preview comparison</button><small id="kgAnchor"></small></div>
+    </div>
+    <section id="kgComparison" aria-label="Argument comparison" hidden></section>
   </div>
 </dialog>
+<script src="/knowledge-vendor.min.js"></script>
+<script src="/knowledge-network.js"></script>
 <script src="/knowledge.js"></script>
 <link rel="stylesheet" href="/explanation.css">
 <script src="/explanation.js"></script>
@@ -4931,7 +4942,7 @@
     return s;
   }
 
-  function typesetMath(el) {
+  function typesetMath(el, macros = KATEX_MACROS) {
     scheduleFigurePreviews();
     if (!window.renderMathInElement || !el) return;
     try {
@@ -4952,7 +4963,7 @@
           { left: "$", right: "$", display: false },
           { left: "\\(", right: "\\)", display: false }
         ],
-        macros: KATEX_MACROS,
+        macros,
         throwOnError: false
       });
     } catch (e) {}

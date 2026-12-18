@@ -106,7 +106,7 @@ def index_file(file, chapter, text):
                       "scope_headings": [name for _, name in scope_headings],
                       "kind": kind, "text": original,
                       "summary": summary, "keywords": [] if opaque else _keywords(body),
-                      "sentences": [] if opaque else sentences, "opaque": opaque,
+                      "sentences": [] if opaque else sentences, "opaque": opaque, "body": body,
                       "labels": [] if opaque else [key for call in find_all_macro_calls(body, "label")
                                                    if LITERAL_LABEL.fullmatch(key := call["req_arg"].strip())],
                       "refs": [] if opaque else [key for key in extract_refs(body) if LITERAL_LABEL.fullmatch(key)],
@@ -127,26 +127,33 @@ def node_facts(node):
         tokens = list(MATH_TOKEN.finditer(content))
         symbols = list(dict.fromkeys(_symbol_key(token['symbol']) for token in tokens if token['symbol']))
         opaque_commands = sorted({token['command'] for token in tokens if token['command'] and token['command'][1:] not in MATH_COMMANDS})
-        facts.append({"kind": "equation", "latex": latex, "labels": extract_labels(latex), "symbols": symbols,
+        facts.append({"kind": "equation", "position": match.start(), "latex": latex, "labels": extract_labels(latex), "symbols": symbols,
                   "opaque_commands": opaque_commands,
                       "source": source(node, latex)})
+    cursor = 0
     for sentence in node["sentences"]:
+        offset = node["body"].index(sentence, cursor)
+        cursor = offset + len(sentence)
         for match in MATH.finditer(sentence):
             tail = sentence[match.end():]
             math = match[0][2:-2] if match[0].startswith((r"\(", r"\[", "$$")) else match[0][1:-1]
             symbol = re.fullmatch(SYMBOL, math.strip())
-            definition = DEFINITION.match(tail)
+            reset = re.match(r"\s*(?:now (?:denotes|represents|means)|is redefined as)\s+([^.;]+)", tail, re.I)
+            if re.search(r"\blet\s*$", sentence[:match.start()], re.I):
+                reset = re.match(r"\s*be\s+([^.;]+)", tail, re.I)
+            definition = reset or DEFINITION.match(tail)
             if symbol and definition:
                 meaning = definition[1].strip()
                 units = UNITS.search(meaning)
                 facts.append({"kind": "variable", "symbol": _symbol_key(symbol[0]), "meaning": meaning,
                               "units": next((g for g in units.groups() if g), None) if units else None,
                               "chapter": node["chapter"], "section": node["section"],
-                              "scope": node["section_path"], "source": source(node, sentence)})
+                              "scope": node["section_path"], "source": source(node, sentence),
+                              "position": offset + match.start(), "reset": bool(reset)})
             for value in PARAMETER.finditer(match[0]):
                 if CHOICE.search(sentence):
                     facts.append({"kind": "parameter", "symbol": _symbol_key(value["symbol"]), "value": value["value"],
-                                  "latex": value[0], "source": source(node, sentence)})
+                                  "latex": value[0], "position": offset + match.start(), "source": source(node, sentence)})
         if ASSUMPTION.search(_prose(sentence)) or re.search(r"\\begin\{assumption\*?\}", sentence):
             facts.append({"kind": "assumption", "source": source(node, sentence)})
         if CLAIM.search(_prose(sentence)):
@@ -155,10 +162,16 @@ def node_facts(node):
     return facts
 
 
-def scoped_definitions(definitions, node, symbol):
+def scoped_definitions(definitions, node, symbol, position=0):
     path = node["section_path"]
     for depth in range(len(path), 0, -1):
-        found = definitions.get((tuple(path[:depth]), symbol))
+        found = []
+        for item in definitions.get((tuple(path[:depth]), symbol), ()):
+            if (item["source"]["start_line"], item["position"]) > (node["start_line"], position):
+                continue
+            if item["reset"]:
+                found.clear()
+            found.append(item)
         if found:
             return found
     return []
@@ -193,8 +206,11 @@ def build(nodes):
             for link in explicit:
                 if link["label"] in fact["labels"] and link["to"]["node"] == fact["source"]["node"]:
                     links.append({**link, "kind": "applies", "to": fact["source"], "confidence": "inferred"})
+            fact["bindings"] = {}
             for symbol in fact["symbols"]:
-                found = scoped_definitions(definitions, by_id[fact["source"]["node"]], symbol)
+                found = scoped_definitions(definitions, by_id[fact["source"]["node"]], symbol, fact["position"])
+                if found:
+                    fact["bindings"][symbol] = found[0]["source"]["node"] if len(found) == 1 else None
                 if len(found) == 1 and found[0]["source"]["node"] != fact["source"]["node"]:
                     links.append({"kind": "defines", "from":fact["source"], "to":found[0]["source"],
                                   "topic":symbol, "confidence":"inferred"})
@@ -219,17 +235,19 @@ PREFERENCES = {
 
 def _rationale(fact, facts, by_id, definitions):
     def meanings(parameter):
-        return {item["meaning"].casefold()
-                for item in scoped_definitions(definitions, by_id[parameter["source"]["node"]], parameter["symbol"])}
+        found = scoped_definitions(definitions, by_id[parameter["source"]["node"]], parameter["symbol"], parameter["position"])
+        return {item["meaning"].casefold() for item in found} if len(found) <= 1 else None
 
     original_meanings = meanings(fact)
+    if original_meanings is None:
+        return []
     evidence = []
     for related in facts:
         if (related["kind"] != "parameter" or related["symbol"] != fact["symbol"] or
                 related["value"] != fact["value"]):
             continue
         related_meanings = meanings(related)
-        if original_meanings and related_meanings and original_meanings.isdisjoint(related_meanings):
+        if related_meanings is None or (original_meanings and related_meanings and original_meanings.isdisjoint(related_meanings)):
             continue
         quote = related["source"]["quote"]
         # Don't assign a rationale for a neighboring, separately stated choice.
