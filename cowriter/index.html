@@ -1773,14 +1773,24 @@
         <p id="pdfLayoutStatus" role="status"></p>
         <div id="pdfTextPanel" hidden>
           <p id="pdfTypography"></p>
+          <label for="pdfFitMode">Editing mode</label>
+          <select id="pdfFitMode">
+            <option value="smart">Smart Fit</option>
+            <option value="exact">Exact</option>
+          </select>
+          <p id="pdfFitHint"></p>
           <label for="pdfReplacement">Replacement text</label>
-          <textarea id="pdfReplacement" rows="9" wrap="off" maxlength="20000"></textarea>
-          <p>Keep the original line breaks and fit each line inside the block.</p>
+          <textarea id="pdfReplacement" rows="9" maxlength="20000"></textarea>
+          <p id="pdfShrinkOption"><label><input type="checkbox" id="pdfShrink"> Allow up to 10% smaller text if needed</label></p>
           <label><input type="checkbox" id="pdfSubstitute"> Allow Helvetica if the original font lacks characters</label>
           <div class="pdf-layout-bar">
             <button id="pdfApply">Apply and preview</button>
             <button id="pdfRestore">Restore original</button>
           </div>
+        </div>
+        <div class="pdf-layout-bar">
+          <button id="pdfUndo" disabled>Undo edit</button>
+          <button id="pdfRedo" disabled>Redo edit</button>
         </div>
         <p>Edits stay in memory until you export. Your original PDF stays unchanged.</p>
       </div>

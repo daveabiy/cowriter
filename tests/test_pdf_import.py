@@ -146,6 +146,68 @@ def test_preserve_layout_replaces_only_changed_lines(layout_pdf):
         extractor.layout([{**edit, "text": "漢"}])
 
 
+@pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
+def test_smart_fit_grows_into_blank_space_without_crossing_frame(layout_pdf):
+    import pymupdf as pdf
+
+    extractor = Extractor(layout_pdf.parent, trusted=True)
+    text = ("A longer paragraph wraps naturally without disturbing the content below it. " * 3).strip()
+    edit = {"page": 1, "block": 0, "mode": "smart", "text": text}
+    preview = json.loads(extractor.layout([edit], page=1))
+    fit = preview["fits"]["0"]
+    assert fit["size"] == 14 and fit["lines"] > 2
+    assert fit["bounds"][2] < 500 and fit["bounds"][3] < 140
+    with pdf.open(stream=extractor.layout([edit])) as edited, pdf.open(layout_pdf) as source:
+        assert " ".join(edited[0].get_text(clip=(30, 30, 500, 140)).split()) == text
+        for clip in [(0, 139, 595, 842), (499, 0, 595, 139)]:
+            assert edited[0].get_pixmap(clip=clip).digest == source[0].get_pixmap(clip=clip).digest
+    with pytest.raises(ValueError, match="width or height"):
+        extractor.layout([{**edit, "text": text * 3}])
+
+
+@pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
+def test_smart_fit_joins_continuation_and_avoids_illustration(tmp_path):
+    pdf = pytest.importorskip("pymupdf")
+    with pdf.open() as doc:
+        page = doc.new_page(width=310, height=320)
+        page.insert_text((40, 40), "Continue this line", fontsize=12)
+        page.insert_text((40, 59), "into the next one.", fontsize=12)
+        page.draw_line((40, 78), (260, 78))
+        picture = pdf.Pixmap(pdf.csRGB, (0, 0, 100, 100), False)
+        picture.clear_with(130)
+        page.insert_image((160, 20, 260, 120), pixmap=picture)
+        doc.save(tmp_path / "source.pdf")
+    extractor = Extractor(tmp_path, trusted=True)
+    edit = {"page": 1, "block": 0, "mode": "smart", "text": "A longer title with more words."}
+    preview = json.loads(extractor.layout([edit], page=1))
+    block, = preview["blocks"]
+    assert block["text"] == "Continue this line\ninto the next one."
+    fit = preview["fits"]["0"]
+    assert fit["lines"] == 2 and fit["bounds"][2] < 160
+    with pytest.raises(ValueError, match="width or height"):
+        extractor.layout([{**edit, "text": edit["text"] * 3}])
+
+
+@pytest.mark.skipif(not shutil.which("prlimit"), reason="requires util-linux")
+def test_smart_fit_only_shrinks_with_permission(tmp_path):
+    pdf = pytest.importorskip("pymupdf")
+    with pdf.open() as doc:
+        page = doc.new_page(width=210, height=150)
+        page.insert_text((36, 40), "Label.", fontsize=12)
+        page.insert_text((36, 57), "Do not move.", fontsize=12)
+        doc.save(tmp_path / "source.pdf")
+    extractor = Extractor(tmp_path, trusted=True)
+    edit = {"page": 1, "block": 0, "mode": "smart", "text": "W" * 13}
+    with pytest.raises(ValueError, match="width"):
+        extractor.layout([edit])
+    edit["shrink"] = True
+    fit = json.loads(extractor.layout([edit], page=1))["fits"]["0"]
+    assert 10.8 <= fit["size"] < 12
+    with pdf.open(stream=extractor.layout([edit])) as edited:
+        assert edit["text"] in edited[0].get_text()
+        assert "Do not move." in edited[0].get_text()
+
+
 @requires_pdf_tools
 def test_preserve_layout_groups_typeset_words_and_exports_substitution(tmp_path):
     pdf = pytest.importorskip("pymupdf")
@@ -215,26 +277,37 @@ def test_preserve_layout_browser(layout_pdf, tmp_path, monkeypatch):
             page.get_by_role("button", name="Open Preserve Layout").click()
             page.locator("#pdfSheet button").first.click()
             text = page.locator("#pdfReplacement")
+            mode = page.locator("#pdfFitMode")
+            playwright.expect(mode).to_have_value("smart")
+            playwright.expect(text).to_have_value("Original sentence. Keep this line.")
+            mode.select_option("exact")
             playwright.expect(text).to_have_value("Original sentence.\nKeep this line.")
             text.fill("Too long " * 15)
             page.locator("#pdfApply").click()
             playwright.expect(page.locator("#pdfLayoutStatus")).to_contain_text("width")
             playwright.expect(page.locator("#pdfExport")).to_be_disabled()
-            text.fill("New.\nKeep this line.")
+            mode.select_option("smart")
+            replacement = "New. This longer replacement can use the free space in the paragraph without manual wrapping."
+            text.fill(replacement)
             page.locator("#pdfApply").click()
+            playwright.expect(page.locator("#pdfLayoutStatus")).to_contain_text("Fits in")
+            page.locator("#pdfUndo").click()
+            playwright.expect(text).to_have_value("Original sentence. Keep this line.")
+            page.locator("#pdfRedo").click()
+            playwright.expect(text).to_have_value(replacement)
             page.locator("#pdfNext").click()
             playwright.expect(page.locator("#pdfPageCount")).to_have_text("2 / 2")
             page.locator("#pdfPrevious").click()
             page.locator("#pdfSheet button").first.click()
-            playwright.expect(text).to_have_value("New.\nKeep this line.")
+            playwright.expect(text).to_have_value(replacement)
             with page.expect_download() as download:
                 page.locator("#pdfExport").click()
             assert download.value.suggested_filename == "source-edited.pdf"
             with pdf.open(download.value.path()) as result:
-                assert "New." in result[0].get_text()
+                assert replacement in " ".join(result[0].get_text().split())
                 assert "Second page." in result[1].get_text()
             page.locator("#pdfRestore").click()
-            playwright.expect(text).to_have_value("Original sentence.\nKeep this line.")
+            playwright.expect(text).to_have_value("Original sentence. Keep this line.")
             browser.close()
         finally:
             server.shutdown()

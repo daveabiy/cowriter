@@ -25,7 +25,7 @@ def read_spacing(span):
     span["word_gap"] = round(median(spaces) - tracking, 2) if spaces else 0
 
 
-def paragraphs(page):
+def text_groups(page):
     """Group consecutive, uniform lines. Keep mixed-format runs independently editable."""
     def typography(span):
         return tuple(span[key] for key in ("font", "size", "color", "flags", "alpha"))
@@ -50,9 +50,14 @@ def paragraphs(page):
             for span in runs:
                 read_spacing(span)
                 current = typography(span)
-                if group and (current != style or span["origin"][1] <= group[-1]["origin"][1]):
-                    yield group
-                    group = []
+                if group:
+                    prev = group[-1]
+                    step = span["origin"][1] - prev["origin"][1]
+                    short_end = (prev["text"].rstrip().endswith((".", "!", "?", ":"))
+                                 and prev["bbox"][2] + span["size"] < span["bbox"][2])
+                    if current != style or not 0 < step <= 1.6 * span["size"] or short_end:
+                        yield group
+                        group = []
                 if span["text"].strip() and span["alpha"] == 255:
                     group.append(span)
                     style = current
@@ -61,6 +66,25 @@ def paragraphs(page):
                         group = []
         if group:
             yield group
+
+
+def paragraphs(page):
+    """Join aligned continuations even when the producer split each line into a block."""
+    current = []
+    for group in text_groups(page):
+        if current:
+            last, first = current[-1], group[0]
+            size = first["size"]
+            step = first["origin"][1] - last["origin"][1]
+            aligned = abs(first["origin"][0] - last["origin"][0]) <= size * .5
+            same_style = all(first[key] == last[key] for key in ("font", "size", "color", "flags"))
+            if not (aligned and same_style and size <= step <= 1.6 * size
+                    and not last["text"].rstrip().endswith((".", "!", "?", ":"))):
+                yield current
+                current = []
+        current.extend(group)
+    if current:
+        yield current
 
 
 def describe(lines):
@@ -94,7 +118,7 @@ def original_font(page, name, text):
     return None
 
 
-def replacement(page, line, text, right, substitute):
+def resolve_font(page, line, text, substitute):
     font = original_font(page, line["font"], text)
     name = line["font"]
     if not font:
@@ -104,11 +128,20 @@ def replacement(page, line, text, right, substitute):
         font = pdf.Font(name)
         if not all(font.has_glyph(ord(char)) for char in text):
             raise ValueError("The substitute font cannot display these characters.")
+    return name, font
+
+
+def text_width(font, line, text):
+    return (font.text_length(text, fontsize=line["size"]) + line["tracking"] * (len(text) - 1)
+            + line["word_gap"] * text[:-1].count(" "))
+
+
+def replacement(page, line, text, right, face):
+    name, font = face
     x, y = line["origin"]
     size = line["size"]
     tracking, gap = line["tracking"], line["word_gap"]
-    width = font.text_length(text, fontsize=size) + tracking * (len(text) - 1) + gap * text[:-1].count(" ")
-    if x + width > right + 0.5:
+    if x + text_width(font, line, text) > right + 0.5:
         raise ValueError("Text exceeds the original block width. Shorten it or adjust line breaks.")
     color = pdf.sRGB_to_pdf(line["color"])
     # TextWriter embeds metric-compatible replacements for standard PDF fonts.
@@ -124,6 +157,98 @@ def replacement(page, line, text, right, substitute):
     return partial(writer.write_text, page, color=color)
 
 
+def artwork(page):
+    for kind, box in page.get_bboxlog():
+        if kind in ("fill-image", "fill-shade"):
+            yield pdf.Rect(box)
+    for path in page.get_drawings():
+        padding = (path.get("width") or 1) / 2
+        rect = path["rect"] + (-padding, -padding, padding, padding)
+        # A plain rectangle may be a paragraph background or table cell.
+        # Keep its edges as barriers rather than blocking its entire interior.
+        if len(path["items"]) == 1 and path["items"][0][0] == "re":
+            x, y, right, bottom = rect
+            for edge in (x, right):
+                yield pdf.Rect(edge - padding, y, edge + padding, bottom)
+            for edge in (y, bottom):
+                yield pdf.Rect(x, edge - padding, right, edge + padding)
+        else:
+            yield rect
+
+
+def available_space(page, lines, obstacles):
+    box = pdf.Rect(describe(lines)["bounds"])
+    right = max(box.x1, page.rect.x1 - min(36, box.x0))
+    bottom = max(box.y1, page.rect.y1 - 36)
+    for rect in obstacles:
+        if rect.y1 <= box.y0 or rect.x1 <= box.x0:
+            continue
+        if rect.y0 < box.y1:
+            if rect.x0 >= box.x1:
+                right = min(right, rect.x0 - 3)
+            elif rect.intersects(box):
+                return box.x1, box.y1
+    for rect in obstacles:
+        if rect.x0 < right and rect.x1 > box.x0 and rect.y0 >= box.y1:
+            bottom = min(bottom, rect.y0 - 3)
+    return max(right, box.x1), max(bottom, box.y1)
+
+
+def wrap_lines(text, rows, right, font):
+    result = []
+    for paragraph in text.split("\n"):
+        if len(result) >= len(rows):
+            return None
+        row = rows[len(result)]
+        value = ""
+        for word in paragraph.split(" "):
+            candidate = value + " " + word if value else word
+            if row["origin"][0] + text_width(font, row, candidate) <= right + .5:
+                value = candidate
+                continue
+            if not value or len(result) + 1 >= len(rows):
+                return None
+            result.append(value)
+            row = rows[len(result)]
+            if row["origin"][0] + text_width(font, row, word) > right + .5:
+                return None
+            value = word
+        result.append(value)
+    return result
+
+
+def smart_fit(page, lines, edit, obstacles):
+    text = edit["text"]
+    face = resolve_font(page, lines[0], text.replace("\n", " "), edit.get("substitute") is True)
+    size = lines[0]["size"]
+    right, bottom = available_space(page, lines, obstacles)
+    original_right = max(line["bbox"][2] for line in lines)
+    steps = [b["origin"][1] - a["origin"][1] for a, b in zip(lines, lines[1:])]
+    step = median(steps) if steps else 1.25 * size
+    last = lines[-1]
+    slots = list(lines)
+    if step > 0:
+        extra = min(500, int((bottom - last["bbox"][3]) / step))
+        for i in range(1, extra + 1):
+            offset = i * step
+            x, y = last["origin"]
+            slots.append(dict(last, origin=(x, y + offset),
+                              bbox=pdf.Rect(last["bbox"]) + (0, offset, 0, offset)))
+    attempts = [(original_right, len(lines), 1, False), (right, len(lines), 1, False),
+                (right, len(slots), 1, False), (right, len(slots), 1, True)]
+    if edit.get("shrink") is True:
+        attempts.extend((right, len(slots), scale, True) for scale in (.98, .96, .94, .92, .90))
+    for edge, count, scale, tighten in attempts:
+        rows = [dict(line, size=size * scale,
+                     tracking=max(-size * .02, line["tracking"] - size * .015) if tighten else line["tracking"])
+                for line in slots[:count]]
+        values = wrap_lines(text, rows, edge, face[1])
+        if values is not None:
+            return rows[:len(values)], values, face, tighten
+    raise ValueError("Text exceeds the available width or height. Shorten it, break long words, "
+                     "or allow a smaller font. Nearby content will not be moved.")
+
+
 def render(page):
     scale = min(3, 1800 / max(page.rect.width, page.rect.height))
     return page.get_pixmap(matrix=pdf.Matrix(scale, scale))
@@ -134,27 +259,53 @@ def apply(page, groups, changes):
         raise ValueError("Resolve pending PDF redactions before editing.")
     protected = [link["from"] for link in page.get_links()]
     protected.extend(widget.rect for widget in page.widgets())
+    obstacles = list(protected)
+    if any(edit.get("mode") == "smart" for edit in changes.values()):
+        obstacles.extend(annot.rect for annot in page.annots())
+        obstacles.extend(artwork(page))
     writers = []
     areas = []
     strips = []
-    for index, edit in changes.items():
+    fits = {}
+    for index, edit in sorted(changes.items()):
         if not 0 <= index < len(groups):
             raise ValueError("Select an editable text block.")
         lines = groups[index]
-        texts = edit["text"].split("\n")
-        if len(texts) > len(lines):
-            raise ValueError("Keep the original line count or use fewer lines.")
         right = max(line["bbox"][2] for line in lines)
+        smart = edit.get("mode") == "smart"
+        if smart and edit["text"].strip():
+            others = [pdf.Rect(line["bbox"]) for group in groups if group is not lines for line in group]
+            barriers = obstacles + others + areas
+            rows, texts, face, tightened = smart_fit(page, lines, edit, barriers)
+            bounds = pdf.Rect(describe(lines)["bounds"])
+            for row, value in zip(rows, texts):
+                if not value.strip():
+                    continue
+                area = pdf.Rect(row["bbox"])
+                area.x1 = row["origin"][0] + text_width(face[1], row, value)
+                if any(area.intersects(rect) for rect in barriers):
+                    raise ValueError("Smart Fit would overlap other content. Try Exact mode.")
+                writers.append(replacement(page, row, value, area.x1, face))
+                areas.append(area)
+                bounds |= area
+            fits[index] = {"bounds": list(bounds), "lines": len(texts), "size": rows[0]["size"],
+                           "font": face[0], "tightened": tightened}
+        else:
+            texts = edit["text"].split("\n")
+            if len(texts) > len(lines):
+                raise ValueError("Keep the original line count or use fewer lines.")
         for i, line in enumerate(lines):
             text = texts[i] if i < len(texts) else ""
-            if text == line["text"]:
+            if not smart and text == line["text"]:
                 continue
             area = pdf.Rect(line["bbox"])
-            area.x1 = right
+            if not smart:
+                area.x1 = right
             if any(area.intersects(rect) for rect in protected):
                 raise ValueError("This text overlaps a link or form field.")
-            if text.strip():
-                writers.append(replacement(page, line, text, right, edit.get("substitute") is True))
+            if not smart and text.strip():
+                face = resolve_font(page, line, text, edit.get("substitute") is True)
+                writers.append(replacement(page, line, text, right, face))
             areas.append(area)
             # A thin strip through glyph interiors avoids deleting adjoining rows.
             x0, y0, x1, y1 = line["bbox"]
@@ -164,7 +315,7 @@ def apply(page, groups, changes):
                 raise ValueError("This line overlaps other PDF text.")
             strips.append(strip)
     if not areas:
-        return
+        return fits
     before = render(page)
     for strip in strips:
         page.add_redact_annot(strip, fill=False, cross_out=False)
@@ -184,6 +335,7 @@ def apply(page, groups, changes):
             image.set_rect(box, (255, 255, 255))
     if before.digest != after.digest:
         raise ValueError("This edit would change content outside the selected lines.")
+    return fits
 
 
 def process(doc, request):
@@ -197,6 +349,7 @@ def process(doc, request):
         pages[number] = {}
     for edit in edits:
         if (not isinstance(edit, dict) or type(edit.get("page")) is not int
+                or edit.get("mode", "exact") not in ("exact", "smart")
                 or type(edit.get("block")) is not int or not isinstance(edit.get("text"), str)
                 or len(edit["text"]) > 20000 or any(ord(c) < 32 and c != "\n" for c in edit["text"])):
             raise ValueError("Invalid PDF text change.")
@@ -211,11 +364,10 @@ def process(doc, request):
             raise ValueError("Select a page in this PDF.")
         page = doc[n - 1]
         groups = [] if page.rotation else list(paragraphs(page))
-        if changes:
-            apply(page, groups, changes)
+        fits = apply(page, groups, changes) if changes else {}
         if number is not None:
             return json.dumps({"width": page.rect.width, "height": page.rect.height,
-                               "blocks": [describe(lines) for lines in groups],
+                               "blocks": [describe(lines) for lines in groups], "fits": fits,
                                "image": base64.b64encode(render(page).tobytes("png")).decode("ascii")
                                }, allow_nan=False).encode()
     if not pages:

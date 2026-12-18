@@ -845,13 +845,22 @@ environment with `.venv/bin/python -m pip install 'PyMuPDF>=1.26.5,<2'` and
 the local PDF import tools listed below. Restart Cowriter. Select **Preserve
 Layout → Open Preserve Layout**. No LaTeX project is generated.
 
-Select a paragraph on the rendered page. Mixed formatting may split it into
-smaller blocks. Edit the text, keeping line breaks and the original width,
-then choose **Apply and preview**. Use **Restore original** to undo a block.
+Select a paragraph on the rendered page. **Smart Fit** joins soft line breaks
+and wraps your replacement at word boundaries. Press Enter for a forced break.
+Choose **Apply and preview** to see the fitted lines and size. Smart Fit tries
+the original area, free space to the right and below, then tighter spacing.
+It can reduce the font by up to 10% only if you check the option. It won't
+move the next paragraph or flow to another page. If the text still doesn't
+fit, shorten it or break long words. Mixed formatting can split a paragraph
+into separate blocks.
+
+Choose **Exact** to keep the original line positions and width limits. Use
+**Undo edit** or **Redo edit** for applied changes, or **Restore original**
+to reset a block.
 **Export edited PDF** downloads a separate copy with all pages. Changes live
 only in memory until export. Cowriter retains the uploaded original locally.
 
-The editor uses the original line positions, size and colour. Embedded font
+The editor starts with the original line positions, size and colour. Embedded font
 subsets may lack a usable character map or glyphs. Only allow the Helvetica
 substitute if the preview looks acceptable. Check the exported copy: spacing
 within changed lines can differ. Scans and rotated pages are view-only.
