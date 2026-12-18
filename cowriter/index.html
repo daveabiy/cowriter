@@ -1738,9 +1738,10 @@
       <option value="article">Article</option><option value="thesis">Thesis</option>
       <option value="book">Book</option><option value="report">Report</option>
     </select>
-    <label for="pdfImportMode">Conversion mode</label>
-    <select id="pdfImportMode" onchange="document.getElementById('pdfImportColumns').disabled = this.value === 'layout'">
+    <label for="pdfImportMode">Import mode</label>
+    <select id="pdfImportMode">
       <option value="semantic">Editable text and headings</option>
+      <option value="preserve">Preserve Layout — edit PDF text directly</option>
       <option value="style">Editable text with original page size</option>
       <option value="layout">Preserve page appearance as images</option>
       <option value="selective">Reconstruct selected pages</option>
@@ -1755,6 +1756,36 @@
     <button type="submit">Generate LaTeX project</button>
   </form>
   <section id="pdfImportResults" aria-label="Reconstruction report"></section>
+</dialog>
+<dialog id="pdfLayout" aria-labelledby="pdfLayoutHeading">
+  <fieldset id="pdfLayoutTools">
+    <div class="pdf-layout-bar">
+      <h2 id="pdfLayoutHeading">Preserve Layout</h2>
+      <button id="pdfPrevious">Previous</button>
+      <span id="pdfPageCount"></span>
+      <button id="pdfNext">Next</button>
+      <button id="pdfExport" disabled>Export edited PDF</button>
+      <button id="pdfLayoutClose" aria-label="Close Preserve Layout">×</button>
+    </div>
+    <div class="pdf-layout-body">
+      <div id="pdfViewport"><div id="pdfSheet"></div></div>
+      <div>
+        <p id="pdfLayoutStatus" role="status"></p>
+        <div id="pdfTextPanel" hidden>
+          <p id="pdfTypography"></p>
+          <label for="pdfReplacement">Replacement text</label>
+          <textarea id="pdfReplacement" rows="9" wrap="off" maxlength="20000"></textarea>
+          <p>Keep the original line breaks and fit each line inside the block.</p>
+          <label><input type="checkbox" id="pdfSubstitute"> Allow Helvetica if the original font lacks characters</label>
+          <div class="pdf-layout-bar">
+            <button id="pdfApply">Apply and preview</button>
+            <button id="pdfRestore">Restore original</button>
+          </div>
+        </div>
+        <p>Edits stay in memory until you export. Your original PDF stays unchanged.</p>
+      </div>
+    </div>
+  </fieldset>
 </dialog>
 <dialog id="projectSearch" aria-labelledby="projectSearchHeading">
   <div class="project-search-header">
@@ -1856,6 +1887,7 @@
 <link rel="stylesheet" href="/explanation.css">
 <script src="/explanation.js"></script>
 <script src="/thesis-review.js"></script>
+<script src="/pdf-layout.js"></script>
 <script src="/calm.js"></script>
 <script>
   let voiceRecorder = null;
@@ -2942,6 +2974,7 @@
 
   let pdfImportJob = null;
   let pdfImportOriginal = null;
+  let pdfImportPageCount = 0;
   const pdfImportDialog = document.getElementById("pdfImportDialog");
   const pdfImportStatus = document.getElementById("pdfImportStatus");
   const pdfReconstructForm = document.getElementById("pdfReconstructForm");
@@ -2984,6 +3017,7 @@
       if (pdfImportOriginal) URL.revokeObjectURL(pdfImportOriginal);
       pdfImportOriginal = URL.createObjectURL(new Blob([file], {type:"application/pdf"}));
       const info = result.inspection;
+      pdfImportPageCount = info.pages;
       document.getElementById("pdfImportTitle").value = info.title || title;
       document.getElementById("pdfImportPages").value = "";
       pdfImportStatus.textContent = [`${info.pages} pages`, info.page_size,
@@ -2996,8 +3030,21 @@
     }
   });
 
+  const pdfMode = document.getElementById("pdfImportMode");
+  pdfMode.addEventListener("change", () => {
+    const preserve = pdfMode.value === "preserve";
+    for (const id of ["pdfImportTitle", "pdfImportProfile", "pdfImportColumns", "pdfImportPages"]) {
+      document.getElementById(id).disabled = preserve || (id === "pdfImportColumns" && pdfMode.value === "layout");
+    }
+    pdfReconstructForm.querySelector("button").textContent = preserve ? "Open Preserve Layout" : "Generate LaTeX project";
+  });
+
   pdfReconstructForm.addEventListener("submit", async event => {
     event.preventDefault();
+    if (pdfMode.value === "preserve") {
+      openPdfLayout(pdfImportJob, pdfImportPageCount);
+      return;
+    }
     const button = pdfReconstructForm.querySelector("button");
     button.disabled = true;
     document.querySelector("#pdfImportForm button").disabled = true;
@@ -8825,7 +8872,7 @@
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
-    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open], #pdfImportDialog[open], #academicTemplates[open]")) return;
+    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open], #pdfImportDialog[open], #pdfLayout[open], #academicTemplates[open]")) return;
     if (figLightboxOpen && e.key === "Tab") {
       const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable.at(-1);

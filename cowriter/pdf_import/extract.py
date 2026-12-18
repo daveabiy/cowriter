@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Bounded Poppler extraction into a source-coordinate model."""
 from dataclasses import dataclass
+import importlib.util
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 import tempfile
 from xml.etree import ElementTree
@@ -41,16 +44,45 @@ class Extractor:
         program = shutil.which(tool)
         if not program:
             raise ValueError(f"PDF import requires {tool} from Poppler.")
+        return self._run(tool, [program, *args])
+
+    def layout(self, edits: list, *, page: int | None = None) -> bytes:
+        spec = importlib.util.find_spec("pymupdf")
+        if not spec or not spec.origin or getattr(sys, "frozen", False):
+            raise ValueError("Preserve Layout requires Cowriter from source with PyMuPDF installed.")
+        if not (self.directory / "source.pdf").is_file():
+            raise ValueError("Upload a PDF first.")
+        worker = Path(__file__).with_name("layout.py").resolve()
+        package = Path(spec.origin).resolve().parent
+        mounts = []
+        if self.sandbox:
+            mounts = ["--ro-bind", str(worker), "/worker/layout.py",
+                      "--ro-bind", str(package), "/worker/pymupdf"]
+            worker = Path("/worker/layout.py")
+            package = Path("/worker/pymupdf")
+        argv = [str(Path(sys.executable).resolve()), "-I", "-S", str(worker), str(package.parent)]
+        request = json.dumps({"page": page, "edits": edits}).encode()
+        data = self._run("Preserve Layout", argv, mounts=mounts, request=request,
+                         max_output=(16 if page is not None else 64) * 1024 * 1024)
+        if not data.startswith(b"%PDF-"):
+            result = json.loads(data)
+            if "error" in result:
+                raise ValueError(result["error"])
+            if page is None:
+                raise ValueError("Unable to export the edited PDF.")
+        return data
+
+    def _run(self, tool: str, argv: list[str], *, mounts=(), request=None,
+             max_output: int = 8 * 1024 * 1024) -> bytes:
         limit = shutil.which("prlimit")
         if not limit:
             raise ValueError("PDF import requires prlimit from util-linux.")
-        argv = [program, *args]
         if self.sandbox:
-            mounts = [part for path in ("/usr", "/lib", "/lib64", "/bin", "/etc/fonts",
+            system = [part for path in ("/usr", "/lib", "/lib64", "/bin", "/etc/fonts",
                                        "/etc/localtime", "/var/cache/fontconfig", "/opt", "/software")
                       if Path(path).exists() for part in ("--ro-bind", path, path)]
             argv = [self.sandbox, "--unshare-net", "--die-with-parent", "--new-session",
-                    "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *mounts,
+                    "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *system, *mounts,
                     "--ro-bind", str(self.directory / "source.pdf"), "/work/source.pdf", "--chdir", "/work", "--", *argv]
         argv = [limit, "--as=1073741824", "--fsize=67108864", "--cpu=25", "--core=0", "--", *argv]
         try:
@@ -59,14 +91,15 @@ class Extractor:
                 raise TimeoutError
             # Regular files keep parser diagnostics out of unbounded Python pipes.
             with tempfile.TemporaryFile() as output:
-                proc = subprocess.run(argv, cwd=self.directory, stdin=subprocess.DEVNULL,
+                proc = subprocess.run(argv, cwd=self.directory, input=request,
+                                      stdin=subprocess.DEVNULL if request is None else None,
                                       stdout=output, stderr=subprocess.DEVNULL, timeout=timeout,
                                       env={"PATH": os.defpath, "LC_ALL": "C", "HOME": "/tmp"})
                 if proc.returncode:
                     raise ValueError(f"{tool} could not read this PDF. Check the file, access restrictions, and sandbox setup.")
                 output.seek(0)
-                data = output.read(8 * 1024 * 1024 + 1)
-                if len(data) > 8 * 1024 * 1024:
+                data = output.read(max_output + 1)
+                if len(data) > max_output:
                     raise ValueError("PDF extraction exceeded the per-step output limit.")
                 return data
         except (subprocess.TimeoutExpired, TimeoutError) as error:

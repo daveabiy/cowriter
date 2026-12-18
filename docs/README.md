@@ -834,10 +834,33 @@ GitHub release, then record the DOI Zenodo assigns to that version. Verify
 the archived title, author, date, and licenses before adding the DOI to the
 version's citation.
 
-## Import a PDF as a LaTeX project
+## Import a PDF
 
-Open **Project → Import PDF**, select a PDF, and choose **Inspect PDF**. Choose
-the document profile, output columns, and page range, then select **Generate LaTeX project**.
+Open **Project → Import PDF**, select a PDF, and choose **Inspect PDF**.
+
+### Preserve Layout (edit text directly)
+
+For a Linux or WSL source install, install the optional editor in Cowriter's
+environment with `.venv/bin/python -m pip install 'PyMuPDF>=1.26.5,<2'` and
+the local PDF import tools listed below. Restart Cowriter. Select **Preserve
+Layout → Open Preserve Layout**. No LaTeX project is generated.
+
+Select a paragraph on the rendered page. Mixed formatting may split it into
+smaller blocks. Edit the text, keeping line breaks and the original width,
+then choose **Apply and preview**. Use **Restore original** to undo a block.
+**Export edited PDF** downloads a separate copy with all pages. Changes live
+only in memory until export. Cowriter retains the uploaded original locally.
+
+The editor uses the original line positions, size and colour. Embedded font
+subsets may lack a usable character map or glyphs. Only allow the Helvetica
+substitute if the preview looks acceptable. Check the exported copy: spacing
+within changed lines can differ. Scans and rotated pages are view-only.
+Use unsigned drafts: edits invalidate digital signatures. This is not a
+secure redaction tool.
+
+### Reconstruct as a LaTeX project
+
+Choose the document profile, output columns, and page range, then select **Generate LaTeX project**.
 Open the result in Cowriter to edit it and use the PDF pane to compile it.
 Use the report's page links to compare detected issues against your original.
 The Project menu includes the original PDF, source map, and an export of the

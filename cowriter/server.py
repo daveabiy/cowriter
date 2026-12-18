@@ -6581,7 +6581,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
             return
 
-        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/explanation.js", "/explanation.css"):
+        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/pdf-layout.js", "/explanation.js", "/explanation.css"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
@@ -7330,7 +7330,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(result)
                 return
 
-            if route == "/api/pdf_import/convert":
+            if route in ("/api/pdf_import/convert", "/api/pdf_import/preview", "/api/pdf_import/export"):
                 if not self._can_use_project_history():
                     self._send_json({"error": "PDF import requires loopback access."}, status=403)
                     return
@@ -7339,6 +7339,26 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     return
                 try:
                     directory = self._pdf_import_directory(str(body.get("id", "")))
+                    if route != "/api/pdf_import/convert":
+                        extractor = pdf_extract.Extractor(
+                            directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
+                        edits = body.get("edits", [])
+                        if route == "/api/pdf_import/preview":
+                            page = body.get("page")
+                            if type(page) is not int:
+                                raise ValueError("Select a PDF page.")
+                            self._send_json(json.loads(extractor.layout(edits, page=page)))
+                        else:
+                            data = extractor.layout(edits)
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/pdf")
+                            self.send_header("Content-Disposition", 'attachment; filename="edited.pdf"')
+                            self.send_header("Content-Length", str(len(data)))
+                            self.send_header("Cache-Control", "no-store")
+                            self._send_security_headers()
+                            self.end_headers()
+                            self.wfile.write(data)
+                        return
                     destination = directory / "project"
                     if destination.exists():
                         raise ValueError("This import has already been generated. Its edited files are retained.")

@@ -614,6 +614,35 @@ body.manuscript-first.dark[data-focus-theme="continuity"] {
 #pdfImportResults ul { max-height: 35dvh; overflow-y: auto; }
 .pdf-project-actions { margin-bottom: 12px; }
 
+#pdfLayout {
+  width: min(1240px, 96vw);
+  max-height: 94dvh;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#pdfLayoutTools { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pdf-layout-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+#pdfLayoutHeading { margin: 0 auto 0 0; }
+.pdf-layout-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 32%); gap: 16px; }
+#pdfViewport { overflow: auto; height: 76dvh; background: var(--border); }
+#pdfSheet { position: relative; min-width: 640px; }
+#pdfSheet img { display: block; width: 100%; }
+#pdfSheet button {
+  position: absolute; padding: 0; margin: 0; border: none; border-radius: 0;
+  min-height: 0; min-width: 0; background: transparent; box-shadow: none;
+}
+#pdfSheet button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  outline: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+#pdfReplacement { box-sizing: border-box; width: 100%; resize: vertical; font: inherit; }
+#pdfTypography { overflow-wrap: anywhere; font-size: .9em; }
+@media (max-width: 760px) {
+  .pdf-layout-body { grid-template-columns: minmax(0, 1fr); }
+  #pdfViewport { height: 45dvh; }
+}
+
 #academicTemplates {
   width: min(580px, 94vw);
   max-height: 85dvh;
