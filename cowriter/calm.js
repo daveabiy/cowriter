@@ -173,13 +173,14 @@ window.RefinerUX = (() => {
       label: manuscriptLabel(b), mode: activeMode, updated: Date.now(), note: saved.resume?.note || ""};
     persist();
   }
-  function captureEditor(value, add = false) {
+  function captureEditor(value, add = false, deferAutosave = false) {
     const b = getActiveBlock(); if (!b) return;
     const ctx = origin(b); if (add) ctx.question = "add-editor";
     if (!add && value === b.content) delete saved.drafts[key(ctx)];
     else saved.drafts[key(ctx)] = {ctx, text: value, state: "local", updated: Date.now(), mode: activeMode};
     remember(b); persist(); renderChecks();
-    if (!add) scheduleAutosave(b);
+    if (deferAutosave) clearTimeout(autosaveTimer);
+    else if (!add) scheduleAutosave(b);
   }
 
   function scheduleAutosave(block = getActiveBlock()) {
@@ -935,15 +936,22 @@ window.RefinerUX = (() => {
       }
     };
     const originalEdit = onEditorInput, originalAdd = onAddEditorInput;
-    onEditorInput = value => { originalEdit(value); captureEditor(value); };
+    onEditorInput = (value, {deferAutosave = false} = {}) => {
+      originalEdit(value);
+      captureEditor(value, false, deferAutosave);
+    };
     onAddEditorInput = value => { originalAdd(value); captureEditor(value, true); };
     const originalReload = reloadCurrentFile;
-    reloadCurrentFile = async function(index = null) {
+    reloadCurrentFile = async function(index = null, verifiedData = null) {
       const token = ++loadingFile, file = currentFile;
       captureInputs();
-      const response = await fetch("/api/file?path=" + encodeURIComponent(file));
-      if (!response.ok) { message("Could not load section. Recovery copies are retained."); return; }
-      const data = await response.json(); if (token !== loadingFile || file !== currentFile) return;
+      let data = verifiedData;
+      if (!data) {
+        const response = await fetch("/api/file?path=" + encodeURIComponent(file));
+        if (!response.ok) { message("Could not load section. Recovery copies are retained."); return; }
+        data = await response.json();
+      }
+      if (token !== loadingFile || file !== currentFile) return;
       allBlocks = data.blocks || []; fileCitations = data.citations || {};
       currentCompileTarget = data.compile_target || file;
       const titleBlock = allBlocks.find(b => latexCommands(b.content).some(c => c.name === "title"));

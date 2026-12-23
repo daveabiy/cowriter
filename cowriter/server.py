@@ -573,6 +573,43 @@ def _explain_document(file, owners):
                             "partial": limited or bool(gaps) or len(candidates) != 1}
 
 
+def agent_observation(body):
+    """Private, read-only projection. Browser tools never supply arbitrary file paths."""
+    import agent_evidence
+    tool = body.get("tool")
+    with STATE_LOCK:
+        if body.get("project") != repository_id():
+            return {"error": "PROJECT_CHANGED"}
+        owners = {name: ch["id"] for ch in discover_thesis_structure() for name in ch["files"]}
+        file = body.get("file")
+        if not isinstance(file, str) or file not in owners:
+            return {"error": "PASSAGE_NOT_FOUND"}
+        blocks = parse_tex_into_blocks(file, load_state(strict=True))
+        block = next((b for b in blocks if b["id"] == body.get("block")), None)
+        if not block or block["content_hash"] != body.get("hash"):
+            return {"error": "SOURCE_CHANGED"}
+        if tool == "validate":
+            return {"valid": True}
+        if tool not in ("structure", "resolve", "inspect_citations", "inspect_definitions", "search_context"):
+            raise ValueError
+        _, nodes, coverage = _explain_document(file, owners)
+        if tool == "resolve":
+            node = next((n for n in nodes if agent_evidence.reference(n) == body.get("passage_id")), None)
+            if not node:
+                return {"error": "SOURCE_CHANGED"}
+            return {"file": node["file"], "line": node["start_line"], "end": node["end_line"],
+                    "quote": node["text"]}
+        if tool == "structure":
+            headings = [agent_evidence.excerpt(n, "heading") for n in nodes
+                        if n["scope_headings"] and n["body"] == n["scope_headings"][-1]][:101]
+            result = {"headings": headings[:100], "truncated": len(headings) > 100}
+        else:
+            result = agent_evidence.inspect(body, nodes, block,
+                                            get_project_bib() if tool == "inspect_citations" else {})
+        result["coverage"] = {k: coverage[k] for k in ("partial", "indexed_files", "missing_includes")}
+        return result
+
+
 def _explain_section(section, lines):
     content = '\n'.join(lines[section['start_line']-1:section['end_line']])
     return {**section, 'content':content, 'content_hash':hashlib.sha256(content.encode()).hexdigest()}
@@ -1335,7 +1372,7 @@ def thesis_review_request(body):
             _review_connection(body, config)
         if action == "start" and (not run or not run["running"]):
             files = {path: chapter["id"] for chapter in discover_thesis_structure() for path in chapter["files"]}
-            run = {"project": project, "running": True, "stop": False, "phase": "Indexing",
+            run = {"project": project, "task_id": uuid.uuid4().hex, "running": True, "stop": False, "phase": "Indexing",
                    "files": len(files), "indexed": 0, "excluded": [], "unresolved": [], "candidates": 0, "checked": 0,
                    "skipped": 0, "failed": 0, "stale": 0, "invalid": 0, "input": 0, "output": 0,
                    "added": 0, "calls": 0, "reported": {}, "error": "", "model": config["model"],
@@ -6590,7 +6627,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
             return
 
-        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/pdf-layout.js", "/explanation.js", "/explanation.css"):
+        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/pdf-layout.js", "/explanation.js", "/explanation.css", "/agent-environment.js", "/agent-webmcp.js", "/agent-panel.css"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
@@ -7649,6 +7686,17 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     body["file"], str(body.get("scope", "card")),
                     int(bi) if bi is not None else None,
                 ))
+                return
+
+            if route == "/api/agent/observation":
+                if not self._can_use_project_history():
+                    self._send_json({"error": "PRIVATE_SESSION_REQUIRED"}, status=403)
+                    return
+                try:
+                    result = agent_observation(body)
+                except (TypeError, ValueError, OSError):
+                    result = {"error": "EVIDENCE_UNAVAILABLE"}
+                self._send_json(result, status=409 if "error" in result else 200)
                 return
 
             if route == "/api/graph_review":

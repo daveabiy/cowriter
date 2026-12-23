@@ -1,0 +1,21 @@
+#agentPanel {
+  width: min(36rem, 90vw);
+  max-height: 82vh;
+  overflow: auto;
+  padding: 1.3rem;
+  color: var(--text, inherit);
+  background: var(--panel, Canvas);
+  border: 1px solid var(--border, #8894);
+  border-radius: 14px;
+  box-shadow: 0 12px 48px #0003;
+  line-height: 1.5;
+}
+#agentPanel::backdrop { background: #10172566; }
+#agentPanel header, #agentPanel footer { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+#agentPanel h2 { margin:0 auto 0 0; font-size:1.15rem; }
+#agentPanel article { border-top: 1px solid var(--border, #8894); padding-block: .8rem; }
+#agentPanel pre { white-space: pre-wrap; overflow-wrap:anywhere; padding:.7rem; background:#8292a217; }
+#agentPanel button, #agentPanel select { padding:.45rem .65rem; max-width:100%; }
+#agentPanel button + button { margin-left:.5rem; }
+#agentPanel li { overflow-wrap:anywhere; }
+#agentIndicator:not([hidden]) { color:var(--accent); font-weight:600; }

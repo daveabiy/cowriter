@@ -1463,9 +1463,11 @@
       <span id="writingTimerPhase" hidden></span>
       <span id="writingTimerTime" hidden></span>
     </button>
+    <button id="agentIndicator" hidden type="button">Agent connected</button>
     <details id="toolsMenu" class="tools-menu">
       <summary id="toolsBtn">Tools</summary>
       <div class="tools-menu-body">
+        <button type="button" id="navAgent" aria-haspopup="dialog">Agent access</button>
         <button id="navModels" onclick="toggleInspector('partner','log')">Models</button>
         <button id="navCitations" onclick="toggleInspector('cite')">Citations <span id="citeCount">0</span></button>
         <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> </span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
@@ -1921,6 +1923,27 @@
 <script src="/thesis-review.js"></script>
 <script src="/pdf-layout.js"></script>
 <script src="/calm.js"></script>
+<link rel="stylesheet" href="/agent-panel.css">
+<dialog id="agentPanel" aria-labelledby="agentTitle">
+  <header><h2 id="agentTitle">Agent access</h2><button id="agentClose" type="button">Close</button></header>
+  <p>Experimental site tools for this tab. The browser agent may send shared text to its provider.
+    These controls limit site tools only. An agent operating the browser may also see the page or click controls.</p>
+  <label>Share for this session
+    <select id="agentScope">
+      <option value="1">Current saved source selection only</option>
+      <option value="2">Project evidence and navigation</option>
+      <option value="3">Project, revision proposals and review requests</option>
+    </select>
+  </label>
+  <p id="agentStatus" role="status"></p>
+  <footer><button type="button" id="agentConnect">Enable site tools</button>
+    <button type="button" id="agentDisconnect" hidden>Disconnect</button></footer>
+  <p>Disconnecting or reloading clears proposals and activity. Stop a running review separately in Project review.</p>
+  <div id="agentProposals"></div>
+  <details><summary>Recent tool activity</summary><ol id="agentActivity"></ol></details>
+</dialog>
+<script src="/agent-webmcp.js"></script>
+<script src="/agent-environment.js"></script>
 <script>
   let voiceRecorder = null;
   let voiceBusy = false;
@@ -3333,6 +3356,7 @@
   }
 
   async function initApp() {
+    window.CowriterAgent?.setProject(null);
     invalidateProjectSearch();
     draftHistory.clear();
     figurePreviewCache.clear();
@@ -3364,6 +3388,7 @@
     lastPdfResult = null;
     pdfRequestSerial++;
     Explain.setProject(data.repository_id);
+    window.CowriterAgent?.setProject(data.repository_id);
     window.CowriterKnowledge?.setProject(data.repository_id);
     await RefinerUX.init(data.repository_id);
     if (innerWidth < 900) document.getElementById("outlinePane").classList.add("collapsed");

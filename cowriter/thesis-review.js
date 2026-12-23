@@ -426,5 +426,5 @@ const WholeThesisReview = (() => {
     }
   }
 
-  return {setProject, render, showQuestion, toggle, open, trace, primaryLink: block => `<div id="wholeThesisPrimaryLinks">${linksFor(block)}</div>`};
+  return {setProject, refresh: () => request("status"), render, showQuestion, toggle, open, trace, primaryLink: block => `<div id="wholeThesisPrimaryLinks">${linksFor(block)}</div>`};
 })();

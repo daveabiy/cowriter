@@ -35,7 +35,7 @@ let onLogStarted;
 const logStarted = new Promise(resolve => onLogStarted = resolve);
 const server = http.createServer((req,res) => {
   const filename = req.url === '/' ? 'index.html' : req.url.slice(1).split('?')[0];
-  if (!['index.html','calm.js','calm.css','writing-planner.js','writing-focus.js','writing-calendar.js','thesis-review.js','pdf-layout.js','explanation.js','explanation.css','vendor/explain/markdown-it.min.js','vendor/explain/katex.min.js'].includes(filename)) {res.writeHead(404);res.end();return;}
+  if (!['index.html','calm.js','calm.css','writing-planner.js','writing-focus.js','writing-calendar.js','thesis-review.js','pdf-layout.js','explanation.js','explanation.css','agent-environment.js','agent-webmcp.js','agent-panel.css','vendor/explain/markdown-it.min.js','vendor/explain/katex.min.js'].includes(filename)) {res.writeHead(404);res.end();return;}
   res.setHeader('Content-Type', filename.endsWith('.js') ? 'text/javascript' : filename.endsWith('.css') ? 'text/css' : 'text/html');
   res.end(fs.readFileSync(path.join(__dirname, '..', 'cowriter', filename)));
 });
