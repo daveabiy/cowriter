@@ -18,8 +18,8 @@ to hide the note, or select the same marker again.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/current-reading-margin.png}
-  \caption{A saved question and answer beside the sentence they refer to.}
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/live-reading-margin.jpg}
+  \caption{A built-in example question opened beside its anchored sentence; Answer, Dismiss and Trace evidence are available.}
   \label{fig:calm}
 \end{figure}
 
@@ -29,36 +29,36 @@ to examine the supplied screenshots. Choose \textbf{200\%}, then drag the
 image or use the arrow keys to reach a detail. The caption stays below the
 viewer while the image moves. Select the second panel in the caption and
 choose \textbf{Fit} to see it completely.
-Use \textbf{Open Figure Studio} for a larger view; press Escape to return
+Use \textbf{Split-Screen Studio} in Figures for a larger view; press Escape to return
 to the same figure and selected panel.
 Choose \textbf{Figure \& caption review} in the inspection toolbar to open
 review controls. No model is called until you choose to run the analysis.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.47\linewidth]{figures/current-passage.png}
+  \includegraphics[width=0.47\linewidth]{figures/live-source.jpg}
   \hfill
-  \includegraphics[width=0.47\linewidth]{figures/current-citations.png}
+  \includegraphics[width=0.47\linewidth]{figures/live-references.jpg}
   \caption{Two Cowriter views for practising inspection.
-    (a) Passage editing, with block navigation above the active passage.
-    (b) Citation details, with the bibliography entry beside the manuscript.}
+    (a) LaTeX source view beside the rendered active passage.
+    (b) Citation inspector beside the active passage.}
   \label{fig:inspection-demo}
 \end{figure}
 
 \subsection{Choose a reading size}
-Open \textbf{View} $\rightarrow$ \textbf{Reading size}.
+Open \textbf{View} or Settings and choose the reading size.
 \begin{description}
   \item[Section] Review the main ideas and structure of a section.
   \item[Passage] Read nearby paragraphs together. The grouping depends on
     their length and content.
-  \item[Single block] Focus on an individual block such as an equation, figure,
+  \item[Paragraph] Focus on an individual block such as an equation, figure,
     or paragraph.
 \end{description}
 Use \textbf{Save} to keep an edit, \textbf{Needs work} to mark
 work for another pass, and \textbf{Mark reviewed} to complete a card. Once
 every block in the file is reviewed, use \textbf{Next section} on the last
 block to open the next file in outline order. To switch sections at any time,
-use the large previous and next arrows in the bottom action bar.
+use the navigation arrows in the expanded writing controls or select a heading in Explorer.
 Tables have a \textbf{T} navigation marker and figures have \textbf{F};
 review status is shown separately.
 
@@ -71,9 +71,8 @@ to check whether it supports your claim.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{figures/current-citations.png}
-  \caption{The Citations inspector shows BibTeX details and paper
-    suggestions. Citation commands can be copied into a draft.}
+  \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{figures/live-references.jpg}
+  \caption{The Citations inspector shows the selected key, verification controls and paper search. The mounted demo correctly resolved the bundled key.}
   \label{fig:citations}
 \end{figure}
 
@@ -132,3 +131,72 @@ shows the same comparison on a common scale.
     Bar heights use the values from Table~\ref{tab:samples}.}
   \label{fig:peak}
 \end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-figure-zoom.jpg}
+\caption{Figure Studio at 200 percent, with panel selection and referencing paragraphs.}
+\label{fig:figure-zoom}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-figure-panel-b.jpg}
+\caption{Second panel selected and fitted; compare caption and referencing text.}
+\label{fig:figure-panel-b}
+\end{figure}
+
+\section{Trace evidence across the project}\label{sec:graph}
+Select \textbf{Knowledge graph} on the left rail. Choose the root
+\texttt{main.tex} as the Main document, and select \textbf{Build knowledge
+graph}. The local index reads saved files and follows document inputs.
+Wait for the Network view. Click a file, equation, figure, passage or
+citation node to inspect its relationships. Use zoom, Fit network,
+Center selection or List view when labels overlap.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-graph-built.jpg}
+\caption{A locally built graph of the demo, including the root, included files, the equation, table, figure and citation nodes.}
+\label{fig:graph}
+\end{figure}
+
+With the synthetic example active, select \textbf{Trace claim}. Open a
+candidate passage and read it in its original context. The observed graph
+connected the moving-average passage to the conclusion and to the results
+table. A shared-terms link is only a candidate, not evidence that a
+scientific claim is correct. Explicit include, reference and citation
+links differ from inferred connections. \textbf{Passages}, \textbf{Argument}
+and \textbf{Citations} expose other views; AI argument analysis is optional
+and requires confirmation. Rebuild after substantial saved changes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-graph-trace.jpg}
+\caption{Trace claim view for the moving-average example; candidate links require human verification.}
+\label{fig:trace}
+\end{figure}
+
+\subsection{Find context and references without rewriting the text}
+From the research tools strip select \textbf{Context}, then
+\textbf{Find related passages}. Check the source locations before using
+a result. Compare with AI is a separate model-dependent action. For
+literal lookup choose Search on the activity rail, enter a term such as
+\texttt{accuracy}, optionally use Match case or Whole word, then Search.
+Open a match to read its source. Press Escape, click outside Search, or
+choose Close to return to the manuscript without replacing text.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-context.jpg}
+\caption{Context tool, with local related-passage search and optional AI comparison.}
+\label{fig:context}
+\end{figure}
+
+For literature, click a citation key or References on the rail. In an earlier
+capture, the Citations inspector marked \texttt{savitzky1964} as missing,
+although the project's graph matched it. The inspector resolved the key in the verified demo copy. The key exists in
+\texttt{ch4\_References/references.bib}. Inspect the main document and
+bibliography configuration before adding a duplicate. The DOI and
+published abstract should be checked against the actual paper. The
+online search and abstract fetch are separate from the local graph and
+were not executed in this tour.

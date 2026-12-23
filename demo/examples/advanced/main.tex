@@ -1,6 +1,7 @@
 % SPDX-License-Identifier: AGPL-3.0-or-later
 \documentclass{article}
 \usepackage{amsmath,amsthm,subcaption}
+\usepackage[hidelinks]{hyperref}
 \newtheorem{proposition}{Proposition}
 \newcommand{\energy}[1]{\lVert #1 \rVert^2}
 \title{A nested LaTeX compatibility example}
@@ -8,6 +9,16 @@
 \date{}
 \begin{document}
 \maketitle
+\section*{Cowriter practice}
+Open this directory as its own project and select \texttt{main.tex}.
+In Explorer follow the input into Theory, then Comparison. Use LaTeX
+to inspect the theorem, the custom energy macro, and the nested input.
+Use the local Knowledge graph to inspect explicit dependencies and
+the reference to Proposition~\ref{prop:scale}. Choose the LaTeX editing
+layout for source inspection, and PDF with the Full document target
+for compilation. See the \href{https://github.com/daveabiy/cowriter}{repository guide}.
+This example is independent of the main demo; the current UI captures
+are in the main demo guide and its \texttt{figures} directory.
 \input{sections/theory}
 \bibliographystyle{plain}
 \bibliography{references}

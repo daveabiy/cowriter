@@ -5,6 +5,20 @@ equation and a real citation, revise a claim about synthetic measurements,
 and preview the revised manuscript. You can complete the walkthrough without
 an AI account. The original demo sources are licensed under AGPL-3.0-or-later.
 
+## Latest public feature tour
+
+The demo also shows:
+
+- AI Review and Explain for one selected passage.
+- Scientific-writing skill selection with a local, provider-free preview.
+- Context and GraphRAG matches with exact source locations.
+- Figure and caption review.
+- PDF layout preview and direct text export.
+- Explicit model selection and provider confirmation.
+
+Use synthetic or public Fresnel/appendix passages for Explain examples. Do not
+paste private thesis text or private topic names into screenshots or recordings.
+
 ## 1. Launch a practice copy
 
 From the repository root, activate the Python environment, copy the demo

@@ -37,14 +37,14 @@ check which service receives your manuscript context.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{figures/current-models.png}
+  \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{figures/live-models.jpg}
   \caption{Models shows the provider and connection settings.}
   \label{fig:model-setup}
 \end{figure}
 
 \subsection{Review questions and discuss evidence}
 Select the claim above and open
-\textbf{AI Review} in the top bar. The Advisor, Harsh
+\textbf{Review} on the activity rail or in the passage guide. The Advisor, Harsh
 Critic, Friendly Peer, Curious Student, and Scientific Editor perspectives
 can draw attention to different gaps. Review the questions in context,
 pin useful questions, dismiss others, and record your own answers. The
@@ -57,21 +57,21 @@ source locations. \textbf{Share questions with Git} exports a separate
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.47\textheight,keepaspectratio]{figures/current-ai-review.png}
-  \caption{AI Review with a personalized prompt and a saved passage question.}
+  \includegraphics[width=\linewidth,height=0.47\textheight,keepaspectratio]{figures/live-review.jpg}
+  \caption{Scientific review skill and AI Review controls for the active passage; no model was run.}
   \label{fig:interview}
 \end{figure}
 
 \section{Set aside time to write}
-Choose \textbf{focus} beside \textbf{Project review}, set the writing
+Choose \textbf{focus} in the top toolbar, set the writing
 and break lengths, and start explicitly. The manuscript countdown reopens the
 same timer. To link a session to a task, choose \textbf{Focus on task} from
 \textbf{Writing session}. Finishing a timer does not complete the task.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/current-focus.png}
-  \caption{A running focus linked to a writing task.}
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/live-focus.jpg}
+  \caption{Focus controls displaying a 25-minute writing interval and 5-minute break before starting.}
   \label{fig:focus-session}
 \end{figure}
 
@@ -102,7 +102,144 @@ the additional projects in the \texttt{demo/examples} directory or launch
 Cowriter with your own manuscript. Start with one paragraph and the
 evidence it cites.
 
-Knowledge Graph from your document:
+\section{Understand, discuss and revise a scientific passage}\label{sec:explain}
+Use the moving-average example from Equation~\ref{eq:moving-average}.
+The claim about accuracy is deliberately unsupported. Begin with evidence,
+not a request to rewrite.
+\begin{enumerate}
+\item Select Practice with a synthetic example in Explorer.
+\item Open Review in the passage guide. Choose Block Option, Section Arc
+Option or Whole-Thesis Option according to the scope. Inspect the scientific
+writing skill and use Preview local request to examine the proposed input.
+Only run a skill after checking the configured model and sharing scope.
+\item Open Explain using the research tools. Select the Current passage
+library, a depth (Quick, Intuitive, Mathematical, Deep or Research-level),
+and Markdown or LaTeX answer format.
+\item Enter a question such as: Why are endpoints excluded, and what
+additional data are needed to judge accuracy? Use Preview request before
+Generate. The source markers identify the saved passage. Unsaved edits
+are not sent. Verify the explanation independently.
+\item Open Discuss or the Research companion. Choose the connection and
+Share for this session; Follow active saved passage follows navigation.
+Selection-only sharing requires saved LaTeX selected in Source. Do not
+start a session until you approve the provider and context sharing.
+\item Use Notes or Tasks for a revision plan. Open LaTeX, make a minimal
+edit in a practice copy, save, then check Changes and PDF.
+\end{enumerate}
+The local Qwen request was cancelled before it returned an answer.
+No paid model, voice session or
+remote generation was invoked. A hand-worked answer is that the window
+requires two neighbors and the peak reduction alone does not demonstrate
+smaller error. That answer is not generated model output.
 
-Your thesis has different parts. If we think of it as a tree, we can say it has a roots - body - leaves - fruits. Your roots are the assumptions you make, the theories you build your arguements on, your small universe and it's governing axioms.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-explain-preview.jpg}
+\caption{Explain with depth, format, source and request preview controls.}
+\label{fig:explain}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-discuss.jpg}
+\caption{Research companion session controls before starting any conversation.}
+\label{fig:discuss}
+\end{figure}
 
+\subsection{Agent and voice}
+Choose Agent from the rail or companion tabs to prepare a session.
+Check the model connection and the scope of saved material before
+starting. For a proposed revision, review the actual changed LaTeX,
+equations and references; accept only the changes you understand. No
+agent edits were applied in the captured tour. Voice Mode and Dictate
+require microphone access and applicable speech services. Inspect the
+Transcript panel after a session and check scientific terms and numbers.
+Never treat speech recognition as authoritative mathematical notation.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-agent.jpg}
+\caption{Agent companion with session sharing disabled before starting.}
+\label{fig:agent}
+\end{figure}
+
+\section{Organize the work and diagnose problems}\label{sec:panels}
+Use the bottom panels to keep research activity separate from the saved
+manuscript. Select a panel to open it and use Maximize panel or drag
+its height separator when more space is needed.
+\begin{table}[htbp]
+\centering
+\caption{Bottom panels and when to use them.}
+\label{tab:panels}
+\begin{tabularx}{\linewidth}{lX}
+\hline
+Panel & Purpose \\
+\hline
+Problems & Review diagnostics and investigate the first source error. \\
+Output & Inspect available output and build information. \\
+Tasks & Track writing work separately from reviewed passages. \\
+Transcript & Inspect recorded or discussed content when available. \\
+Changes & Review changes before accepting an edit. \\
+Activity & Inspect workspace operations. \\
+History & Reopen recently visited passages; access Backups and Git. \\
+\hline
+\end{tabularx}
+\end{table}
+
+Select Problems, then LaTeX diagnostics. Use Check Section or Check Full
+Chapter depending on the scope. A diagnostic result does not replace a
+successful compilation. From History choose a source-location entry to
+return to a passage, or Backups and Git to inspect recovery options.
+Avoid Clear history, restore or Git operations except in a practice copy
+and only after reviewing the selected item.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-diagnostics.jpg}
+\caption{LaTeX diagnostics from the Problems panel, with section and chapter checks.}
+\label{fig:diagnostics}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-history.jpg}
+\caption{History entries preserve file, passage and line navigation.}
+\label{fig:history}
+\end{figure}
+
+\subsection{Troubleshooting checklist}
+\begin{tabularx}{\linewidth}{p{.28\linewidth}X}
+\hline
+Symptom & Action \\
+\hline
+Missing tool & Open Commands (Ctrl+Shift+P) and search its name. \\
+Narrow equation & Widen the manuscript or choose Writing layout. \\
+Missing citation & Check the root bibliography, key spelling, and graph before duplicating entries. \\
+Empty explanation & Inspect Preview request, model authorization and saved source. \\
+Figure pending & Wait for preview; inspect Problems or Output before retrying. \\
+PDF fails & Confirm scope and target; inspect first build error and TeX prerequisites. \\
+Unexpected edit & Review Changes, source, and the matching backup timestamp. \\
+\hline
+\end{tabularx}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/live-pdf.jpg}
+\caption{PDF preview controls with Current file selected; opening the panel does not prove a successful build.}
+\label{fig:pdf}
+\end{figure}
+
+\section{Choose an end-to-end practice workflow}
+\begin{itemize}
+\item \textbf{Derivation:} open Equation~\ref{eq:moving-average}, use
+Explain, check the hand calculation, and record assumptions in Notes.
+\item \textbf{Thesis review:} open the unsupported conclusion,
+trace its evidence with the graph, distinguish a candidate from an
+explicit reference, revise a practice copy, and compile.
+\item \textbf{Literature:} open the citation, compare bibliography and
+graph results, read the source, then save an accurate takeaway.
+\item \textbf{Defence:} choose Thesis defence layout and explain why
+a lower observed peak does not prove greater accuracy. Rehearse a
+counterexample aloud only after approving voice and model access.
+\item \textbf{Reproducibility:} open the separate research example,
+recalculate its ridge estimates, navigate to the rationale, and compare
+the negative perturbation before revising the conclusion.
+\end{itemize}
