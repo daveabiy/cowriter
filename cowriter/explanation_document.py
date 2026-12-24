@@ -12,9 +12,21 @@ FORMAT = ('When a static visualization materially helps, instead of Markdown you
           'Fields by type: markdown/limitation:content; equation:latex; matrix:values (numeric rows); '
           'table:headers,rows (strings); diagram:nodes (distinct labels),edges (directed label pairs); '
           'function_plot:function (square or reciprocal),domain:[min,max],x_label,y_label,x_unit,y_unit '
-          '(use 1 for dimensionless). Otherwise use ordinary Markdown.')
+          '(use 1 for dimensionless). For interactive_plot use template:scale_gauge, ctf_null or flat_field '
+          'and optional parameters (numeric overrides only): respectively r,u,alpha,M; Fr,f,r,t; epsilon_F,A_true,M. '
+          'Omit overrides for the illustrative defaults. Never supply code. Otherwise use ordinary Markdown.')
 
 
+EXPERIMENTS = {
+    'scale_gauge': ({'r': (.0001, 1, .01), 'u': (.001, 10, 2), 'alpha': (.25, 4, 1), 'M': (.001, 10, 1)},
+                    'r_new = alpha*r; u_new = u/alpha; A_new = r_new*u_new. Reference: r=.01, u=2, alpha=2 gives .02, 1, .02.'),
+    'ctf_null': ({'Fr': (.001, .1, .01), 'f': (0, .5, .05), 'r': (.001, .05, .005), 't': (0, .03, .01)},
+                 'chi=pi*f^2/Fr; s=sin(chi); c=cos(chi); delta_phi=c*t; delta_A=s*t; F=2*s*phi-2*c*A. '
+                 'Reference: Fr=.01, f=.05, r=.005, t=.01 gives signed changes +0.707107%, +141.421356%; contrast change approximately zero.'),
+    'flat_field': ({'epsilon_F': (-.99, 1, .01), 'A_true': (0, 1, .001), 'M': (0, 10, 1)},
+                   'b=log(1+epsilon_F)/2; A_apparent=A_true+b; relative error (%)=100*b/A_true; ratio bias=b/M. '
+                   'Reference: epsilon_F=.01, A_true=.001, M=1 gives b=.00497516543, apparent=.00597516543, relative error=497.5165%.'),
+}
 
 
 def require(condition):
@@ -65,6 +77,17 @@ def component(raw, aliases, used):
         edges = array(raw['edges'], 40)
         require(all(type(edge) is list and len(edge) == 2 and all(name in names for name in edge) for edge in edges))
         item.update(nodes=names, edges=edges)
+    elif kind == 'interactive_plot':
+        template = raw['template']
+        limits, _ = EXPERIMENTS[template]
+        supplied = raw.get('parameters', {})
+        require(type(supplied) is dict and supplied.keys() <= limits.keys())
+        parameters = {}
+        for key, (lower, upper, default) in limits.items():
+            value = number(supplied.get(key, default))
+            require(lower <= value <= upper)
+            parameters[key] = value
+        item.update(template=template, parameters=parameters)
     elif kind == 'function_plot':
         require(raw['function'] in ('square', 'reciprocal'))
         lower, upper = [number(value) for value in array(raw['domain'], 2)]
@@ -130,6 +153,8 @@ def transcript(document):
         elif kind == 'diagram':
             lines.append(', '.join(item['nodes']))
             lines.extend(' -> '.join(edge) for edge in item['edges'])
+        elif kind == 'interactive_plot':
+            lines.extend([EXPERIMENTS[item['template']][1], 'Initial parameters: ' + json.dumps(item['parameters'], sort_keys=True)])
         elif kind == 'function_plot':
             lines.append(f"Analytic: {item['function']}; {item['x_label']} ({item['x_unit']}) | {item['y_label']} ({item['y_unit']})")
             lines.extend(f'{argument} | {result}' for argument, result in item['points'])

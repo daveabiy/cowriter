@@ -1,5 +1,6 @@
 """Offline agent integration with a disposable manuscript and a simulated site-tool host."""
 import threading
+import json
 
 import pytest
 
@@ -149,7 +150,40 @@ def test_site_tools(manuscript, monkeypatch):
                 page.evaluate("() => onEditorInput(getActiveBlock().content)")
                 assert call("navigate_to_passage",passage_id=ref["passage_id"])["located"]
                 assert manuscript.read_bytes() == original
+                page.click("#agentIndicator")
+                page.click("#agentDisconnect")
+                page.select_option("#agentMode","manual")
+                page.click("#agentConnect")
+                page.locator("#agentPrompt").fill('{"name":"get_workspace_state","args":{}}')
+                page.click("#agentAsk")
+                pw.expect(page.locator("#agentMessages")).to_contain_text('"direct_write":false')
+                page.click("#agentDisconnect")
+                packets = []
+                def model(messages, **kwargs):
+                    packet = json.loads(messages[-1]["content"])
+                    packets.append(packet)
+                    if len(packets) == 1:
+                        return json.dumps({"calls":[{"name":"get_active_passage","args":{}}]})
+                    return json.dumps({"answer":"Synthetic response"})
+                monkeypatch.setattr(app,"call_local_llm",model)
+                page.select_option("#agentMode","chat")
+                page.click("#agentConnect")
+                page.locator("#agentPrompt").fill("Read this passage")
+                page.once("dialog",lambda d:d.dismiss())
+                page.click("#agentAsk")
+                assert not packets
+                page.once("dialog",lambda d:d.accept())
+                page.click("#agentAsk")
+                pw.expect(page.locator("#agentMessages")).to_contain_text("Synthetic response")
+                assert len(packets) == 2 and "distance" in packets[1]["observations"][0]["result"]["data"]["text"]
+                page.locator("#agentPrompt").fill("And now?")
+                page.once("dialog",lambda d:d.accept())
+                page.click("#agentAsk")
+                pw.expect(page.locator("#agentAsk")).to_be_enabled()
+                assert packets[-1]["history"][0]["answer"] == "Synthetic response"
+                assert page.evaluate("tools.size") == 0
                 page.evaluate("window.CowriterAgent.setProject(null)")
+                assert page.locator("#agentMessages").text_content() == ""
                 assert page.evaluate("tools.size") == 0
                 assert not errors,errors
                 browser.close()

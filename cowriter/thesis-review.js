@@ -38,6 +38,11 @@ const WholeThesisReview = (() => {
       const result = await response.json();
       if (!response.ok || result.error) throw new Error(result.error || `Review request failed (${response.status}).`);
       if (stamp !== revision) return;
+      if (action==="start" || (action==="status" && data?.run?.running)) {
+        const added=(result.run?.added || 0)-(action==="start"?0:data.run.added || 0);
+        if(added>0)window.StudioHistory?.capture(null)("Cross-passage questions generated · "+added);
+      }
+      if(action==="answer")window.StudioHistory?.capture(null)("Project review answer saved");
       data = result;
       if (action === "inventory") passageQuestions = result.passage_questions;
       error = "";

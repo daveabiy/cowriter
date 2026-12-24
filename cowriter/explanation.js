@@ -8,7 +8,8 @@ const Explain = (() => {
   const source = () => selected?.source || learningChoice?.block || passage;
   const status = text => { element('Status').textContent = text; };
   const path = () => { const ref = source(); element('Path').textContent = `${ref.file} · lines ${ref.start_line}-${ref.end_line}`; };
-  const visible = () => dialog.isConnected && !dialog.hidden && inspectorTab === 'partner' && partnerSubTab === 'explain';
+  let inDiscussion=false;
+  const visible = () => dialog.isConnected && !dialog.hidden && inspectorTab === 'partner' && partnerSubTab === (inDiscussion?'interview':'explain');
   const active = version => version === generation && visible();
   const api = async (action, fields = {}, signal) => {
     const response = await fetch('/api/explain', {method:'POST', headers:{'Content-Type':'application/json'},
@@ -201,6 +202,7 @@ const Explain = (() => {
       } else if (item.type==='table') grid(section,item.headers,item.rows);
       else if (item.type==='matrix') grid(section,item.values[0].map((_,index)=>`Column ${index+1}`),item.values);
       else if (item.type==='function_plot') plot(section,item);
+      else if (item.type==='interactive_plot') ExplainExperiments.mount(section,item,JSON.stringify(['explain-experiment',project,selected.id,item.id]));
       else if (item.type==='diagram') {
         appendText(section,'p',item.nodes.join(' · '));
         const list=document.createElement('ul');section.append(list);
@@ -362,12 +364,13 @@ const Explain = (() => {
       if (result.packet.previous_answer_excerpt) element('Evidence').querySelector('pre').textContent += '\n\nPrevious answer excerpt:\n'+result.packet.previous_answer_excerpt;
       element('SourceText').hidden = false; status(result.existing?'This request already has a saved answer. Opening it uses no model request.':result.reason || (result.provider === 'chatgpt' ? 'Generate uses your ChatGPT plan for the displayed evidence. This connection has no enforced output-token cap.' : 'Generate sends the displayed evidence and your question to this model.')); controls(); if (result.existing) element('Existing').focus(); return;
     }
+    const recorded = window.StudioHistory?.capture(source());
     status('Starting request...'); const {id} = await api('start',{...fields,token:preview.token,expected_provider:preview.provider,expected_model:preview.model,allow_chatgpt:preview.provider === 'chatgpt'});
     if (!active(version)) {await api('cancel',{id}); return;}
     const abort = new AbortController(); running = id; controller = abort; preview = null; controls(true);
     status('Waiting for the model. Cancelling may not stop provider usage.');
     try {await api('run',{id},abort.signal);} finally {if (active(version)) {running = null; controller = null; controls();}}
-    if (active(version)) {await list(version); if (active(version)) {element('Library').value = id; await read(id);}}
+    if (active(version)) {await list(version); if (active(version)) {element('Library').value = id; await read(id); if (selected?.id===id && selected.status==='completed') recorded?.('Explanation generated');}}
   }
   function cancel() {
     if (!running) return Promise.resolve();
@@ -457,8 +460,14 @@ const Explain = (() => {
     else {await navigator.clipboard.writeText(selected.content);status('Answer copied for sharing. No public link was created.');}
   });
   return {setProject(value) {if (project !== value) {void cancel().catch(() => {}); project = value; passage=null; contextChoice=null; generation++; mapVersion++;}},
-    open(block,match) {if (!project || !block) return; if (visible()) {element('Close').click();return;} contextChoice=match?.id && match.content_hash ? match : null; back=document.getElementById('inspectorPane').classList.contains('collapsed') ? null : {tab:inspectorTab,sub:partnerSubTab}; openPartnerTool('explain');},
-    async mount(pane,block,projectName) {if (pane.contains(dialog) && passage?.id === block.id && passage?.content_hash === block.content_hash) return;
+    open(block,match) {if (!project || !block) return; if (!inDiscussion && visible()) {element('Close').click();return;} contextChoice=match?.id && match.content_hash ? match : null; back=document.getElementById('inspectorPane').classList.contains('collapsed') ? null : {tab:inspectorTab,sub:partnerSubTab}; openPartnerTool('explain');},
+    async mount(pane,block,projectName,discussion=false) {
+      if (inDiscussion===discussion && passage?.id===block.id && passage?.content_hash===block.content_hash && (discussion || pane.contains(dialog))) {
+        if (!pane.contains(dialog)) pane.replaceChildren(dialog);
+        return;
+      }
+      if (discussion || inDiscussion) element('Format').value=discussion?'tex':'md';
+      inDiscussion=discussion;element('Close').hidden=discussion;
       void cancel().catch(() => {}); learningVersion++;element('Learning').open=false;element('StepList').replaceChildren();pane.replaceChildren(dialog); dialog.hidden=false; passage=block; name=projectName || 'Manuscript';
       libraryItems=[];element('Library').replaceChildren(new Option('Current passage','')); reset();
       await guarded(() => Promise.all([list(generation),topics()]))();}};

@@ -3,6 +3,7 @@
 window.CowriterAgent = (() => {
   const $ = id => document.getElementById(id);
   const panel = $("agentPanel"), scope = $("agentScope"), indicator = $("agentIndicator");
+  const mode = $("agentMode"), siteNotice = $("agentNotice").textContent;
   let session = null, project = null;
   const text = maxLength => ({type:"string", minLength:1, maxLength});
   const limit = {type:"integer", minimum:1, maximum:12};
@@ -111,7 +112,7 @@ window.CowriterAgent = (() => {
     requireThat(response.ok && target && target.content.includes(ref.quote),"PASSAGE_NOT_FOUND");
     requireThat(!["figure","table","comments"].includes(blockFilter),"NAVIGATION_BLOCKED");
     current(s,b);
-    requireThat(!dirty(b) && !$("agentPanel").open && !document.querySelector("dialog[open]"),"NAVIGATION_BLOCKED");
+    requireThat(!dirty(b) && !document.querySelector("dialog[open]:not(#agentPanel)") && (s.mode !== "site" || !panel.open),"NAVIGATION_BLOCKED");
     await jumpToThesisBlock(ref.file,target.index,true,data);
     requireThat(getActiveBlock()?.id === target.id,"NAVIGATION_BLOCKED");
     return {passage_id:id,located:true};
@@ -171,6 +172,7 @@ window.CowriterAgent = (() => {
     const p = {...target,id:crypto.randomUUID(),status:"pending",replacement:args.replacement,
       rationale:args.rationale,refs:refs.map(id => s.evidence.get(id))};
     s.proposals.set(p.id,p);
+    window.StudioHistory?.capture(p.block)("Revision proposed");
     showToast("Agent revision ready. Open Agent access to review.");
     return {proposal_id:p.id,status:p.status};
   }
@@ -215,6 +217,7 @@ window.CowriterAgent = (() => {
       rememberDraftEdit();
       onEditorInput(next,{deferAutosave:true});
       p.status = "accepted_into_draft";
+      window.StudioHistory?.capture(p.block)("Revision accepted into draft");
       panel.close();
       showToast("Revision in draft. Review LaTeX before saving.");
     } catch (error) {
@@ -243,7 +246,7 @@ window.CowriterAgent = (() => {
       apply.disabled = stale(p);
       if (apply.disabled) add("p","Return to the unchanged, saved passage to accept.");
       apply.onclick = () => accept(s,p);
-      add("button","Reject").onclick = () => {p.status = "rejected"; render();};
+      add("button","Reject").onclick = () => {p.status = "rejected"; window.StudioHistory?.capture(p.block)("Revision rejected"); render();};
     }
     return article;
   }
@@ -255,7 +258,12 @@ window.CowriterAgent = (() => {
     scope.disabled = Boolean(s);
     $("agentConnect").hidden = Boolean(s);
     $("agentDisconnect").hidden = !s;
-    const available = window.CowriterSiteTools?.available();
+    mode.disabled = Boolean(s);
+    const available = mode.value !== "site" || window.CowriterSiteTools?.available();
+    $("agentConnect").textContent = mode.value === "site" ? "Enable site tools" : "Start session";
+    $("agentNotice").textContent = mode.value === "site" ? siteNotice :
+      mode.value === "chat" ? "Use the provider selected in Models. Tool results may include manuscript text. Each question needs confirmation." :
+      "No automatic connection. Copy instructions into another chat, inspect each request here and choose which results to share.";
     $("agentConnect").disabled = !available || !project || !currentProjectInfo?.remember_projects;
     $("agentStatus").textContent = s ? s.tools.length+" tools enabled for this session." :
       !available ? "This browser does not provide WebMCP. Site tools are off." :
@@ -263,6 +271,7 @@ window.CowriterAgent = (() => {
     $("agentProposals").replaceChildren(...(s ? [...s.proposals.values()].reverse().map(p => card(s,p)) : []));
   }
   function disconnect() {
+    window.StudioVoice?.end();
     const old = session;
     session = null;
     old?.controller.abort();
@@ -271,32 +280,53 @@ window.CowriterAgent = (() => {
   }
   $("agentConnect").onclick = async () => {
     if (session || !project || !currentProjectInfo?.remember_projects) return;
-    const level = Number(scope.value);
-    const s = {project,level,controller:new AbortController(),proposals:new Map(),evidence:new Map(),
+    const level = scope.value === "active" ? 1 : Number(scope.value);
+    const s = {project,level,mode:mode.value,controller:new AbortController(),proposals:new Map(),evidence:new Map(),
       tools:registry.filter(t => t.level <= level)};
     try {
-      if (level === 1) s.pin = selection(getActiveBlock(),true);
+      if (scope.value === "1") s.pin = selection(getActiveBlock(),true);
       session = s;
       render();
       const b = getActiveBlock();
       requireThat(b,"NO_ACTIVE_PASSAGE");
       await observe(s,b,"validate");
       current(s,b);
-      await window.CowriterSiteTools.register(s.tools,(name,args) => invoke(s,name,args),s.controller.signal);
+      const execute = (name,args) => invoke(s,name,args);
+      if (s.mode === "site") {
+        await window.CowriterSiteTools.register(s.tools,execute,s.controller.signal);
+      } else {
+        await window.CowriterChat.connect({project,manual:s.mode === "manual",tools:s.tools,execute,signal:s.controller.signal});
+      }
     } catch (error) {
       if (s.controller.signal.aborted || (session && session !== s)) return;
       disconnect();
       $("agentStatus").textContent = error instanceof Failure && level === 1 ?
-        "Select a saved source passage up to 12,000 characters first." : "Check the saved passage and WebMCP availability. Site tools are off.";
+        "Select a saved source passage up to 12,000 characters first." : s.mode === "site" ?
+        "Check the saved passage and WebMCP availability. Site tools are off." : "Check the saved passage and selected provider in Models.";
     }
   };
+  mode.onchange = render;
   $("agentDisconnect").onclick = disconnect;
   $("agentClose").onclick = () => panel.close();
   $("navAgent").onclick = indicator.onclick = () => {
     $("toolsMenu").open = false;
+    if (!session && !window.CowriterSiteTools?.available() && mode.value === "site") mode.value = "chat";
     render();
-    panel.showModal();
+    $("studioSettings").open = true;
+    if (!panel.open) panel.show();
   };
   window.addEventListener("pagehide",disconnect);
-  return {setProject(id) { project = id; disconnect(); }};
+  async function discuss() {
+    if (!panel.open) panel.show();
+    if (!session) {
+      mode.value = "chat";
+      scope.value = "active";
+      await $("agentConnect").onclick();
+    }
+    const ready = session?.mode === "chat" && !$("agentConversation").hidden;
+    $("studioSettings").open = !ready;
+    if (ready) $("agentPrompt").focus({preventScroll:true});
+    return ready;
+  }
+  return {discuss, setProject(id) { project = id; disconnect(); }};
 })();

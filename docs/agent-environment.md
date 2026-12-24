@@ -1,6 +1,18 @@
 # Cowriter Agent Environment v1
 
-Site tools are experimental and off by default. They run in a private local Cowriter tab with a compatible WebMCP host. The feature does not install an agent, enable a microphone, expose a remote server or make a cloud browser reach localhost.
+All three connection modes are opt-in. Browser site tools are experimental and off by default. They run in a private local Cowriter tab with a compatible WebMCP host. The feature does not install an agent, enable a microphone, expose a remote server or make a cloud browser reach localhost.
+
+## Choose a connection
+
+Open **Tools → Agent access** on a private local project. All modes use the same permission levels, scientific tools, activity list and revision review. Only one session runs per tab. Disconnect before switching modes.
+
+- **Cowriter assistant** works without WebMCP. Configure a model under **Tools → Models**, select a saved Source passage or grant project access, and start a session. Ask a question and check the provider confirmation. The agent can request tools within the grant, including navigation. Each question sends the prompt, up to three recent conversation pairs and requested observations to the chosen provider. Clear conversation removes chat history. Disconnect to also clear tool grants and proposals.
+- **Browser site tools** registers the selected tools with a compatible WebMCP host. Availability depends on the browser and agent. This is the only mode that registers browser tools.
+- **Another chat tab** is a manual exchange. Copy the displayed instructions into another chat. Paste one proposed JSON request back into Cowriter, review it and choose **Run request**. Inspect the result before copying it out. No browser extension, public tunnel or automatic link to ChatGPT.com is installed.
+
+For example, try `{"name":"get_active_passage","args":{}}` in manual mode.
+
+The built-in assistant accepts strict JSON decisions from configured local OpenAI-compatible endpoints, OpenRouter or ChatGPT sign-in. Copilot routing remains separate. It limits each question to six requests, at most two tool calls per nonfinal round and a 48,000-byte model input packet per request. A change to the model, provider or endpoint requires reconnection. Stop prevents further rounds but cannot recall a sent request or stop a separate review worker. A malformed response stops the turn. No automatic provider fallback occurs.
 
 ## Try a synthetic manuscript
 
@@ -42,4 +54,4 @@ Run from the checkout with Playwright Chromium installed and a disposable profil
 PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" HOME="$(mktemp -d)" .venv/bin/python -m pytest -q tests/test_agent_environment.py
 ```
 
-The test uses synthetic TeX, a simulated WebMCP host, and a fixture review worker. It does not certify a particular ChatGPT build, actual model output or desktop webview support.
+The test uses synthetic TeX, a simulated WebMCP host, a fixture conversation provider and a fixture review worker. It exercises all three connection modes. It does not certify a particular ChatGPT build, actual model output or desktop webview support.

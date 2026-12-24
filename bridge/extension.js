@@ -57,6 +57,29 @@ function pickModel(requestedId = DEFAULT_MODEL) {
   throw new Error("Copilot model '" + requestedId + "' is unavailable. Select an available model in Cowriter.");
 }
 
+function pickRoutineModel() {
+  if (authorizedModels.length === 0) {
+    throw new Error("Run 'Cowriter: Authorize & Test GitHub Copilot Bridge' in VS Code and allow access.");
+  }
+  const candidates = [
+    (model) => String(model.id || "").toLowerCase().includes("haiku-3.5"),
+    (model) => String(model.family || "").toLowerCase().includes("haiku-3.5"),
+    (model) => String(model.id || "").toLowerCase().includes("haiku-4.5"),
+    (model) => String(model.family || "").toLowerCase().includes("haiku-4.5"),
+    (model) => String(model.id || "").toLowerCase().includes("haiku-5.5"),
+    (model) => String(model.family || "").toLowerCase().includes("haiku-5.5"),
+    (model) => String(model.id || "").toLowerCase().includes("haiku"),
+    (model) => String(model.family || "").toLowerCase().includes("haiku"),
+    (model) => String(model.id || "").toLowerCase().includes("gpt-4o-mini"),
+    (model) => String(model.family || "").toLowerCase().includes("gpt-4o-mini"),
+  ];
+  for (const candidate of candidates) {
+    const model = authorizedModels.find(candidate);
+    if (model) return model;
+  }
+  throw new Error("No supported Haiku or GPT-4o-mini Copilot model is available.");
+}
+
 function extractTextContent(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -248,15 +271,8 @@ async function authorizeInteractive() {
       writeBridgeState(activePort, authorizedModels);
       throw new Error("No Copilot models are available. Install GitHub Copilot Chat in this VS Code host and sign in.");
     }
-    const model = models.find((m) => m.id === DEFAULT_MODEL || m.family === DEFAULT_MODEL);
-    if (!model) {
-      authorizedModels = models;
-      writeBridgeState(activePort, authorizedModels);
-      vscode.window.showInformationMessage(
-        "Copilot models found. GPT-4o mini is unavailable, so no test prompt was sent. Select a model in Cowriter."
-      );
-      return;
-    }
+    authorizedModels = models;
+    const model = pickRoutineModel();
     const cts = new vscode.CancellationTokenSource();
     let out = "";
     try {
@@ -286,6 +302,14 @@ async function activate(context) {
     vscode.workspace.getConfiguration("cowriterBridge").get("port") || DEFAULT_PORT;
   try {
     server = await startBridgeServer(Number(cfgPort));
+    try {
+      if (vscode.lm && typeof vscode.lm.selectChatModels === "function") {
+        authorizedModels = await vscode.lm.selectChatModels({ vendor: "copilot" });
+      }
+    } catch (err) {
+      authorizedModels = [];
+      console.warn("Cowriter Copilot model discovery needs sign-in or consent:", err);
+    }
     writeBridgeState(activePort, authorizedModels);
 
     statusBarItem = vscode.window.createStatusBarItem(
@@ -297,6 +321,22 @@ async function activate(context) {
     statusBarItem.command = "cowriterBridge.authorize";
     statusBarItem.show();
     context.subscriptions.push(statusBarItem);
+
+    const refreshDiscovery = async () => {
+      try {
+        if (!vscode.lm || typeof vscode.lm.selectChatModels !== "function") return;
+        const models = await vscode.lm.selectChatModels({ vendor: "copilot" });
+        authorizedModels = models;
+        writeBridgeState(activePort, models);
+      } catch (_) {}
+    };
+    const retryTimers = [
+      setTimeout(refreshDiscovery, 5000),
+      setTimeout(refreshDiscovery, 30000),
+    ];
+    context.subscriptions.push({
+      dispose: () => retryTimers.forEach(clearTimeout),
+    });
   } catch (err) {
     console.error("Failed to start Cowriter Copilot Bridge:", err);
   }
@@ -307,7 +347,18 @@ async function activate(context) {
       authorizeInteractive
     ),
     vscode.commands.registerCommand("cowriterBridge.status", async () => {
-      const models = authorizedModels;
+      let models = authorizedModels;
+      try {
+        if (vscode.lm && typeof vscode.lm.selectChatModels === "function") {
+          models = await vscode.lm.selectChatModels({ vendor: "copilot" });
+          authorizedModels = models;
+          writeBridgeState(activePort, models);
+        }
+      } catch (_) {
+        models = [];
+        authorizedModels = [];
+        writeBridgeState(activePort, []);
+      }
       vscode.window.showInformationMessage(
         `Cowriter Copilot Bridge listening on http://127.0.0.1:${activePort}/v1 — ${models.length} Copilot models detected: ${models.map((m) => m.id || m.family).join(", ")}`
       );

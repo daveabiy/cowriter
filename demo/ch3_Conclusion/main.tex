@@ -19,14 +19,14 @@ file and timestamp, restore the snapshot, and reopen the card.
 \subsection{Set up a model}
 Open \textbf{Models} to choose a
 backend and check whether it is reachable. The default local setup uses
-Ollama and \texttt{qwen2.5:1.5b}, which can run on a CPU. Start Ollama and
+Ollama and \texttt{qwen3:1.7b}, which can run on a CPU. Start Ollama and
 download the model, then select \textbf{Local model} in Cowriter.
 \begin{verbatim}
-ollama pull qwen2.5:1.5b
-ollama run qwen2.5:1.5b "Say hello in one sentence."
+ollama pull qwen3:1.7b
+ollama run qwen3:1.7b "Say hello in one sentence."
 \end{verbatim}
 Set the endpoint to \url{http://127.0.0.1:11434/v1}, enter
-\texttt{qwen2.5:1.5b} as the model, leave the API key blank, and choose
+\texttt{qwen3:1.7b} as the model, leave the API key blank, and choose
 \textbf{Save \& Probe}. For another local server, use that server's endpoint
 and model name.
 

@@ -1,0 +1,58 @@
+% ============================================================
+% sections/fresnel_properties.tex -- Algebraic and physical
+% properties of the Fresnel operator.
+% Source: metrics_and_others/12_properties_of_fresnel.tex
+% (transcribed, notation reconciled to preamble.tex).
+% ============================================================
+\section{Properties of the Fresnel operator}
+\label{app:theory-properties}
+
+The operator $\mathcal{P}_z$ of Eq.~\eqref{eq:app-Pz} inherits a set of algebraic
+properties from its transfer-function form. These are collected here because they are
+used, often implicitly, when reasoning about the forward model and its gradient.
+
+\begin{enumerate}
+  \item \textbf{Linearity.} $\mathcal{P}_z$ acts by Fourier multiplication and is
+    therefore linear: $\mathcal{P}_z\{a\,u_1 + b\,u_2\}
+    = a\,\mathcal{P}_z\{u_1\} + b\,\mathcal{P}_z\{u_2\}$.
+
+  \item \textbf{Convolution structure.} Propagation is a convolution with the kernel
+    $h(\cdot,\cdot,z)$ of Eq.~\eqref{eq:app-fresnel-kernel}, hence shift-covariant up
+    to the quadratic phase carried by the kernel.
+
+  \item \textbf{Shift covariance.} A transverse shift of the input produces the same
+    shift of the output (with an associated linear phase in the spectrum), a direct
+    consequence of the convolution structure.
+
+  \item \textbf{Composition (semigroup).} Successive propagations add distances,
+    $\mathcal{P}_{z_2}\{\mathcal{P}_{z_1}\{u\}\} = \mathcal{P}_{z_1 + z_2}\{u\}$,
+    because the transfer-function phases~\eqref{eq:app-transfer-function} add. In
+    particular $\mathcal{P}_{-z}$ inverts $\mathcal{P}_{z}$, giving exact
+    back-propagation within the paraxial model.
+
+  \item \textbf{Reciprocity / invertibility.} $\mathcal{P}_z$ is unitary on
+    $L^2$: $|H(f_x,f_y;z)| = 1$, so it conserves energy and is invertible by
+    $\mathcal{P}_{-z}$.
+
+  \item \textbf{Self-transforming Gaussians.} A Gaussian aperture field remains
+    Gaussian under Fresnel propagation, its width and (complex) curvature evolving
+    analytically --- the paraxial description of Gaussian-beam diffraction.
+
+  \item \textbf{Far-field (Fraunhofer) limit.} As $z\to\infty$ the quadratic phase in
+    the integral flattens over any finite aperture and $\mathcal{P}_z$ reduces, up to a
+    quadratic phase and scaling, to the Fourier transform of the input.
+
+  \item \textbf{Scaling.} A rescaling of the transverse coordinates maps to a
+    rescaling of the effective propagation distance and spatial-frequency support,
+    reflecting the $\lambda z$ grouping in Eq.~\eqref{eq:app-transfer-function}.
+
+  \item \textbf{Paraxial (Kirchhoff--Fresnel) consistency.} $\mathcal{P}_z$ is the
+    small-angle limit of the Rayleigh--Sommerfeld integral~\eqref{eq:app-rs} and of
+    the exact angular-spectrum propagator of Section~\ref{app:theory-asm}; the three
+    agree to leading order in the paraxial parameter.
+
+  \item \textbf{Phase-space (Wigner) shearing.} In the Wigner phase-space
+    representation, Fresnel propagation acts as a shear along the position axis
+    proportional to $z$, linking the operator to ray-optics transport and to the
+    transport-of-intensity description of near-field contrast.
+\end{enumerate}

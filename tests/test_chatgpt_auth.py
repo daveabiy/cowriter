@@ -358,6 +358,16 @@ def test_list_models_filters_visibility(monkeypatch):
     assert [m["slug"] for m in ca.list_models("AT")] == ["a"]
 
 
+def test_list_models_accepts_openai_ids(monkeypatch):
+    monkeypatch.setattr(ca, "_http_json", lambda url, **kw: {"data": [
+        {"id": "gpt-4o-mini"}, {"slug": "gpt-4o-mini"},
+        {"id": "gpt-4.1", "display_name": "GPT-4.1"},
+        {"id": "internal", "visibility": "hide"}, {"id": None}]})
+    assert ca.list_models("AT") == [
+        {"slug": "gpt-4o-mini", "display_name": "gpt-4o-mini"},
+        {"slug": "gpt-4.1", "display_name": "GPT-4.1"}]
+
+
 # ---------------------------------------------------------------- server integration
 def test_provider_registered_and_no_silent_fallback(tmp_path, monkeypatch):
     assert "chatgpt" in server.LLM_PROVIDERS and "local_vllm" in server.LLM_PROVIDERS

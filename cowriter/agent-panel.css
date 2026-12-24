@@ -19,3 +19,9 @@
 #agentPanel button + button { margin-left:.5rem; }
 #agentPanel li { overflow-wrap:anywhere; }
 #agentIndicator:not([hidden]) { color:var(--accent); font-weight:600; }
+#agentPanel label { display:grid; gap:.3rem; margin-block:.7rem; }
+#agentPrompt { width:100%; box-sizing:border-box; padding:.7rem; font:inherit; resize:vertical; }
+#agentMessages { max-height:32vh; overflow:auto; }
+#agentMessages p { white-space:pre-wrap; overflow-wrap:anywhere; margin:.3rem 0 .8rem; }
+#agentMessages strong { font-size:.86rem; color:var(--muted); }
+#agentConversation footer { margin-top:.5rem; }

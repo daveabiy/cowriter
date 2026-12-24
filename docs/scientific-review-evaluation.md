@@ -52,7 +52,7 @@ should help the author improve the argument without overstating the evidence.
 
 ### Generate a study from the bundled demo
 
-With Ollama running and `qwen2.5:1.5b` installed, run from the repository root:
+With Ollama running and `qwen3:1.7b` installed, run from the repository root:
 
 ```sh
 python scripts/run_review_study.py > /tmp/cowriter-study.json &&

@@ -327,7 +327,7 @@ body:is(.dark, [data-focus-theme="black"], [data-focus-theme="forest"], [data-fo
 .manuscript-first .stone { position: relative; font: 600 12px/1 system-ui, sans-serif; }
 .manuscript-first .stone.verified { background: var(--green-soft); color: var(--green-dark); border-color: var(--border); }
 .stone-status { position: absolute; top: -3px; right: -3px; padding: 2px; background: var(--panel); color: var(--text); border-radius: 3px; }
-.manuscript-first .active-body .rendered-prose .manuscript-table { width: 100cqw; position: relative; left: 50%; transform: translateX(-50%); }
+.manuscript-first .active-body .rendered-prose .manuscript-table { width: 100%; max-width: 100%; margin-inline: auto; }
 .manuscript-figure { width: 100%; margin: 20px 0; }
 .manuscript-figure .figure-visual { min-width: 0; }
 .manuscript-figure figcaption { margin-top: 12px; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }

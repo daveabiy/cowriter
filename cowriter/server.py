@@ -53,6 +53,7 @@ import thesis_review
 import explanation
 import paper_suggest
 import academic_templates
+import scientific_skills
 from pdf_import import extract as pdf_extract, pipeline as pdf_pipeline
 import zipfile
 try:
@@ -359,8 +360,14 @@ def get_project_bib() -> Dict[str, Any]:
 
 
 DEFAULT_LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
-DEFAULT_LOCAL_LLM_MODEL = "qwen2.5:1.5b"
+DEFAULT_LOCAL_LLM_MODEL = "qwen3:1.7b"
 DEFAULT_COPILOT_MODEL = "gpt-4o-mini"
+COPILOT_CHEAP_MODELS = (
+    "claude-haiku-3.5",
+    "claude-haiku-4.5",
+    "claude-haiku-5.5",
+    "gpt-4o-mini",
+)
 
 
 def _load_dotenv_files() -> Dict[str, str]:
@@ -4741,11 +4748,20 @@ def _call_llm_core(
         if task in ("grammar", "latex_fix", "voice_polish", "triage"):
             preferred = cfg.get("routine_model", "auto")
         if preferred == "auto":
-            candidates = (DEFAULT_COPILOT_MODEL, "claude-haiku-5.5", "claude-haiku-4.5")
-            active_model = next((model for name in candidates
-                                 if (model := _copilot_model_id(name, models, details))), None)
+            candidates = (*COPILOT_CHEAP_MODELS,)
+            active_model = next((
+                model
+                for name in candidates
+                if (model := _copilot_model_id(name, models, details))
+            ), None)
             if active_model is None:
-                raise RuntimeError("No supported GPT-4o mini or Haiku model is available. Choose a routine model in Log & Model.")
+                active_model = next((
+                    model
+                    for model in models
+                    if "haiku" in str(model).lower() or "mini" in str(model).lower()
+                ), None)
+            if active_model is None:
+                raise RuntimeError("No supported Haiku or lightweight GPT model is available. Choose a routine model in Log & Model.")
         else:
             name = requested if preferred == "selected" else preferred
             active_model = _copilot_model_id(name, models, details)
@@ -4769,6 +4785,10 @@ def _call_llm_core(
         "temperature": temperature if temperature is not None else cfg["temperature"],
         "max_tokens": budget,
     }
+    if (provider == "local_vllm" and cfg.get("base_url") == DEFAULT_LOCAL_LLM_BASE_URL
+            and re.match(r"^qwen3(?:[.:_-]|$)", str(active_model), re.IGNORECASE)):
+        # Ollama maps this OpenAI-compatible field to Qwen3's non-thinking mode.
+        payload["reasoning_effort"] = "none"
     if provider == "openrouter":
         if quality != "fast":
             payload["reasoning"] = {"effort": "high" if quality == "deep" else "medium"}
@@ -6392,6 +6412,77 @@ def plan_question(rel_file: str, block_index: int, question_id: str, draft_overr
     }
 
 
+def scientific_skill_request(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Route the compact scientific-writing skill system. It proposes only."""
+    action = str(body.get("action") or "inventory").strip().lower()
+    if action == "inventory":
+        return scientific_skills.inventory()
+    if action == "route":
+        text = str(body.get("text") or "").strip()
+        skill = scientific_skills.route_intent(text)
+        names = {item["id"]: item for item in scientific_skills.inventory()["skills"]}
+        item = names.get(skill, {})
+        return {"skill": skill, "name": item.get("name", ""), "surface": item.get("surface", "")}
+
+    project_value = str(body.get("project") or "")
+    if project_value not in ("", repository_id(), str(THESIS_ROOT)):
+        raise SourceConflictError({"file": str(body.get("file") or "")})
+    rel_file = str(body.get("file") or "")
+    block_index = int(body.get("block_index", 0))
+    skill_id = scientific_skills.resolve_skill(str(body.get("skill") or ""))
+    if skill_id is None:
+        raise ValueError("Choose a supported scientific-writing skill.")
+    context = build_thesis_block_context(
+        rel_file,
+        block_index,
+        str(body.get("draft") or ""),
+        context_tier="local",
+    )
+    if not context.get("block"):
+        raise ValueError("Block not found")
+    preview = scientific_skills.build_preview(
+        skill_id,
+        context["context_text"],
+        str(body.get("draft") or ""),
+    )
+    if action == "preview":
+        return preview
+    if action != "run":
+        raise ValueError("Choose inventory, route, preview or run.")
+
+    config = get_effective_llm_config()
+    if config.get("provider") == "chatgpt" and not body.get("allow_chatgpt"):
+        raise ValueError("Confirm before sending saved passage text to ChatGPT.")
+    try:
+        raw = call_local_llm(
+            [
+                {"role": "system", "content": preview["model_preview"].split("CONTEXT\n", 1)[0]},
+                {"role": "user", "content": "CONTEXT\n" + context["context_text"] +
+                                          (("\nDRAFT OVERRIDE\n" + str(body.get("draft") or "")) if body.get("draft") else "")},
+            ],
+            temperature=0.2,
+            max_tokens=900,
+            task=skill_id,
+            prompt_version="cowriter-scientific-v1",
+        )
+        parsed = _extract_json_from_llm(raw)
+        result = scientific_skills.normalize_review(parsed)
+        result["skill"] = skill_id
+        result["model_preview_bytes"] = preview["estimated_bytes"]
+        return result
+    except ValueError:
+        raise
+    except Exception as error:
+        return {
+            "skill": skill_id,
+            "summary": "",
+            "findings": [],
+            "advisory_only": True,
+            "error": "The scientific-writing review could not run. " +
+                     ("Check the selected model or try an offline provider." if str(error) else "Retry."),
+        }
+
+
 class RefinerHandler(http.server.BaseHTTPRequestHandler):
     _CSP_HEADER = (
         "default-src 'self'; "
@@ -6627,7 +6718,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
             return
 
-        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/pdf-layout.js", "/explanation.js", "/explanation.css", "/agent-environment.js", "/agent-webmcp.js", "/agent-panel.css"):
+        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/pdf-layout.js", "/explanation.js", "/explanation-experiments.js", "/explanation.css", "/agent-environment.js", "/agent-webmcp.js", "/agent-panel.css", "/agent-chat.js", "/workspace.js", "/workspace-voice.js", "/workspace.css", "/studio-history.js"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
             return
@@ -7688,6 +7779,37 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 ))
                 return
 
+            if route == "/api/agent/turn":
+                import agent_turn
+                if not self._can_use_project_history():
+                    self._send_json({"error": "Private session required."}, status=403)
+                    return
+                with STATE_LOCK:
+                    if body.get("project") != repository_id():
+                        self._send_json({"error": "Project changed. Reconnect."}, status=409)
+                        return
+                    config = get_effective_llm_config()
+
+                def generate(messages):
+                    try:
+                        if config["provider"] == "chatgpt":
+                            return _call_chatgpt(messages, model=config["model"])
+                        return call_local_llm(messages, temperature=0.1, max_tokens=1200,
+                                              task="agent_turn", prompt_version="agent-v1", bounded_config=config)
+                    except Exception:
+                        raise ValueError("Model request failed. Check Models and retry.") from None
+
+                try:
+                    result = agent_turn.decide(body, config, generate)
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, status=400)
+                    return
+                if body.get("project") != repository_id():
+                    self._send_json({"error": "Project changed. Reconnect."}, status=409)
+                    return
+                self._send_json(result)
+                return
+
             if route == "/api/agent/observation":
                 if not self._can_use_project_history():
                     self._send_json({"error": "PRIVATE_SESSION_REQUIRED"}, status=403)
@@ -7705,6 +7827,15 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
 
             if route == "/api/thesis_review":
                 self._send_json(thesis_review_request(body))
+                return
+
+            if route == "/api/scientific_skills":
+                try:
+                    self._send_json(scientific_skill_request(body))
+                except SourceConflictError as error:
+                    self._send_json(error.payload, status=409)
+                except (ValueError, OSError) as error:
+                    self._send_json({"error": str(error)}, status=400)
                 return
 
             if route == "/api/explain":

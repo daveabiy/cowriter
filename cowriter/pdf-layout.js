@@ -19,6 +19,7 @@ function openPdfLayout(id, count) {
     link.removeAttribute("href");
     copy.hidden = true;
   }
+  const recordPdf = window.StudioHistory?.capture(null);
   let page = 1;
   let blocks = [];
   let selected = null;
@@ -116,6 +117,7 @@ function openPdfLayout(id, count) {
       blocks = result.blocks;
       fits = result.fits;
       if (edits !== proposed) {
+        recordPdf?.("PDF page "+number+(history ? " · history restored" : " · edit previewed"));
         clearCopy();
         exported = false;
         if (history) history.pop();
@@ -199,6 +201,7 @@ function openPdfLayout(id, count) {
       link.download = `${id.slice(0, -33)}-edited.pdf`;
       link.textContent = `Download ${link.download}`;
       copy.hidden = false;
+      recordPdf?.("Edited PDF prepared · "+new Set(edits.map(e=>e.page)).size+" pages");
       status.textContent = "PDF ready. Verify the download before closing.";
       link.click();
     } catch (error) {

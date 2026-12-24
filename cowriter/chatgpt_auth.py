@@ -699,9 +699,15 @@ def list_models(access_token: str) -> List[Dict[str, str]]:
     if not isinstance(models, list):
         models = data.get("data") if isinstance(data.get("data"), list) else []
     out = []
-    for m in models:
-        if isinstance(m, dict) and m.get("slug") and m.get("visibility", "list") == "list":
-            out.append({"slug": str(m["slug"]), "display_name": str(m.get("display_name") or m["slug"])})
+    seen = set()
+    for entry in models:
+        if not isinstance(entry, dict) or entry.get("visibility", "list") != "list":
+            continue
+        identifier = entry.get("slug") or entry.get("id")
+        if not isinstance(identifier, str) or not identifier.strip() or identifier in seen:
+            continue
+        seen.add(identifier)
+        out.append({"slug": identifier, "display_name": str(entry.get("display_name") or identifier)})
     return out
 
 

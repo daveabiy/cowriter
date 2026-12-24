@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const html = fs.readFileSync(__dirname + '/../cowriter/index.html', 'utf8');
-const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].pop()[1];
+const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n');
 new vm.Script(script);
 const nodes = new Map();
 const context = {
@@ -107,12 +107,11 @@ assert.equal((escapedHtml.match(/<td /g) || []).length, 6);
 assert.match(escapedHtml, /R&amp;D/);
 assert.match(escapedHtml, /paragraph-cell/);
 assert.match(escapedHtml, /border-left:1px solid/);
+for (const supported of [String.raw`\begin{tabular}{cc}\multicolumn{2}{c}{Merged}\\\end{tabular}`, String.raw`\begin{tabularx}{\linewidth}{XX}A&B\\\end{tabularx}`]) assert.match(context.latexToReadableHtml(supported), /<td /);
 for (const unsupported of [
-  String.raw`\begin{tabular}{cc}\multicolumn{2}{c}{Merged}\\\end{tabular}`,
   String.raw`\begin{tabular}{cc}Only one cell\\\end{tabular}`,
   String.raw`\begin{tabular}{cc}Unclosed & {group\\\end{tabular}`,
   String.raw`\begin{table}\begin{tabular}{c}One\\\end{tabular}`,
-  String.raw`\begin{tabularx}{\linewidth}{XX}A&B\\\end{tabularx}`
 ]) {
   const result = context.latexToReadableHtml(unsupported);
   assert.match(result, /This table needs source or PDF view/);

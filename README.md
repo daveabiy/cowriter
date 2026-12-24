@@ -16,7 +16,7 @@ Cowriter’s optional AI reviewer asks questions grounded in your manuscript. Wh
 
 **Work directly with your files. Choose your AI model. Keep control of your research.**
 
-<img src="docs/images/current-workspace.png" alt="Cowriter manuscript workspace with the outline, passage tools and review controls" width="100%"/>
+<img src="demo/figures/palette-scholar-midnight.jpg" alt="Cowriter Research workspace with the manuscript, explorer and passage guide" width="100%"/>
 
 ## Why Cowriter?
 
@@ -51,7 +51,7 @@ You might return to the notebook to check the uncertainty, compare the methods s
 
 Cowriter is local-first and works directly with your existing LaTeX files. You can keep using VS Code, Overleaf Git Sync or another editor. Core editing works without an AI account. For question-driven review, [choose a local or remote model](#-pick-your-ai-backend).
 
-[What to click](#-what-to-click-for-each-task) · [Visual tour](#-visual-tour) · [Detailed guide](docs/README.md)
+[Find your way around](#find-your-way-around) · [Explore the demo](#explore-the-demo) · [Detailed guide](docs/README.md)
 
 ## Quickstart
 
@@ -100,80 +100,54 @@ In **Tools → LaTeX Diagnostics**, review repairs before applying them and rest
 
 ---
 
-## 🧭 What to Click for Each Task
+## Find your way around
 
-Cowriter starts with the manuscript in the center and auxiliary tools closed.
-**View → Layout → Hide side panels** releases their space while retaining
-your draft and reading place. **Restore side panels** brings the arrangement back.
+The **Research workspace** brings the explorer, manuscript and passage guide together. Select a layout and palette in the bottom bar. The **Classic** layout keeps the expanded passage controls visible. The interface adapts to narrow windows.
 
-| What you want to do | Where to click |
-| :--- | :--- |
-| **Hide/restore side panels without losing your place** | **View → Layout** (Alt+Z) |
-| **Change colors** | **View → Appearance**; six palettes, independent of layout |
-| **Open contextual tools** | Top bar: **Tools** |
-| **Jump to another chapter or paragraph** | Left **Outline** or stepping stones; **T** for tables, **F** for figures, with separate review marks |
-| **Change reading size** | **View → Reading size**: **Section** · **Passage** · **Single block** |
-| **Read two blocks side by side** | **View → Layout → Two-pane**; **Choose block** pins a reference |
-| **Connect an AI model** | **Model** |
-| **Get questions & save your answers** | Top bar: **AI Review** |
-| **Compare related manuscript passages** | Top bar: **Context** |
-| **Edit exact passage LaTeX beside the manuscript** | **LaTeX**, sharing the **Edit** draft |
-| **Preview equations live as you type** | Central manuscript; **Show LaTeX** beneath display equations |
-| **Jump between source and previews** | **LaTeX → Show in Live Render** or **Show passage in PDF** |
-| **Compile & view the real PDF** | **PDF** → choose scope → **Compile PDF** |
-| **Start a writing timer** | **focus**, beside **Project review** |
-| **Check `\cite{...}` or find real papers** | Top bar: **Citations** |
-| **Save edits safely & track progress** | Bottom action strip: **Save** · **Needs work** · **Mark reviewed** |
+| Task | Where to start |
+| --- | --- |
+| Find a file or passage | Expand folders in **Thesis explorer**, then select a file and passage. |
+| Navigate or search | Use **‹ / ›** for passages, **« / »** for sections, the passage number, **Search**, or **Commands**. Ctrl+< and Ctrl+> move between passages. Escape closes Search. |
+| Choose a reading size | Select **Paragraph** in the bottom bar or choose Section, Passage or Paragraph under **View**. |
+| Edit the manuscript | Open **•••** for passage controls and select **Edit**, or open **LaTeX** for the source beside the manuscript. Passage tabs retain unsaved drafts while you move around. Save your changes. |
+| Understand and review | Use **Explain**, **Review** or **Discuss** beside the current passage. Preview the material and model before generating. |
+| Trace evidence | Open **Knowledge graph**, build the saved-file index and select **Trace claim**. Check candidate connections in their original passages. |
+| Inspect figures and references | Open **Figures** for zoom and panel selection, or **References** to inspect citations. |
+| See ongoing work | Use **Problems**, **Output**, **Tasks**, **Transcript**, **Changes**, **Activity** or **History** in the bottom panel. |
+| Compile a document | Open **PDF**, choose a scope and select **Compile PDF**. File and full-document builds use saved source. |
+| Try voice or an agent | Open **Discuss** or **Agent** and review the connection, provider and access scope. Voice requires the optional audio dependencies. |
 
----
+[Workspace controls and voice](docs/workspace-v2.md) · [Agent permissions](docs/agent-environment.md) · [Demo walkthrough](demo/README.md)
 
-## 🖼️ Visual Tour
+## Explore the demo
 
-### 1. Manuscript and workspace layout
-Read and edit in the central manuscript; use **Tools** for contextual panels.
-**Hide/Restore side panels** preserves your reading place and editor selection.
-Tufte-inspired serif prose, integrated evidence and a compact bottom action strip
-keep the manuscript central. Tables support basic `tabular` columns, math and
-captions; unsupported structures retain their exact source and a PDF-view hint.
-Every card retains its review status (`unreviewed` → `needs_work` → `verified`).
-Use **View** for **Section**, **Passage**, and **Single block** grouping.
-Select **Edit** to work on the selected passage while keeping its navigation
-and review controls in reach.
+The bundled guide combines a software tour with a synthetic moving-average exercise. Its 51 captured views show layouts, palettes, research tools and bottom panels. The images document the interface at the time of capture. Your layout and theme may differ.
 
-<img src="docs/images/current-passage.png" alt="The selected manuscript passage in Edit mode" width="100%"/>
+![Research workspace in Scholar Midnight](demo/figures/palette-scholar-midnight.jpg)
 
----
+Choose a passage and inspect its source, equations and references. In the example, smoothing reduces a peak from 7 to 4. The example asks whether that observation alone supports a claim of improved accuracy.
 
-### 2. A thinking partner for scientific writing
+![Knowledge graph built from the demo manuscript](demo/figures/live-graph-built.jpg)
 
-Select **AI Review** to explore questions about the current passage.
+The local knowledge graph follows saved manuscript relationships. Trace claim surfaces passages to investigate, and the researcher assesses whether the evidence supports the claim.
 
-Challenge your draft from different viewpoints—**🎓 Advisor**, **😈 Harsh Critic**, **🤝 Friendly Peer**, **🧑‍🔬 Curious Student**, and **✒️ Scientific Editor**—or chat in the live discussion box. Each question links to an exact sentence, can be pinned or dismissed, and all questions, answers, and discussions are saved cleanly to JSON outside your LaTeX folder.
+![Explain request preview with the selected source and settings](demo/figures/live-explain-preview.jpg)
 
-<img src="docs/images/current-ai-review.png" alt="AI Review with Personalized instructions and a saved passage question" width="100%"/>
+Explain provides a request preview before generation. Review supports questions and saved answers. Discuss and Agent provide passage-centered assistance with explicit access controls. See the [complete screenshot catalogue](demo/README.md#screenshot-catalogue) and [verification report](demo/VERIFICATION.md) for what was exercised and the remaining limits.
 
-Select **Project review** to see saved questions across files without calling a model.
-
----
-
-### 3. Check & Find Citations (**Citations** Tab)
-Verify every `\cite{...}` against your `.bib` file and browse relevant paper suggestions from your bibliography and local OpenAlex exports—with 1-click **Copy `\citep{key}`**.
-
-<img src="docs/images/current-citations.png" alt="Citations panel showing the bibliography entry for the active passage" width="100%"/>
-
-*Live BibTeX checks and 1-click citation copy grounded in your actual references.*
+The [advanced LaTeX example](demo/examples/advanced/main.tex) explores a theorem, custom macros and figures. The [research example](demo/examples/research/main.tex) explores regularization and a numerical counterexample. Both are separate projects with their own compilation roots.
 
 ---
 
 ## 🤖 Pick Your AI Backend
 
-Open **Model** to switch providers any time—no restart required:
+Open **Tools → Models** to configure a provider:
 
-<img src="docs/images/current-models.png" alt="Model with the model connection settings" width="100%"/>
+<img src="demo/figures/live-models.jpg" alt="Model with the model connection settings" width="100%"/>
 
 | Backend | Best for | Privacy / Cost |
 | :--- | :--- | :--- |
-| **Ollama (default)** | Local `qwen2.5:1.5b` | Runs on your machine with no paid API calls |
+| **Ollama (default)** | Local `qwen3:1.7b` | Runs on your machine with no paid API calls |
 | **OpenRouter** | Easiest laptop setup (ChatGPT, Claude, Gemini with one key) | Pay-per-use; sent to OpenRouter |
 | **Continue with ChatGPT** | Experimental account sign-in | Eligibility unverified; prompts go to OpenAI when enabled |
 | **GitHub Copilot Bridge** | Already using Copilot inside VS Code | Depends on your GitHub Copilot account and model limits |

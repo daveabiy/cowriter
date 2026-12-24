@@ -144,7 +144,7 @@ def test_copilot_accepts_family_id_for_triage(requested, routine):
          patch.object(app, "_safe_urlopen", return_value=reply("ok")) as send:
         assert app.call_local_llm([{"role": "user", "content": "hi"}], task="triage") == "ok"
     request = send.call_args.args[0]
-    assert json.loads(request.data)["model"] == actual
+    assert json.loads(request.data)["model"] == ("claude-haiku-5.5" if routine == "auto" else actual)
 
 
 def test_auto_triage_does_not_send_to_premium_only_model():
@@ -188,3 +188,21 @@ def test_bridge_probe_uses_registered_port_over_stale_project_url(monkeypatch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("model", ["qwen3:1.7b", "qwen3:0.6b", "qwen3.5:4b"])
+def test_qwen3_default_requests_non_thinking_without_mutating_messages(model):
+    cfg = dict(CFG, provider="local_vllm", base_url=app.DEFAULT_LOCAL_LLM_BASE_URL,
+               model=model)
+    messages = [{"role": "system", "content": "Be concise."},
+                {"role": "user", "content": "Explain the passage."}]
+    with patch.object(app, "get_effective_llm_config", return_value=cfg), \
+         patch.object(app, "load_state", return_value={}), \
+         patch.object(app, "probe_local_llm_models", return_value={"config": cfg, "models": [cfg["model"]], "online": True}), \
+         patch.object(app, "_safe_urlopen", return_value=reply("ok")) as send:
+        assert app.call_local_llm(messages) == "ok"
+    payload = json.loads(send.call_args.args[0].data)
+    assert payload["model"] == model
+    assert payload["reasoning_effort"] == "none"
+    assert payload["messages"][-1]["content"] == "Explain the passage."
+    assert messages[-1]["content"] == "Explain the passage."
