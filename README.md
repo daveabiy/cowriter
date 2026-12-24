@@ -55,7 +55,7 @@ Cowriter is local-first and works directly with your existing LaTeX files. You c
 
 ## Quickstart
 
-[Desktop installation and verification](docs/desktop.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md)
+[Desktop installation and verification](docs/desktop.md) · [Windows release guide](https://github.com/daveabiy/cowriter/releases/tag/v0.4.1.dev0) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md)
 
 The first Windows preview is **unsigned**. Check [GitHub Releases](https://github.com/daveabiy/cowriter/releases) for available downloads and SHA-256 checksums.
 
