@@ -26,6 +26,9 @@ $s$ denotes noise.
 """)
     monkeypatch.setattr(app, "THESIS_ROOT", root)
     monkeypatch.setattr(app, "STATE_FILE", tmp_path / "state.json")
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    monkeypatch.setattr(app, "BACKUP_DIR", backups)
     monkeypatch.setattr(app, "get_grouping_mode", lambda *args: "eagle")
     monkeypatch.setattr(app, "get_effective_llm_config", lambda: {"provider":"local_vllm","model":"offline-fixture"})
     monkeypatch.setattr(app, "_thesis_review_run", None)

@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{A normalization invariant}
+The motivating question is whether rescaling can change the relative
+ordering of squared magnitudes. This paragraph follows a heading directly,
+contains the Unicode word café, and can be split into smaller cards for
+review. A repeated scale factor simplifies the proof and illustrates how
+custom notation can carry meaning across a nested project. The square of
+the Euclidean norm is a common objective in numerical linear
+algebra~\cite{trefethen1997}. We show the simple case of real vectors and
+include a worked comparison so that the reader can check both the
+notation and the stated result.
+
+\begin{proposition}\label{prop:scale}
+If $\energy{x}<\energy{y}$ and $a>0$, then
+$\energy{ax}<\energy{ay}$.
+\end{proposition}
+\begin{proof}
+\begin{align}
+  \energy{ax}&=a^2\energy{x},\\
+  \energy{ay}&=a^2\energy{y}.
+\end{align}
+Multiplication by $a^2>0$ preserves the inequality.
+\end{proof}
+\input{sections/comparison}

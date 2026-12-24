@@ -1,0 +1,134 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Navigate and review}
+\subsection{Manuscript and workspace layout}
+Cowriter starts with the rendered manuscript in the center. The stepping stones
+let you move through the manuscript and see review progress.
+Use \textbf{View} $\rightarrow$ \textbf{Layout} to hide or restore
+side panels while retaining your reading place. Under \textbf{Appearance},
+choose a color palette independently of the layout.
+Use \textbf{Tools} to open a contextual inspector. Choose \textbf{Two-pane}
+under \textbf{Layout} to read the next block alongside the current one.
+\textbf{Choose block} pins a read-only reference, including from another
+project file. The panes stack when space is limited.
+
+Select the \textbf{Example question} marker beside the stepping-stones sentence
+to try answering in the reading margin. Saving the answer does not change
+the manuscript. Questions open beside their sentence; use \textbf{Close}
+to hide the note, or select the same marker again.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/current-reading-margin.png}
+  \caption{A saved question and answer beside the sentence they refer to.}
+  \label{fig:calm}
+\end{figure}
+
+\subsection{Inspect a figure}
+Select \textbf{Inspect figure} below Figure~\ref{fig:inspection-demo}
+to examine the supplied screenshots. Choose \textbf{200\%}, then drag the
+image or use the arrow keys to reach a detail. The caption stays below the
+viewer while the image moves. Select the second panel in the caption and
+choose \textbf{Fit} to see it completely.
+Use \textbf{Open Figure Studio} for a larger view; press Escape to return
+to the same figure and selected panel.
+Choose \textbf{Figure \& caption review} in the inspection toolbar to open
+review controls. No model is called until you choose to run the analysis.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.47\linewidth]{figures/current-passage.png}
+  \hfill
+  \includegraphics[width=0.47\linewidth]{figures/current-citations.png}
+  \caption{Two Cowriter views for practising inspection.
+    (a) Passage editing, with block navigation above the active passage.
+    (b) Citation details, with the bibliography entry beside the manuscript.}
+  \label{fig:inspection-demo}
+\end{figure}
+
+\subsection{Choose a reading size}
+Open \textbf{View} $\rightarrow$ \textbf{Reading size}.
+\begin{description}
+  \item[Section] Review the main ideas and structure of a section.
+  \item[Passage] Read nearby paragraphs together. The grouping depends on
+    their length and content.
+  \item[Single block] Focus on an individual block such as an equation, figure,
+    or paragraph.
+\end{description}
+Use \textbf{Save} to keep an edit, \textbf{Needs work} to mark
+work for another pass, and \textbf{Mark reviewed} to complete a card. Once
+every block in the file is reviewed, use \textbf{Next section} on the last
+block to open the next file in outline order. To switch sections at any time,
+use the large previous and next arrows in the bottom action bar.
+Tables have a \textbf{T} navigation marker and figures have \textbf{F};
+review status is shown separately.
+
+\subsection{Check references and find literature}
+Select a paragraph with a citation and open \textbf{Citations}. Cowriter
+looks up the key in the project's BibTeX files. The panel can also suggest
+papers using the bibliography and local OpenAlex exports when available.
+Use the copy control to reuse a citation command and read the cited paper
+to check whether it supports your claim.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.46\textheight,keepaspectratio]{figures/current-citations.png}
+  \caption{The Citations inspector shows BibTeX details and paper
+    suggestions. Citation commands can be copied into a draft.}
+  \label{fig:citations}
+\end{figure}
+
+\section{Practice with a synthetic example}
+Use \textbf{Show LaTeX} below Equation~\ref{eq:moving-average}
+and \textbf{Citations} to inspect the citation below. The reference
+describes polynomial smoothing~\cite{savitzky1964}. This exercise uses a
+simpler equal-weight average to show how smoothing changes a narrow peak.
+We use the hand-constructed sequence $y=(0,2,7,3,0)$ and treat its samples
+as evenly spaced. For the three interior samples we compute
+\begin{equation}
+  \widehat{y}_i = \frac{y_{i-1}+y_i+y_{i+1}}{3}, \qquad i=2,3,4.
+  \label{eq:moving-average}
+\end{equation}
+We exclude the endpoints from comparisons because the averaging rule
+requires a neighbor on each side.
+At sample 3 the average is $(2+7+3)/3=4$, compared with the raw peak of 7.
+
+\subsection{Results}
+Equation~\ref{eq:moving-average} reduces the peak at sample 3 from 7 to 4.
+Table~\ref{tab:samples} gives the interior values. Figure~\ref{fig:peak}
+shows the same comparison on a common scale.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Interior samples from a synthetic sequence.}
+  \label{tab:samples}
+  \begin{tabular}{crr}
+    \hline
+    Sample & Raw & Smoothed \\
+    \hline
+    2 & 2 & $3$ \\
+    3 & 7 & $4$ \\
+    4 & 3 & $10/3$ \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  % Ten picture units per measurement unit. Each pair is raw then smoothed.
+  \setlength{\unitlength}{0.8pt}
+  \begin{picture}(190,89)
+    \put(10,12){\line(1,0){170}}
+    \put(37,12){\rule{9\unitlength}{20\unitlength}}
+    \put(48,12){\framebox(9,30){}}
+    \put(87,12){\rule{9\unitlength}{70\unitlength}}
+    \put(98,12){\framebox(9,40){}}
+    \put(137,12){\rule{9\unitlength}{30\unitlength}}
+    \put(148,12){\framebox(9,33.33){}}
+    \put(47,1){\makebox(0,0){2}}
+    \put(97,1){\makebox(0,0){3}}
+    \put(147,1){\makebox(0,0){4}}
+  \end{picture}
+  \caption{Raw (solid) and smoothed (outlined) values by sample index.
+    Bar heights use the values from Table~\ref{tab:samples}.}
+  \label{fig:peak}
+\end{figure}

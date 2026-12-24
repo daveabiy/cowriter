@@ -1,0 +1,44 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\subsection{Comparison procedure}
+% Keep this line when testing exact source preservation.
+\begin{enumerate}
+\item Choose two real vectors and a positive scale.
+\item Compute each squared norm before and after scaling.
+\item Compare the order as in Proposition~\ref{prop:scale}.
+\end{enumerate}
+
+\begin{equation}
+  \Delta(a)=
+  \begin{cases}
+    \energy{ay}-\energy{ax}, & a>0,\\
+    0, & a=0.
+  \end{cases}
+\end{equation}
+
+\begin{table}[htbp]
+\centering
+\caption{Squared magnitudes for vectors with one component.}
+\begin{tabular}{lrr}
+Input & Before & After scaling by 2\\
+\hline
+$x=1$ & 1 & 4\\
+$y=2$ & 4 & 16\\
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{.4\linewidth}
+\centering \rule{10mm}{3mm}
+\caption{Before scaling}
+\end{subfigure}
+\begin{subfigure}{.4\linewidth}
+\centering \rule{40mm}{3mm}
+\caption{After scaling}
+\end{subfigure}
+\caption{Bars proportional to the squared magnitude of $x$.}
+\end{figure}
+
+\begin{verbatim}
+literal commands: \input{not-a-file} and \label{not-a-label}
+\end{verbatim}

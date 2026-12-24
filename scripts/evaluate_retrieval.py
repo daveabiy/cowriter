@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+EVALUATION_DEMO = ROOT / "tests/fixtures/knowledge-demo"
 sys.path.insert(0, str(ROOT / 'cowriter'))
 
 import knowledge
@@ -25,7 +26,7 @@ RESULTS = 'sections/results.tex'
 
 
 def fixtures(folder):
-    demo = shutil.copytree(ROOT / 'demo', folder / 'demo')
+    demo = shutil.copytree(EVALUATION_DEMO, folder / 'demo')
     yield 'ridge', demo / 'examples/research', (RESULTS, 25), {
         'objective': ('sections/methods.tex', 8), 'rationale': ('appendix_rationale/main.tex', 4),
         'measurements': (RESULTS, 6), 'caveat': (RESULTS, 27)}, (RESULTS, 22)
@@ -48,7 +49,7 @@ def fixtures(folder):
 
 
 def holdouts(folder):
-    advanced = shutil.copytree(ROOT / 'demo/examples/advanced', folder / 'advanced')
+    advanced = shutil.copytree(EVALUATION_DEMO / 'examples/advanced', folder / 'advanced')
     theory, comparison = 'sections/theory.tex', 'sections/comparison.tex'
     yield 'scaling', advanced, (theory, 3), {
         'premise_and_proof': (theory, 14), 'measurements': (comparison, 24),

@@ -114,7 +114,9 @@ A & B\\
                 assert page.evaluate("mics") == 0
                 page.click("#navNotes")
                 page.fill("#userCommentInput","Private synthetic note")
-                page.get_by_role("button",name="Save Note",exact=True).click()
+                with page.expect_response(lambda response: response.url.endswith('/api/save_block')) as saved_note:
+                    page.get_by_role("button",name="Save Note",exact=True).click()
+                assert saved_note.value.ok, saved_note.value.text()
                 page.wait_for_function("""() => getActiveBlock().comment==='Private synthetic note'""")
                 page.dblclick("#manuscriptResize")
                 pw.expect(page.locator("#inspectorPane")).to_be_hidden()
@@ -204,6 +206,9 @@ def test_passage_tabs_navigation_and_shortcuts(manuscript, monkeypatch, tmp_path
                 page.route("**/api/llm_status", lambda route: route.fulfill(json={"online":False,"config":{"model":"offline-fixture"}}))
                 page.goto(f"http://127.0.0.1:{server.server_port}")
                 page.wait_for_function("() => getActiveBlock() && window.StudioWorkspace")
+                page.click("#passageNext")
+                page.click("#passageNext")
+                assert page.locator("#passageTabs .openPassage").count() == 1
                 page.evaluate("() => jumpToThesisBlock(currentFile, allBlocks.find(b => b.content.includes('We compare')).index)")
                 page.wait_for_function("() => getActiveBlock().content.includes('We compare')")
                 page.click("#sectionPrevious")

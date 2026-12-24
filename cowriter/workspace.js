@@ -340,6 +340,8 @@ window.StudioWorkspace = (() => {
   function renderPassageTabs(b){
     if(!key || !b || b.file!==currentFile)return;
     const id=identity(b);
+    // Keep unsaved passages available and reuse one tab for ordinary navigation.
+    openPassages=openPassages.filter(t=>t.key===id || isDraft(t));
     let tab=openPassages.find(t=>t.key===id);
     if(!tab){tab={key:id,id:b.id,file:b.file,hash:b.content_hash,index:b.index};openPassages.push(tab);}
     tab.hash=b.content_hash;tab.index=b.index;

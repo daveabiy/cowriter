@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline, root-scoped manuscript snapshots and evidence retrieval."""
 
 import hashlib
