@@ -14,7 +14,8 @@ import hashlib
 import json
 import os
 import re
-import resource
+if os.name == "posix":
+    import resource
 import shutil
 import subprocess
 import tempfile
@@ -594,6 +595,11 @@ def parse_compiler_diagnostics(
         if key in seen_keys:
             return
         seen_keys.add(key)
+        packages = {"scrbook.cls": "KOMA-Script", "dsfont.sty": "doublestroke",
+                    "tikz.sty": "PGF", "algorithm.sty": "algorithms",
+                    **{f"{name}.sty": name for name in ("siunitx", "booktabs", "biblatex", "fontspec", "unicode-math")}}
+        if missing_asset in packages:
+            message += f" Check your TeX distribution for {packages[missing_asset]} and retry compilation."
         diags.append({
             "id": f"d_{len(diags) + 1}",
             "category": category,

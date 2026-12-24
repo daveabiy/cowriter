@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Thesis Refiner — Paragraph, Figure & Citation Studio</title>
+  <title>Cowriter Studio — Scientific writing and review</title>
   <link rel="stylesheet" href="/calm.css" />
   <!-- KaTeX for instant 0ms equation rendering -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
@@ -1403,18 +1403,16 @@
 
 <header>
   <button onclick="toggleOutline()" title="Show/Hide Left Outline">☰ Outline</button>
-  <div class="brand">🌱 Cowriter</div>
+  <div class="brand">Cowriter</div>
+  <button id="scholarSearch" onclick="openProjectSearch()">Search files, concepts, equations and commands</button>
   <button id="projectSelectBtn" onclick="openProjectModal()" title="Switch or sync LaTeX/Overleaf project" style="display:flex;align-items:center;gap:5px;font-weight:700;">
     <span>📂</span><span id="projectNavLabel">Project</span>
   </button>
   <button id="returnNavBtn" class="return-nav-pill" onclick="popReturnHistory()" title="Return to your previous paragraph before jumping">⬅ Back</button>
+  <button id="kgReturn" hidden onclick="CowriterKnowledge.resume()">Back to graph</button>
 
   <select id="chapterSelect" aria-label="Chapter" onchange="onChapterChange()"></select>
-  <div class="section-navigation" role="group" aria-label="Section navigation">
-    <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
-    <button id="previousSection" type="button" aria-label="Previous section" title="Previous section" onclick="openAdjacentSection(-1)" disabled>←</button>
-    <button id="followingSection" type="button" aria-label="Next section" title="Next section" onclick="openAdjacentSection(1)" disabled>→</button>
-  </div>
+  <select id="fileSelect" aria-label="File" onchange="onFileChange()"></select>
   <button type="button" id="resumePassage" title="Continue where you left off" hidden><span aria-hidden="true">↪</span> Resume</button>
   <nav class="primary-tools" aria-label="Writing tools">
   <details class="workspace-options"><summary>View</summary><div class="workspace-options-body">
@@ -1423,9 +1421,13 @@
     <select id="focusThemeSelect" onchange="setFocusTheme(this.value)">
       <option value="continuity">Follow Light/Dark</option>
       <option value="white">White</option><option value="black">Black</option>
-      <option value="forest">Forest</option><option value="midnight">Midnight</option>
-      <option value="parchment">Parchment</option>
+      <option value="forest">Forest</option><option value="midnight">Scholar Midnight</option>
+      <option value="parchment">Scholar Parchment</option>
     </select>
+    <label for="paperInk">Manuscript ink</label>
+    <select id="paperInk"><option value="auto">Automatic</option><option value="graphite">Graphite</option><option value="ocean">Ocean blue</option><option value="pine">Pine green</option><option value="plum">Plum</option></select>
+    <label for="paperSize">Type size</label><input id="paperSize" type="range" min="15" max="25" value="18">
+    <label for="paperSpacing">Line spacing</label><input id="paperSpacing" type="range" min="14" max="23" value="18">
     <button onclick="toggleTheme()" id="themeBtn" title="Switch Light/Dark and select Follow Light/Dark">Use dark appearance</button>
   </fieldset>
   <fieldset><legend>Layout</legend>
@@ -1439,7 +1441,7 @@
     <div class="pill-group" id="viewModeGroup">
       <button id="viewModeEagle" aria-pressed="false" onclick="setViewMode('eagle')" title="Whole section, including figures and tables">Section</button>
       <button id="viewModeNormal" aria-pressed="true" class="active" onclick="setViewMode('normal')" title="About 300 words of prose per card">Passage</button>
-      <button id="viewModeZoomed" aria-pressed="false" onclick="setViewMode('zoomed')" title="One block per card, with its heading">Single block</button>
+      <button id="viewModeZoomed" aria-pressed="false" onclick="setViewMode('zoomed')" title="One block per card, with its heading">Paragraph</button>
     </div>
     <button id="viewScopeBtn" onclick="toggleViewScope()" title="Apply reading size to all files or only this file">🌐 All files</button>
   </fieldset>
@@ -1466,9 +1468,11 @@
       <span id="writingTimerPhase" hidden></span>
       <span id="writingTimerTime" hidden></span>
     </button>
+    <button id="agentIndicator" hidden type="button">Agent connected</button>
     <details id="toolsMenu" class="tools-menu">
       <summary id="toolsBtn">Tools</summary>
       <div class="tools-menu-body">
+        <button type="button" id="navAgent" aria-haspopup="dialog">Agent access</button>
         <button id="navModels" onclick="toggleInspector('partner','log')">Models</button>
         <button id="navCitations" onclick="toggleInspector('cite')">Citations <span id="citeCount">0</span></button>
         <button id="navWriting" onclick="WritingPlanner.toggle()" aria-controls="writingSession"><span aria-hidden="true">◷</span> Writing session<span id="writingResumeBadge" hidden> </span><span id="writingFocusWarning" hidden> · Timer issue</span></button>
@@ -1487,11 +1491,21 @@
 </header>
 
 <div class="workspace">
+  <nav id="studioRail" aria-label="Workspace activities"></nav>
   <!-- Left Outline (Collapsible — Starts hidden so center is spacious) -->
   <aside class="outline-pane" id="outlinePane" aria-label="Document outline"></aside>
 
   <!-- Center Focus View (Bite-Sized Stepping Stones + Side-by-Side Comparison + Active Card) -->
   <main class="focus-pane" id="manuscriptPane">
+    <nav id="studioTabs" aria-label="Document views"></nav>
+    <nav id="passageNavigation" aria-label="Passage and section navigation">
+      <button id="sectionPrevious" type="button" title="Previous section" aria-label="Previous section">«</button>
+      <button id="passagePrevious" type="button" title="Previous passage (Ctrl+&lt;)" aria-label="Previous passage">‹</button>
+      <span id="passagePosition"></span>
+      <button id="passageNext" type="button" title="Next passage (Ctrl+&gt;)" aria-label="Next passage">›</button>
+      <button id="sectionNext" type="button" title="Next section" aria-label="Next section">»</button>
+    </nav>
+    <nav id="passageTabs" aria-label="Open passages"></nav>
     <!-- Duolingo-Inspired Section Stepping-Stone Path ("The Ticks") + Compact Focus Studio Controls -->
     <nav class="quest-bar" aria-label="Block navigation">
       <button id="prevBlock" onclick="stepBlock(-1)" disabled>Previous</button>
@@ -1558,6 +1572,7 @@
           <button id="navSource" onclick="toggleInspector('source')">LaTeX</button>
           <button id="navPdf" onclick="toggleInspector('pdf')">PDF</button>
           <button id="navReview" onclick="toggleInspector('partner','interview')">AI Review</button>
+          <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage" disabled>Notes</button>
         </div>
         <div id="activeMeta" style="font-size:12px;color:var(--muted);font-weight:600;"></div>
       </div>
@@ -1625,7 +1640,6 @@
           <button id="revertSnapshotBtn" onclick="revertToOriginalSnapshot()" style="display:none;color:var(--muted);" title="Non-destructive restore to the original text before your edits">↺ Revert to Original</button>
           <span id="sourceSaveStatus" role="status">Saved</span>
           <button id="tab_add" aria-pressed="false" onclick="setMode('add')">Add passage</button>
-          <button id="navNotes" onclick="toggleInspector('comment')" title="Notes linked to the active passage">Notes</button>
           <button id="savePassage" onclick="saveCurrentBlock(getActiveBlock()?.status || 'unreviewed')">Save</button>
           <details id="editingOptions">
             <summary>Edit options</summary>
@@ -1636,19 +1650,41 @@
             </div>
           </details>
           <button id="needsWorkPassage" onclick="saveCurrentBlock('needs_work')">Needs work</button>
-          <div class="passage-review-actions">
-            <button id="prevSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(-1)" title="Previous section" aria-label="Previous section" disabled>«</button>
-            <button id="prevBlockFooter" class="passage-arrow" type="button" onclick="stepBlock(-1)" title="Previous passage" aria-label="Previous passage" disabled>‹</button>
-            <button id="markPassageReviewed" class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
-            <button id="nextBlockFooter" class="passage-arrow" type="button" onclick="goNext()" title="Next passage" aria-label="Next passage" disabled>›</button>
-            <button id="nextSectionFooter" class="passage-arrow focus-section-arrow" type="button" onclick="openAdjacentSection(1)" title="Next section" aria-label="Next section" disabled>»</button>
-          </div>
+          <button id="markPassageReviewed" class="success" onclick="saveCurrentBlock('verified', true)">Mark reviewed →</button>
+        </div>
+        <div class="passage-review-actions" role="group" aria-label="Manuscript navigation">
+          <button id="prevSectionFooter" class="passage-arrow section-arrow" type="button" onclick="openAdjacentSection(-1)" title="Previous section" aria-label="Previous section" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-7-8 7 8 7"/></svg>
+          </button>
+          <button id="prevBlockFooter" class="passage-arrow" type="button" onclick="stepBlock(-1)" title="Previous passage" aria-label="Previous passage" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-7 6 7 6"/></svg>
+          </button>
+          <button id="nextBlockFooter" class="passage-arrow" type="button" onclick="goNext()" title="Next passage" aria-label="Next passage" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 7 6-7 6"/></svg>
+          </button>
+          <button id="nextSectionFooter" class="passage-arrow section-arrow" type="button" onclick="openAdjacentSection(1)" title="Next section" aria-label="Next section" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-8-7 8 7-8 7"/></svg>
+          </button>
         </div>
       </div>
   </main>
 
+  <aside id="scholarGuide" aria-label="Passage guide">
+    <nav><button onclick="openPartnerTool('interview')">Review</button><button aria-current="page" onclick="Explain.open(getActiveBlock())">Explain</button><button onclick="StudioWorkspace.discuss()">Discuss</button></nav>
+    <div id="guideBody">
+      <small id="guidePosition"></small>
+      <section><strong>Understand the derivation</strong>
+        <button>Physical intuition</button><button>Mathematical steps</button><button>Assumptions and limitations</button>
+      </section>
+      <section id="guideEvidence"><strong>Related evidence</strong>
+        <button onclick="openPartnerTool('similar')">Related passages and definitions</button>
+        <button onclick="setInspector('cite')">References and citations</button>
+      </section>
+    </div>
+    <form><input aria-label="Ask about this passage" placeholder="Ask about this passage…" maxlength="1200" required></form>
+  </aside>
   <div id="manuscriptResize" role="separator" aria-label="Manuscript width" aria-orientation="vertical"
-       aria-controls="manuscriptPane" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
+       aria-controls="manuscriptPane" tabindex="0" title="Drag or use arrow keys to resize. Double-click to collapse. Enter resets width."></div>
   <!-- Right Side Panel: Houses Live Instant Render (KaTeX), AI Writing Partner, Citations, PDF Preview, Notes, Todo, and Git/Backups -->
   <aside class="inspector-pane collapsed" id="inspectorPane" aria-labelledby="inspectorHeading">
     <nav class="narrow-tool-switcher" aria-label="Workspace panes">
@@ -1657,6 +1693,7 @@
       <button id="narrowPdf" onclick="setInspector('pdf')">PDF</button>
       <button id="narrowReview" onclick="openPartnerTool('interview')">AI Review</button>
     </nav>
+    <nav id="studioCompanionTabs" aria-label="Research tools"></nav>
     <div class="inspector-tabs">
       <h2 id="inspectorHeading" tabindex="-1">LaTeX</h2>
       <button onclick="closeInspector()" aria-label="Close tool">Close</button>
@@ -1733,9 +1770,10 @@
       <option value="article">Article</option><option value="thesis">Thesis</option>
       <option value="book">Book</option><option value="report">Report</option>
     </select>
-    <label for="pdfImportMode">Conversion mode</label>
-    <select id="pdfImportMode" onchange="document.getElementById('pdfImportColumns').disabled = this.value === 'layout'">
+    <label for="pdfImportMode">Import mode</label>
+    <select id="pdfImportMode">
       <option value="semantic">Editable text and headings</option>
+      <option value="preserve">Preserve Layout — edit PDF text directly</option>
       <option value="style">Editable text with original page size</option>
       <option value="layout">Preserve page appearance as images</option>
       <option value="selective">Reconstruct selected pages</option>
@@ -1751,10 +1789,72 @@
   </form>
   <section id="pdfImportResults" aria-label="Reconstruction report"></section>
 </dialog>
+<dialog id="pdfLayout" aria-labelledby="pdfLayoutHeading">
+  <fieldset id="pdfLayoutTools">
+    <div class="pdf-layout-bar">
+      <h2 id="pdfLayoutHeading">Preserve Layout</h2>
+      <button id="pdfPrevious">Previous</button>
+      <span id="pdfPageCount"></span>
+      <button id="pdfNext">Next</button>
+      <button id="pdfExport" disabled>Export edited PDF</button>
+      <button id="pdfLayoutClose" aria-label="Close Preserve Layout">×</button>
+    </div>
+    <div class="pdf-layout-body">
+      <div id="pdfViewport"><div id="pdfSheet"></div></div>
+      <div>
+        <p id="pdfLayoutStatus" role="status"></p>
+        <div id="pdfCopy" hidden>
+          <a id="pdfCopyLink" download></a>
+          <button id="pdfSaveAs" hidden>Save PDF as…</button>
+          <p>Check your browser downloads (Ctrl+J). If nothing appeared, click the link or right-click it and choose Save link as.</p>
+        </div>
+        <div id="pdfTextPanel" hidden>
+          <p id="pdfTypography"></p>
+          <label for="pdfFont">Font and style</label>
+          <select id="pdfFont">
+            <option value="auto">Automatic — regular</option>
+            <option value="original">Original PDF font and style</option>
+            <optgroup label="Helvetica">
+              <option value="Helvetica">Helvetica Regular</option>
+              <option value="Helvetica-Bold">Helvetica Bold</option>
+              <option value="Helvetica-Oblique">Helvetica Italic</option>
+              <option value="Helvetica-BoldOblique">Helvetica Bold Italic</option>
+            </optgroup>
+            <optgroup label="Times">
+              <option value="Times-Roman">Times Regular</option>
+              <option value="Times-Bold">Times Bold</option>
+              <option value="Times-Italic">Times Italic</option>
+              <option value="Times-BoldItalic">Times Bold Italic</option>
+            </optgroup>
+            <optgroup label="Courier">
+              <option value="Courier">Courier Regular</option>
+              <option value="Courier-Bold">Courier Bold</option>
+              <option value="Courier-Oblique">Courier Italic</option>
+              <option value="Courier-BoldOblique">Courier Bold Italic</option>
+            </optgroup>
+          </select>
+          <p>Smart Fit wraps text into free space. Enter forces a new line. Automatic uses Helvetica Regular if the original font is styled or unavailable.</p>
+          <label for="pdfReplacement">Replacement text</label>
+          <textarea id="pdfReplacement" rows="9" maxlength="20000"></textarea>
+          <p><label><input type="checkbox" id="pdfShrink"> Allow up to 10% smaller text if needed</label></p>
+          <div class="pdf-layout-bar">
+            <button id="pdfApply">Apply and preview</button>
+            <button id="pdfRestore">Restore original</button>
+          </div>
+        </div>
+        <div class="pdf-layout-bar">
+          <button id="pdfUndo" disabled>Undo edit</button>
+          <button id="pdfRedo" disabled>Redo edit</button>
+        </div>
+        <p>Edits stay in memory until you export. Your original PDF stays unchanged.</p>
+      </div>
+    </div>
+  </fieldset>
+</dialog>
 <dialog id="projectSearch" aria-labelledby="projectSearchHeading">
   <div class="project-search-header">
     <h2 id="projectSearchHeading">Search project</h2>
-    <button type="button" onclick="this.closest('dialog').close()" aria-label="Close project search">×</button>
+    <button type="button" onclick="this.closest('dialog').close()" aria-label="Close project search">Close · Esc</button>
   </div>
   <form id="projectSearchForm">
     <label for="projectSearchQuery">Find</label>
@@ -1775,11 +1875,155 @@
 </dialog>
 <div id="toast" class="toast"></div>
 
+<script>
+  // Private WebKit windows can omit localStorage or deny access to it.
+  // Keep the editor usable without changing the browser's privacy settings.
+  const workspaceStorage = (() => {
+    try {
+      const storage = window.localStorage;
+      storage.getItem("cowriter_dark");
+      return storage;
+    } catch {
+      const items = new Map();
+      return {
+        getItem: key => items.get(key) ?? null,
+        setItem: (key, value) => { items.set(key, String(value)); },
+        removeItem: key => { items.delete(key); }
+      };
+    }
+  })();
+</script>
 <script src="/writing-focus.js"></script>
 <script src="/writing-calendar.js"></script>
 <script src="/writing-planner.js"></script>
+<section id="explainReader" hidden aria-labelledby="explainHeading">
+  <header><div><h2 id="explainHeading">Passage explanation</h2><small id="explainPath"></small></div><button id="explainClose">Return</button></header>
+  <main><div class="explain-controls">
+    <label>Library <select id="explainLibrary"><option value="">Current passage</option></select></label>
+    <label>Depth <select id="explainDepth"><option>Quick</option><option>Intuitive</option><option>Mathematical</option><option selected>Deep</option><option>Research-level</option></select></label>
+    <label>Answer format <select id="explainFormat"><option value="md">Markdown (.md)</option><option value="tex">LaTeX (.tex)</option></select></label>
+  </div>
+  <article id="explainArticle" aria-label="Scientific explanation"></article>
+  <section id="explainRecent" hidden aria-labelledby="explainRecentHeading"><h3 id="explainRecentHeading">Previously answered here</h3><ul></ul></section>
+  <section id="explainEvidence" aria-label="Sources"><div class="explain-actions" id="explainSourceLinks"></div><details id="explainSourceText" hidden><summary>Exact source text</summary><pre></pre></details></section>
+  <div id="explainSymbols"></div>
+  <label id="explainQuestionLabel" for="explainQuestion">Question or emphasis (optional)</label><textarea id="explainQuestion" maxlength="1200" rows="2"></textarea>
+  <details id="explainLearning"><summary>Whole-thesis learning path</summary><fieldset id="explainSteps"><legend>Manuscript sections</legend><div id="explainStepList"></div></fieldset></details>
+  <details id="explainMap"><summary>Topics &amp; questions<span id="explainSelectionCount"></span></summary><div class="focus-review-options"><div id="explainBranches"></div><div><button id="explainContext">Find Context matches</button> <button id="explainOutline">Chapter outline</button></div></div></details>
+  <label><input id="explainQuestionFocus" type="checkbox" checked> Question-focused evidence when a question is typed</label>
+  <div class="explain-actions"><button id="explainArgument">Compare with GraphRAG</button></div>
+  <div class="explain-actions"><button id="explainExisting" hidden>Open saved answer</button><button id="explainGenerate">Preview request</button><button id="explainCancel" hidden>Cancel request</button><button id="explainCopy" disabled>Copy Markdown</button><button id="explainExport" disabled>Export Markdown</button><button id="explainShare" disabled>Share answer</button></div>
+  <p id="explainModel"></p><details id="explainDiagnostics" hidden><summary>Request details</summary><p></p></details><p id="explainStatus" role="status" aria-live="polite"></p>
+  <aside id="explainPeek" role="tooltip" hidden></aside>
+  </main>
+</section>
+<link rel="stylesheet" href="/knowledge.css">
+<dialog id="knowledge" aria-labelledby="kgTitle">
+  <div class="kgRow"><h2 id="kgTitle">Knowledge graph</h2><button id="kgExpand" title="Full width" aria-label="Full width" aria-pressed="false"></button><button id="kgClose" aria-label="Close knowledge graph" title="Close knowledge graph">&times;</button></div>
+  <div class="kgRow"><strong id="kgProject"></strong><label for="kgRoot">Main document</label><select id="kgRoot"></select>
+    <button class="primary" id="kgBuild">Build knowledge graph</button><button id="kgRebuild" hidden>Rebuild</button>
+    <button id="kgRemove" hidden>Remove index</button><button id="kgCancel" hidden>Cancel build</button></div>
+  <small>Saved files only &middot; Local index &middot; AI requires confirmation</small>
+  <div id="kgDraft" hidden>Unsaved draft <button id="kgSaved">Build from saved files</button> <button id="kgSave">Save first</button> <button id="kgAbort">Cancel</button></div>
+  <p id="kgStatus" role="status"></p><div id="kgCoverage"></div>
+  <div id="kgWorkspace" hidden>
+    <div class="kgRow" id="kgViews">
+      <button id="kgOverview">Network</button><button id="kgPassages">Passages</button><button id="kgTrace">Trace claim</button><button id="kgArgument">Argument</button><button id="kgAudit">Citations</button>
+      <input type="search" id="kgSearch" aria-label="Search indexed passages or citation keys" placeholder="Search passages" maxlength="512">
+    </div>
+    <nav id="kgChapters" aria-label="Chapters in the selected document"></nav>
+    <div id="kgPanels">
+      <div><div id="kgMap"></div><div class="kgRow" id="kgPages"></div></div>
+      <div id="kgDetail" tabindex="-1"></div>
+    </div>
+    <section id="kgCheck" hidden></section>
+    <div id="kgAsk" hidden>
+      <label for="kgQuestion">Argument question</label>
+      <textarea id="kgQuestion" rows="2" maxlength="1200" placeholder="Leave blank to generate a question and answer"></textarea>
+      <div class="kgRow"><button id="kgPreview">Preview comparison</button><small id="kgAnchor"></small></div>
+    </div>
+    <section id="kgComparison" aria-label="Argument comparison" hidden></section>
+  </div>
+</dialog>
+<script src="/knowledge-vendor.min.js"></script>
+<script src="/knowledge-network.js"></script>
+<script src="/knowledge.js"></script>
+<link rel="stylesheet" href="/explanation.css">
+<script src="/explanation-experiments.js"></script>
+<script src="/explanation.js"></script>
 <script src="/thesis-review.js"></script>
+<script src="/pdf-layout.js"></script>
 <script src="/calm.js"></script>
+<link rel="stylesheet" href="/agent-panel.css">
+<link rel="stylesheet" href="/workspace.css">
+<dialog id="studioPalette" aria-label="Commands">
+  <input id="studioFind" type="search" aria-label="Find a command" placeholder="Find a command…">
+  <div id="studioResults"></div>
+</dialog>
+<dialog id="agentPanel" aria-labelledby="agentTitle">
+  <header><h2 id="agentTitle">Research companion</h2><button id="agentClose" type="button">Close</button></header>
+  <nav id="studioChatTabs" aria-label="Companion tabs"></nav>
+  <div id="studioTarget"></div>
+  <span id="studioHint" hidden>Choose a saved passage to discuss. Voice commands can also navigate the editor locally.</span>
+  <details id="studioSettings" open><summary>Connection and permissions</summary>
+  <label>Connection
+    <select id="agentMode">
+      <option value="site">Browser site tools · WebMCP</option>
+      <option value="chat">Cowriter assistant · configured model</option>
+      <option value="manual">Another chat tab · manual exchange</option>
+    </select>
+  </label>
+  <p id="agentNotice">Experimental site tools for this tab. The browser agent may send shared text to its provider.
+    These controls limit site tools only. An agent operating the browser may also see the page or click controls.</p>
+  <label>Share for this session
+    <select id="agentScope">
+      <option value="1">Current saved source selection only</option>
+      <option value="active">Follow active saved passage</option>
+      <option value="2">Project evidence and navigation</option>
+      <option value="3">Project, revision proposals and review requests</option>
+    </select>
+  </label>
+  <p id="agentStatus" role="status"></p>
+  <footer><button type="button" id="agentConnect">Enable site tools</button>
+    <button type="button" id="agentDisconnect" hidden>Disconnect</button></footer>
+  <p>Disconnecting or reloading clears proposals and activity. Stop a running review separately in Project review.</p>
+  </details>
+  <button type="button" id="studioStartChat" hidden>Start discussion</button>
+  <div id="studioSpeech"><button id="studioDictate">Dictate</button><button id="studioTalk">Voice Mode</button>
+    <button id="studioMute" hidden>Mute</button><button id="studioInterrupt" hidden>Interrupt</button>
+    <div id="studioSpeechState" role="status"></div></div>
+  <section id="agentConversation" hidden>
+    <div id="agentMessages" role="log" aria-label="Conversation"></div>
+    <label id="agentPromptLabel" for="agentPrompt">Ask Cowriter</label>
+    <textarea id="agentPrompt" rows="3" maxlength="16000"></textarea>
+    <footer><button id="agentAsk" class="primary" type="button">Ask</button>
+      <button id="agentStop" type="button" hidden>Stop</button>
+      <button id="agentClear" type="button">Clear conversation</button></footer>
+    <p id="agentProgress" role="status"></p>
+  </section>
+  <div id="agentProposals"></div>
+  <details><summary>Recent tool activity</summary><ol id="agentActivity"></ol></details>
+</dialog>
+<section id="studioDrawer" hidden aria-label="Workspace output">
+  <div id="studioDrawerBar" role="separator" aria-label="Panel height" tabindex="0"></div>
+  <button id="studioMaximize" aria-label="Maximize panel">⤢</button>
+  <button id="studioHide" aria-label="Close output">×</button><strong id="studioHeading"></strong>
+  <div id="studioOutput"></div>
+</section>
+<nav id="studioStatus" aria-label="Workspace status">
+  <button id="studioCommands" title="Command palette (Ctrl+Shift+P)">Commands</button>
+  <select id="studioLayout" aria-label="Workspace layout"></select>
+  <button id="quickParagraph" title="One source paragraph at a time">Paragraph</button>
+  <label id="jumpLabel">¶ <input id="jumpNumber" type="number" min="1" aria-label="Jump to passage number" title="Enter a number and press Enter"><span id="jumpCount"></span></label>
+  <select id="quickTheme" aria-label="Workspace palette"></select>
+  <span id="studioPanels"></span>
+  <span id="studioSaved"></span>
+  <button id="studioDiscuss">Discuss</button>
+  <button id="studioVoice" aria-pressed="false">Voice Mode</button>
+</nav>
+<script src="/agent-webmcp.js"></script>
+<script src="/agent-chat.js"></script>
+<script src="/agent-environment.js"></script>
 <script>
   let voiceRecorder = null;
   let voiceBusy = false;
@@ -2163,7 +2407,7 @@
   let fullTextMapOpen = false;
   let fullTextChapterCache = {}; // chId -> overview data
   let llmStatus = null;
-  const LOCAL_OLLAMA = {baseUrl:"http://127.0.0.1:11434/v1", model:"qwen2.5:1.5b"};
+  const LOCAL_OLLAMA = {baseUrl:"http://127.0.0.1:11434/v1", model:"qwen3:1.7b"};
   let currentProjectInfo = null;
   let projectModalOpen = false;
   let similarCache = {};         // block_id -> {matches, synthesis}
@@ -2226,7 +2470,7 @@
   function toggleTheme() {
     document.body.classList.toggle("dark");
     const isDark = document.body.classList.contains("dark");
-    localStorage.setItem("cowriter_dark", String(isDark));
+    workspaceStorage.setItem("cowriter_dark", String(isDark));
     setFocusTheme("continuity");
   }
 
@@ -2285,7 +2529,7 @@
       popover.append(timer);
     } else {
       popover.hidePopover();
-      document.getElementById("activeMeta").before(manuscriptTools);
+      document.getElementById("studioTabs").append(manuscriptTools);
       document.querySelector(".primary-tools > .workspace-options").after(timerBadge);
       document.getElementById("writingTaskPane").before(timer);
     }
@@ -2300,7 +2544,9 @@
   function setFocusTheme(themeName) {
     const t = themeName || "continuity";
     document.body.setAttribute("data-focus-theme", t);
-    localStorage.setItem("phd_refiner_focus_palette", t);
+    const quick = document.getElementById("quickTheme");
+    if (quick) quick.value = t;
+    workspaceStorage.setItem("phd_refiner_focus_palette", t);
     const sel = document.getElementById("focusThemeSelect");
     if (sel && sel.value !== t) sel.value = t;
     document.getElementById("themeBtn").textContent = document.body.classList.contains("dark") ? "Use light appearance" : "Use dark appearance";
@@ -2357,15 +2603,15 @@
     return "phd_refiner_streak_" + new Date().toISOString().slice(0, 10);
   }
   function getDailyGoal() {
-    const target = Number(localStorage.getItem("phd_refiner_daily_goal"));
+    const target = Number(workspaceStorage.getItem("phd_refiner_daily_goal"));
     return Number.isInteger(target) && target >= 1 && target <= 100 ? target : 5;
   }
   function getDailyCount() {
-    return parseInt(localStorage.getItem(getTodayKey()) || "0", 10);
+    return parseInt(workspaceStorage.getItem(getTodayKey()) || "0", 10);
   }
   function incrementDailyCount() {
     const next = getDailyCount() + 1;
-    localStorage.setItem(getTodayKey(), String(next));
+    workspaceStorage.setItem(getTodayKey(), String(next));
     renderProgress();
     const goal = getDailyGoal();
     if (next === goal) {
@@ -2378,7 +2624,7 @@
     if (val === null) return;
     const num = Number(val);
     if (Number.isInteger(num) && num >= 1 && num <= 100) {
-      localStorage.setItem("phd_refiner_daily_goal", String(num));
+      workspaceStorage.setItem("phd_refiner_daily_goal", String(num));
       renderProgress();
       showToast(`Daily review target set to ${num} blocks.`);
     } else showToast("Enter a whole number from 1 to 100.");
@@ -2397,7 +2643,7 @@
   function showEmptyProjectState() {
     const ep = document.getElementById("emptyProjectContainer");
     if (!ep) return;
-    const savedToken = localStorage.getItem("cowriter_overleaf_token") || "";
+    const savedToken = workspaceStorage.getItem("cowriter_overleaf_token") || "";
     ep.innerHTML = `
       <div style="max-width:760px;margin:32px auto;background:var(--card);border:2px solid var(--border);border-radius:16px;padding:32px;box-shadow:0 12px 40px rgba(0,0,0,0.25);">
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;">
@@ -2484,7 +2730,7 @@
 
   function getRecentProjects() {
     try {
-      const entries = JSON.parse(localStorage.getItem(recentProjectsKey) || "[]");
+      const entries = JSON.parse(workspaceStorage.getItem(recentProjectsKey) || "[]");
       return Array.isArray(entries) ? entries.filter(entry =>
         typeof entry?.name === "string" && typeof entry.path === "string") : [];
     } catch {
@@ -2497,7 +2743,7 @@
     const recent = getRecentProjects().filter(entry => entry.path !== project.project_path);
     recent.unshift({name:project.project_name, path:project.project_path});
     try {
-      localStorage.setItem(recentProjectsKey, JSON.stringify(recent.slice(0, 20)));
+      workspaceStorage.setItem(recentProjectsKey, JSON.stringify(recent.slice(0, 20)));
     } catch {
       // The project remains open if browser storage is unavailable.
     }
@@ -2507,7 +2753,7 @@
     const modal = document.getElementById("projectModal");
     if (!modal) return;
     projectModalOpen = true;
-    const savedToken = localStorage.getItem("cowriter_overleaf_token") || "";
+    const savedToken = workspaceStorage.getItem("cowriter_overleaf_token") || "";
 
     try {
       const res = await fetch("/api/project");
@@ -2583,6 +2829,7 @@
           '<p class="tool-scope">Recent projects are available when Cowriter is started for local access. On the cluster, use an SSH tunnel to connect to that local server.</p>' : ""}
 
         <div class="pdf-project-actions">
+          <button type="button" id="kgProjectOpen" onclick="closeProjectModal(); CowriterKnowledge.open()">Knowledge graph</button>
           <button type="button" onclick="openPdfImport()">Import PDF</button>
           <button type="button" onclick="openAcademicTemplates()">Templates</button>
           ${currentProjectInfo?.pdf_import_id ? `
@@ -2692,9 +2939,9 @@
     idVal = idVal.trim();
     tokenVal = (tokenVal || "").trim();
     if (tokenVal) {
-      localStorage.setItem("cowriter_overleaf_token", tokenVal);
+      workspaceStorage.setItem("cowriter_overleaf_token", tokenVal);
     }
-    const tokenToUse = tokenVal || localStorage.getItem("cowriter_overleaf_token") || "";
+    const tokenToUse = tokenVal || workspaceStorage.getItem("cowriter_overleaf_token") || "";
     if (!tokenToUse) {
       showToast("Overleaf Git token is required to clone private Overleaf projects.");
       return;
@@ -2864,6 +3111,7 @@
 
   let pdfImportJob = null;
   let pdfImportOriginal = null;
+  let pdfImportPageCount = 0;
   const pdfImportDialog = document.getElementById("pdfImportDialog");
   const pdfImportStatus = document.getElementById("pdfImportStatus");
   const pdfReconstructForm = document.getElementById("pdfReconstructForm");
@@ -2873,6 +3121,8 @@
     const available = Boolean(currentProjectInfo?.pdf_import_available ?? currentProjectInfo?.remember_projects);
     document.getElementById("pdfImportAccess").hidden = available;
     document.getElementById("pdfImportForm").hidden = !available;
+    document.querySelector("#pdfImportForm button").textContent =
+      currentProjectInfo?.pdf_layout_only ? "Open Preserve Layout" : "Inspect PDF";
     const showConfiguration = available && pdfImportJob && !pdfImportResults.hasChildNodes();
     pdfReconstructForm.hidden = !showConfiguration;
     pdfImportStatus.hidden = !available;
@@ -2902,10 +3152,16 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
+      if (result.layout_only) {
+        pdfImportStatus.textContent = "Windows supports direct PDF text edits only.";
+        openPdfLayout(result.id, result.inspection.pages);
+        return;
+      }
       pdfImportJob = result.id;
       if (pdfImportOriginal) URL.revokeObjectURL(pdfImportOriginal);
       pdfImportOriginal = URL.createObjectURL(new Blob([file], {type:"application/pdf"}));
       const info = result.inspection;
+      pdfImportPageCount = info.pages;
       document.getElementById("pdfImportTitle").value = info.title || title;
       document.getElementById("pdfImportPages").value = "";
       pdfImportStatus.textContent = [`${info.pages} pages`, info.page_size,
@@ -2918,8 +3174,21 @@
     }
   });
 
+  const pdfMode = document.getElementById("pdfImportMode");
+  pdfMode.addEventListener("change", () => {
+    const preserve = pdfMode.value === "preserve";
+    for (const id of ["pdfImportTitle", "pdfImportProfile", "pdfImportColumns", "pdfImportPages"]) {
+      document.getElementById(id).disabled = preserve || (id === "pdfImportColumns" && pdfMode.value === "layout");
+    }
+    pdfReconstructForm.querySelector("button").textContent = preserve ? "Open Preserve Layout" : "Generate LaTeX project";
+  });
+
   pdfReconstructForm.addEventListener("submit", async event => {
     event.preventDefault();
+    if (pdfMode.value === "preserve") {
+      openPdfLayout(pdfImportJob, pdfImportPageCount);
+      return;
+    }
     const button = pdfReconstructForm.querySelector("button");
     button.disabled = true;
     document.querySelector("#pdfImportForm button").disabled = true;
@@ -3052,7 +3321,11 @@
   let projectReplacing = false;
 
   function openProjectSearch() {
-    document.getElementById("projectSearch").showModal();
+    const dialog = document.getElementById("projectSearch");
+    if (dialog.open) return dialog.close();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    document.getElementById("projectSearchQuery").focus();
   }
 
   function invalidateProjectSearch() {
@@ -3169,6 +3442,9 @@
   }
 
   async function initApp() {
+    window.StudioHistory?.project(null);
+    window.StudioWorkspace?.reset();
+    window.CowriterAgent?.setProject(null);
     invalidateProjectSearch();
     draftHistory.clear();
     figurePreviewCache.clear();
@@ -3199,6 +3475,10 @@
     manuscriptFiles = data.file_info || {};
     lastPdfResult = null;
     pdfRequestSerial++;
+    window.StudioHistory?.project(data.repository_id);
+    Explain.setProject(data.repository_id);
+    window.CowriterAgent?.setProject(data.repository_id);
+    window.CowriterKnowledge?.setProject(data.repository_id);
     await RefinerUX.init(data.repository_id);
     if (innerWidth < 900) document.getElementById("outlinePane").classList.add("collapsed");
 
@@ -3218,9 +3498,14 @@
     const rootIdx = chapters.findIndex(c => c.files.includes(data.initial_file));
     chSel.value = rootIdx >= 0 ? rootIdx : 0;
     await onChapterChange(data.initial_file);
+    window.StudioWorkspace?.project(data.repository_id);
   }
 
   async function onChapterChange(initialFile = null) {
+    if (window.StudioWorkspace?.beforeNavigate() === false) {
+      document.getElementById("chapterSelect").value=chapters.indexOf(currentChapter);
+      return;
+    }
     const idx = parseInt(document.getElementById("chapterSelect").value || "0", 10);
     currentChapter = chapters[idx];
     const fSel = document.getElementById("fileSelect");
@@ -3232,6 +3517,10 @@
   }
 
   async function onFileChange() {
+    if (window.StudioWorkspace?.beforeNavigate() === false) {
+      document.getElementById("fileSelect").value=currentFile;
+      return;
+    }
     stopSectionReader("Reading stopped after section change.");
     currentFile = document.getElementById("fileSelect").value;
     if (!currentFile) return;
@@ -3428,6 +3717,11 @@
   }
 
   async function setViewMode(mode) {
+    const before = getActiveBlock();
+    if (before && (draftContent !== before.content || activeMode === "add" || titleEdit)) {
+      showToast("Finish your draft before changing the reading size."); return;
+    }
+    const projectFiles = chapters, file = currentFile;
     const body = viewModeScope === "file" && currentFile
       ? { file: currentFile, mode }
       : { mode };
@@ -3437,7 +3731,15 @@
       body: JSON.stringify(body),
     });
     if (!res.ok) { showToast("Could not change view"); return; }
-    await reloadCurrentFile(0);
+    if (projectFiles !== chapters || file !== currentFile) return;
+    const response = await fetch("/api/file?path="+encodeURIComponent(file));
+    if (!response.ok) return showToast("Could not reload the passage.");
+    const data = await response.json();
+    if (projectFiles !== chapters || file !== currentFile || before !== getActiveBlock() ||
+        (before && draftContent !== before.content)) return;
+    const target = before && data.blocks?.find(b => b.start_line <= before.start_line && b.end_line >= before.start_line);
+    await reloadCurrentFile(target?.index ?? 0,data);
+    document.querySelector(".workspace-options").open = false;
     const label = mode.charAt(0).toUpperCase() + mode.slice(1);
     showToast(`${label} view (${viewModeScope === "file" ? "this file" : "all files"})`);
   }
@@ -3983,9 +4285,10 @@
     setInspector("partner");
     setPartnerSubTab("interview");
     setTimeout(() => {
-      const inp = document.getElementById("partnerChatInput");
+      const inp = document.querySelector("#discussionReader #explainQuestion");
       if (inp) {
         inp.value = `Regarding Sentence S${sentIdx + 1} ("${shortSent}"): `;
+        inp.dispatchEvent(new Event('input',{bubbles:true}));
         inp.focus();
       }
     }, 60);
@@ -4002,7 +4305,7 @@
   }
 
   function stepBlock(delta) {
-    if (!filteredIndices.length) return;
+    if (!filteredIndices.length || window.StudioWorkspace?.beforeNavigate() === false) return;
     const nextPos = activePos + delta;
     if (nextPos < 0 || nextPos >= filteredIndices.length) return;
     activePos = nextPos;
@@ -4028,11 +4331,10 @@
   }
 
   function renderSectionNavigation() {
-    for (const [direction, headerId, footerId] of [
-      [-1, "previousSection", "prevSectionFooter"], [1, "followingSection", "nextSectionFooter"]
+    for (const [direction, footerId] of [
+      [-1, "prevSectionFooter"], [1, "nextSectionFooter"]
     ]) {
       const disabled = sectionNavigationPending || !adjacentSectionFile(direction);
-      document.getElementById(headerId).disabled = disabled;
       document.getElementById(footerId).disabled = disabled;
     }
     const button = document.getElementById("nextBlock");
@@ -4044,6 +4346,7 @@
     button.disabled = sectionNavigationPending || !getActiveBlock() ||
       (activePos >= filteredIndices.length - 1 && !nextFile);
     footerButton.disabled = button.disabled;
+    button.hidden = footerButton.hidden = !nextFile && activePos >= filteredIndices.length - 1;
   }
 
   function goNext() {
@@ -4054,6 +4357,7 @@
   }
 
   async function openAdjacentSection(direction) {
+    if (window.StudioWorkspace?.beforeNavigate() === false) return;
     const nextFile = adjacentSectionFile(direction);
     if (sectionNavigationPending || !nextFile) return;
     const origin = getActiveBlock();
@@ -4077,10 +4381,12 @@
     } finally {
       sectionNavigationPending = false;
       renderSectionNavigation();
+      window.StudioWorkspace?.refresh();
     }
   }
 
   function jumpToFilteredPos(pos) {
+    if (window.StudioWorkspace?.beforeNavigate() === false) return;
     activePos = pos;
     syncDraftFromActive();
     renderAll();
@@ -4106,13 +4412,13 @@
 
   function updateToolNavigation() {
     const open = !document.getElementById("inspectorPane").classList.contains("collapsed");
-    const partnerNames = {interview:"AI Review", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
+    const partnerNames = {interview:"AI Review", explain:"Explain", similar:"Context", grammar:"Grammar", latex_fix:"LaTeX Diagnostics",
       figure:"Figures", plan:"Revision Plan", log:"Model"};
     const names = {source:"LaTeX", cite:"Citations", pdf:"PDF", comment:"Notes", git:"Backups", writing:"Writing session",
       thesisReview:"Project review"};
     document.getElementById("inspectorHeading").textContent = inspectorTab === "partner" ? partnerNames[partnerSubTab] : names[inspectorTab];
     document.getElementById("wholeThesisReview").setAttribute("aria-expanded", String(open && inspectorTab === "thesisReview"));
-    const primary = inspectorTab === "partner" ? ({interview:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
+    const primary = inspectorTab === "partner" ? ({interview:"navReview", explain:"navReview", similar:"navContext", log:"navModels"}[partnerSubTab] || "toolsBtn") :
       ({source:"navSource", cite:"navCitations", pdf:"navPdf", comment:"navNotes", writing:"navWriting"}[inspectorTab] || "toolsBtn");
     for (const id of ["navSource","navReview","navModels","navContext","navCitations","navPdf","navNotes","navWriting","toolsBtn"]) {
       const el = document.getElementById(id);
@@ -4138,6 +4444,7 @@
   }
 
   function setInspector(tab) {
+    window.StudioWorkspace?.inspect(tab);
     workspacePosition = captureManuscriptPosition();
     rememberToolPosition();
     closeReadingMargin(false);
@@ -4620,10 +4927,10 @@
     const fallback = () => `<div class="manuscript-table table-fallback">${caption ? `<div>${latexToReadableHtml(caption)}</div>` : ""}
       <p>This table needs source or PDF view.</p>${disclosure}</div>`;
     if (commands.some(c => c.name === "begin" && /^figure\*?$/.test(c.value))) return fallback();
-    if (commands.some(c => /^(multirow|multicolumn|cline|cmidrule|verbatim)$/.test(c.name))) return fallback();
-    const tabulars = commands.filter(c => c.name === "begin" && c.value === "tabular");
-    if (tabulars.length !== 1 || commands.some(c => c.name === "begin" && /^(tabularx|tabular\*|longtable)$/.test(c.value))) return fallback();
-    const begin = tabulars[0], end = commands.find(c => c.name === "end" && c.value === "tabular");
+    if (commands.some(c => /^(multirow|verbatim)$/.test(c.name))) return fallback();
+    const tabulars = commands.filter(c => c.name === "begin" && /^(tabularx|tabular\*?)$/.test(c.value));
+    if (tabulars.length !== 1) return fallback();
+    const begin = tabulars[0], end = commands.find(c => c.name === "end" && c.value === begin.value);
     if (!end || end.start < begin.end) return fallback();
     const outside = raw.slice(0, begin.start) + raw.slice(end.end);
     const wrappers = latexCommands(outside);
@@ -4632,24 +4939,34 @@
         wrappers.filter(c => c.name === "end" && /^table\*?$/.test(c.value)).length) return fallback();
     let rest = outside;
     for (const c of [...wrappers].reverse()) {
-      if (!/^(caption|label|centering)$/.test(c.name) && !(/^(begin|end)$/.test(c.name) && /^table\*?$/.test(c.value))) return fallback();
+      if (!/^(caption|label|centering|small|footnotesize|scriptsize|tiny|normalsize)$/.test(c.name) && !(/^(begin|end)$/.test(c.name) && /^table\*?$/.test(c.value))) return fallback();
       rest = rest.slice(0, c.start) + rest.slice(c.end);
     }
     if (rest.replace(/%[^\n]*/g, "").replace(/\[[htbp!H]+\]/g, "").trim()) return fallback();
     let body = raw.slice(begin.end, end.start).replace(/(^|[^\\])%[^\n]*/g, "$1").trimStart();
+    if (begin.value !== "tabular") {
+      const width = /^\{[^{}]+\}\s*/.exec(body);
+      if (!width) return fallback();
+      body = body.slice(width[0].length);
+    }
+    body = body.replace(/^\s*\[[tcb]\]\s*/, "");
     const spec = /^\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(body);
     if (!spec) return fallback();
     body = body.slice(spec[0].length);
+    const layout = spec[1].replace(/@\{\s*\}/g,"")
+      .replace(/>\{\\(raggedright|raggedleft|centering)(?:\\arraybackslash)?\}X/g,
+        (_,name)=>name==="centering"?"C":name==="raggedleft"?"R":"X")
+      .replace(/\*\{(\d+)\}\{([lcrX| ]+)\}/g,(all,n,v)=>Number(n)<=32?v.repeat(Number(n)):all);
     const columns = [];
     let pendingRule = "";
-    for (let i = 0; i < spec[1].length;) {
-      const token = /^(?:\s+|\|+|[lcr]|p\{(?:\d*\.?\d+)(?:pt|cm|mm|in|em|ex|\\linewidth|\\textwidth)\})/.exec(spec[1].slice(i));
+    for (let i = 0; i < layout.length;) {
+      const token = /^(?:\s+|\|+|[lcrXCR]|[pmb]\{(?:\d*\.?\d+)(?:pt|cm|mm|in|em|ex|\\linewidth|\\textwidth)\})/.exec(layout.slice(i));
       if (!token) return fallback();
       const value = token[0]; i += value.length;
       if (/^\s/.test(value)) continue;
       if (value[0] === "|") { pendingRule = value.length > 1 ? "double" : "solid"; continue; }
-      columns.push({align:value[0] === "c" ? "center" : value[0] === "r" ? "right" : "left",
-        paragraph:value[0] === "p", left:pendingRule});
+      columns.push({align:value[0].toLowerCase() === "c" ? "center" : value[0].toLowerCase() === "r" ? "right" : "left",
+        paragraph:"pmbXCR".includes(value[0]), left:pendingRule});
       pendingRule = "";
     }
     if (!columns.length) return fallback();
@@ -4657,8 +4974,19 @@
     let row = [], cell = "", depth = 0, math = "", invalid = false;
     const finishRow = () => {
       row.push(cell.trim()); cell = "";
-      if (row.length !== columns.length) invalid = true;
-      rows.push(row); row = [];
+      let index = 0;
+      const cells = row.map(value => {
+        const merged = /^\\multicolumn\s*\{(\d+)\}\s*\{\|*([lcr])\|*\}\s*\{([\s\S]*)\}$/.exec(value);
+        if (!merged && /\\multicolumn\b/.test(value)) invalid = true;
+        const span = merged ? Number(merged[1]) : 1;
+        if (span < 1 || span > columns.length) invalid = true;
+        const result = {index,span,text:merged ? merged[3] : value,
+          align:merged ? {l:"left",c:"center",r:"right"}[merged[2]] : null};
+        index += span;
+        return result;
+      });
+      if (index !== columns.length) invalid = true;
+      rows.push(cells); row = [];
     };
     for (let i = 0; i < body.length;) {
       const ch = body[i];
@@ -4669,7 +4997,9 @@
           else if (environments.pop() !== env[2]) invalid = true;
           cell += env[0]; i += env[0].length; continue;
         }
-        const rule = /^\\(hline|toprule|midrule|bottomrule)\b/.exec(body.slice(i));
+        const partial = /^\\(?:cline|cmidrule)(?:\([lr]+\))?\{\d+-\d+\}/.exec(body.slice(i));
+        if (partial && !depth && !row.length && !cell.trim()) { i+=partial[0].length; continue; }
+        const rule = /^\\(hline|toprule|midrule|bottomrule|addlinespace)\b/.exec(body.slice(i));
         if (rule && !depth && !math && !environments.length) {
           if (cell.trim() || row.length) invalid = true;
           rules.set(rows.length, (rules.get(rows.length) || 0) + 1);
@@ -4703,11 +5033,11 @@
     if (cell.trim() || row.length) finishRow();
     if (invalid || depth || math || environments.length || !rows.length) return fallback();
     const ruleStyle = count => count > 1 ? "3px double var(--border)" : "1px solid var(--border)";
-    const html = rows.map((cells, ri) => `<tr>${cells.map((value, ci) => {
+    const html = rows.map((cells, ri) => `<tr>${cells.map(({text:value,index:ci,span,align}) => {
       const col = columns[ci];
-      const borders = `${col.left ? `border-left:${col.left === "double" ? 3 : 1}px ${col.left} var(--border);` : ""}${ci === columns.length - 1 && pendingRule ? `border-right:${pendingRule === "double" ? 3 : 1}px ${pendingRule} var(--border);` : ""}`;
+      const borders = `${col.left ? `border-left:${col.left === "double" ? 3 : 1}px ${col.left} var(--border);` : ""}${ci + span === columns.length && pendingRule ? `border-right:${pendingRule === "double" ? 3 : 1}px ${pendingRule} var(--border);` : ""}`;
       const rule = rules.get(ri);
-      return `<td class="${col.paragraph ? "paragraph-cell" : ""}" style="text-align:${col.align};${borders}${rule ? `border-top:${ruleStyle(rule)};` : ""}">${latexToReadableHtml(value)}</td>`;
+      return `<td colspan="${span}" class="${col.paragraph ? "paragraph-cell" : ""}" style="text-align:${align || col.align};${borders}${rule ? `border-top:${ruleStyle(rule)};` : ""}">${latexToReadableHtml(value)}</td>`;
     }).join("")}</tr>`).join("");
     return `<div class="manuscript-table"><div class="table-scroll" role="region" aria-label="${escapeHtml(label ? `Table ${label}` : "Table")}" tabindex="0">
       <table style="${rules.has(rows.length) ? `border-bottom:${ruleStyle(rules.get(rows.length))};` : ""}">
@@ -4863,7 +5193,7 @@
     return s;
   }
 
-  function typesetMath(el) {
+  function typesetMath(el, macros = KATEX_MACROS) {
     scheduleFigurePreviews();
     if (!window.renderMathInElement || !el) return;
     try {
@@ -4884,7 +5214,7 @@
           { left: "$", right: "$", display: false },
           { left: "\\(", right: "\\)", display: false }
         ],
-        macros: KATEX_MACROS,
+        macros,
         throwOnError: false
       });
     } catch (e) {}
@@ -4896,6 +5226,9 @@
   });
 
   function renderAll() {
+    window.StudioWorkspace?.refresh();
+    window.StudioHistory?.visit();
+    document.getElementById("reviewProgress").open = false;
     updateToolNavigation();
     renderProgress();
     renderReturnHistoryBtn();
@@ -5296,15 +5629,21 @@
         lastRenderedSec = secTitle;
         headerHtml = `
           <div class="outline-sec-header ${isCurrentSec ? 'current-sec' : ''}" title="Section: ${escapeHtml(secTitle)}">
-            ${isCurrentSec ? '📍 ' : '§ '}${escapeHtml(secTitle)}
+            ${isCurrentSec ? '▸ ' : '§ '}${escapeHtml(secTitle)}
           </div>
         `;
       }
-      const snippet = manuscriptLabel(b);
+      const title = manuscriptLabel(b);
+      const snippet = title === secTitle ? b.content.replace(b.heading_content || "", "").trim().slice(0,95) || "Section heading" : title;
+      const explorerLabel = b.heading_content || b.kind==="heading" ? title :
+        blockContainsKind(b,"table") ? "Table · "+(latexCommands(b.content).find(c=>c.name==="caption")?.value || (b.index+1)) :
+        blockContainsKind(b,"figure") ? "Figure · "+(latexCommands(b.content).find(c=>c.name==="caption")?.value || (b.index+1)) :
+        /^\\(documentclass|begin\{document\})/.test(snippet) ? "Document setup" :
+        /^\\end\{document\}/.test(snippet) ? "End of document" : snippet.replace(/[$]/g,"").slice(0,70);
       const hasNote = Boolean(b.comment) || (b.todos && b.todos.length > 0);
       return `
         ${headerHtml}
-        <button class="outline-item ${pos === activePos ? 'active' : (isCurrentSec ? 'in-current-sec' : '')}" onclick="jumpToFilteredPos(${pos})">
+        <button data-passage="${escapeHtml(explorerLabel)}" class="outline-item ${pos === activePos ? 'active' : (isCurrentSec ? 'in-current-sec' : '')}" onclick="jumpToFilteredPos(${pos})">
           <div class="outline-meta">
             <span>#${b.index + 1} · L${b.start_line}-${b.end_line}</span>
             <div style="display:flex;gap:3px;">
@@ -5328,6 +5667,7 @@
       </button>
       ${itemsHtml}
     `;
+    window.StudioWorkspace?.explorer();
   }
 
   function renderContextCards(open = 0) {
@@ -5455,6 +5795,7 @@
     window.RefinerUX?.captureInputs();
     const b = getActiveBlock();
     const body = document.getElementById("activeBody");
+    document.getElementById("navNotes").disabled = !b;
     const meta = document.getElementById("activeMeta");
     const posInd = document.getElementById("blockPosIndicator");
     const cardEl = document.getElementById("activeCardEl");
@@ -5558,6 +5899,7 @@
         ${bannersHtml}
         ${figureShowcase}
         ${controls ? `<div class="rendered-prose" id="titlePreview"></div>${controls}` : ""}
+        <div class="paperPath">${escapeHtml([currentFile.split("/").pop(),b.section].filter(Boolean).join("  /  "))}</div>
         <div class="source-actions live-render-links">
           <span id="liveRenderVersion"></span>
           <div>
@@ -5800,6 +6142,7 @@
   }
 
   function updateSourceStatus(message) {
+    window.StudioWorkspace?.refresh();
     const b = getActiveBlock();
     const text = message || (b ? draftContent === b.content ? "Saved" : "Unsaved draft" : "No passage");
     const dirty = Boolean(b && draftContent !== b.content);
@@ -5957,6 +6300,7 @@
     const b = getActiveBlock();
     const ta = document.getElementById("addBlockTextarea");
     if (!b || !ta || !ta.value.trim()) return;
+    const recorded = window.StudioHistory?.capture(b);
     const res = await fetch("/api/insert_block", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -5968,6 +6312,7 @@
     });
     const out = await res.json();
     if (out.ok) {
+      recorded?.("Passage inserted after this block");
       showToast("Inserted new block into " + b.file);
       setMode("view");
       await reloadCurrentFile(b.index + 1);
@@ -6727,11 +7072,14 @@
     const verEl = document.getElementById("cite_ver_" + key);
     const summary = sumEl ? sumEl.value : "";
     const verified = verEl ? verEl.checked : false;
-    await fetch("/api/save_citation_note", {
+    const recorded = window.StudioHistory?.capture();
+    const response = await fetch("/api/save_citation_note", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key, summary, verified })
     });
+    if (!response.ok) return showToast("Could not save citation note.");
+    recorded?.("Citation note saved");
     if (fileCitations[key]) {
       fileCitations[key].user_summary = summary;
       fileCitations[key].verified = verified;
@@ -6888,6 +7236,104 @@
 
   // ---- Optional "Plan" tab: question -> checklist (advisory only; never edits files or runs commands) ----
   const planState = { suggestions: {}, plans: {}, flags: {}, busy: "", scopeAll: false, error: "" };
+  const scientificSkillState = { skill: "review", preview: null, result: null, busy: "", error: "" };
+
+  function scientificSkillApi(action, extra = {}) {
+    const b = getActiveBlock();
+    if (!b) return Promise.reject(new Error("Select a passage first."));
+    return fetch("/api/scientific_skills", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        action,
+        project: currentProjectInfo?.project_path,
+        file: currentFile,
+        block_index: b.index,
+        draft: typeof getCurrentDraft === "function" ? getCurrentDraft() : "",
+        skill: scientificSkillState.skill,
+        ...extra,
+      })
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || "Scientific skill is unavailable.");
+      return result;
+    });
+  }
+
+  function scientificSkillPreview() {
+    if (scientificSkillState.busy) return;
+    scientificSkillState.busy = "Preparing a local preview";
+    scientificSkillState.error = "";
+    scientificSkillState.preview = null;
+    renderInspector();
+    scientificSkillApi("preview").then(result => {
+      scientificSkillState.preview = result;
+      scientificSkillState.busy = "";
+      renderInspector();
+    }).catch(error => {
+      scientificSkillState.error = error.message;
+      scientificSkillState.busy = "";
+      renderInspector();
+    });
+  }
+
+  function scientificSkillRun() {
+    if (scientificSkillState.busy) return;
+    const config = llmStatus?.config;
+    if (config?.provider === "chatgpt" &&
+        !window.confirm(`Send the selected saved passage to ${config.model || "ChatGPT"} using plan usage? Cowriter will preserve your text but does not enforce an output cap.`)) return;
+    scientificSkillState.busy = "Checking this passage";
+    scientificSkillState.error = "";
+    scientificSkillState.result = null;
+    renderInspector();
+    scientificSkillApi("run", config?.provider === "chatgpt" ? {allow_chatgpt: true} : {}).then(result => {
+      scientificSkillState.result = result;
+      if (result.error) scientificSkillState.error = result.error;
+      scientificSkillState.busy = "";
+      renderInspector();
+    }).catch(error => {
+      scientificSkillState.error = error.message;
+      scientificSkillState.busy = "";
+      renderInspector();
+    });
+  }
+
+  function scientificSkillCard() {
+    const skillNames = {
+      plan:"Plan and complete", evidence:"Evidence and sources", review:"Scientific review",
+      explain:"Explain and argue", edit:"Scientific edit", visual:"Figures and tables",
+      communicate:"Abstract and communication",
+    };
+    const options = Object.entries(skillNames).map(([id,name]) =>
+      `<option value="${escapeHtml(id)}" ${scientificSkillState.skill === id ? "selected" : ""}>${escapeHtml(name)}</option>`).join("");
+    const findings = (scientificSkillState.result?.findings || []).map(finding =>
+      `<li><strong>${escapeHtml(finding.priority)} · ${escapeHtml(finding.status)}</strong> `
+      + `${escapeHtml(finding.observation)}`
+      + (finding.question ? `<br><span class="tool-scope">${escapeHtml(finding.question)}</span>` : "")
+      + (finding.next_step ? `<br><span class="tool-scope">Next: ${escapeHtml(finding.next_step)}</span>` : "")
+      + `</li>`).join("");
+    return `
+      <div class="cite-card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:800;font-size:13px;">Scientific writing skill</div>
+            <small class="tool-scope">Compact, evidence-aware and advisory. No file changes.</small>
+          </div>
+          <button type="button" onclick="openPartnerTool('log')">Models</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+          <select id="scientificSkillSelect" onchange="scientificSkillState.skill=this.value;scientificSkillState.preview=null;scientificSkillState.result=null;">
+            ${options}
+          </select>
+          <button type="button" onclick="scientificSkillPreview()">Preview local request</button>
+          <button type="button" class="primary" onclick="scientificSkillRun()" ${scientificSkillState.busy ? "disabled" : ""}>Run skill</button>
+        </div>
+        ${scientificSkillState.busy ? `<p role="status" class="tool-scope">${escapeHtml(scientificSkillState.busy)}…</p>` : ""}
+        ${scientificSkillState.error ? `<p role="alert" class="tool-scope">${escapeHtml(scientificSkillState.error)}</p>` : ""}
+        ${scientificSkillState.preview ? `<p class="tool-scope">Local preview: ${scientificSkillState.preview.estimated_bytes} bytes · ${escapeHtml(scientificSkillState.preview.name)} · no provider request sent</p>` : ""}
+        ${scientificSkillState.result ? `<div><p>${escapeHtml(scientificSkillState.result.summary || "No summary returned.")}</p><ul>${findings || "<li>No material issue found in the reviewed context.</li>"}</ul></div>` : ""}
+      </div>`;
+  }
 
   async function planApi(url, body) {
     const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -7031,6 +7477,9 @@
     const previousSource = document.getElementById("sourceEditor");
     if (previousSource) sourceHighlightResize.unobserve(previousSource);
     updateToolNavigation();
+    if (inspectorTab === 'partner' && partnerSubTab === 'explain' && getActiveBlock()) {
+      await Explain.mount(pane,getActiveBlock(),currentProjectInfo?.project_name); return;
+    }
     if (inspectorTab === "thesisReview") { WholeThesisReview.render(pane); return; }
     if (inspectorTab === "writing") { pane.replaceChildren(); return; }
     if (readingSelection && document.getElementById("inspectorPane").classList.contains("collapsed")) {
@@ -7314,7 +7763,7 @@
     await refreshLlmStatus();
   }
   async function chatgptSelect(id) { await chatgptPost("select", { profile_id: id }); await refreshChatgpt(); await refreshLlmStatus(); }
-  function chatgptAck() { localStorage.setItem("cowriter_chatgpt_ack", "1"); renderInspector(); }
+  function chatgptAck() { workspaceStorage.setItem("cowriter_chatgpt_ack", "1"); renderInspector(); }
   function chatgptCardHtml(cfg) {
     const st = cgStatus || { state: "signed_out", profiles: [] };
     const acct = st.account;
@@ -7328,7 +7777,7 @@
     const limit = st.state === "usage_limit"
       ? `<a class="primary" style="display:inline-block;padding:4px 10px;border-radius:6px;" href="${escapeHtml(st.usage_url)}" target="_blank" rel="noopener">Manage usage</a>` : "";
     const crypto = st.crypto_available === false ? `<div style="color:var(--red);">Install the optional package on the server: <code>pip install cryptography</code></div>` : "";
-    const ack = (st.state === "usage_authorized" && !localStorage.getItem("cowriter_chatgpt_ack"))
+    const ack = (st.state === "usage_authorized" && !workspaceStorage.getItem("cowriter_chatgpt_ack"))
       ? `<div style="background:var(--subtle);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0;"><strong>ChatGPT authorization detected</strong><br/>Inference requests send manuscript context to OpenAI.<br/><button onclick="chatgptAck()" style="margin-top:4px;">Got it</button></div>` : "";
     const remote = cgLogin ? `<details open style="margin-top:6px;"><summary>Browser did not open?</summary>
       <div style="word-break:break-all;">Open this link on the machine running your browser, signing in on OpenAI's site only:<br/><input readonly style="width:100%;" value="${escapeHtml(cgLogin.auth_url)}" onclick="this.select()"/>
@@ -7618,6 +8067,7 @@
     const qText = inp ? inp.value.trim() : "";
     if (!qText) return;
     const scope = scopeSel ? scopeSel.value : "local";
+    const recorded = window.StudioHistory?.capture(b);
     const catMap = {
       thesis: "🏛️ Whole-Thesis View (Custom)",
       section: "🗺️ Entire Section Arc (Custom)",
@@ -7642,6 +8092,7 @@
       if (inp) inp.value = "";
       renderActiveCard();
       renderInspector();
+      recorded?.("Question added");
       showToast("📌 Saved custom question option!");
     }
   }
@@ -7720,6 +8171,7 @@
   }
 
   async function jumpToThesisBlock(relFile, blockIndex, pushHistory = true, verifiedData = null) {
+    if (window.StudioWorkspace?.beforeNavigate() === false) return;
     const curB = getActiveBlock();
     if (pushHistory && currentFile && curB && (currentFile !== relFile || curB.index !== blockIndex)) {
       const shortFile = currentFile.split("/").pop();
@@ -7787,7 +8239,8 @@
       showToast("Run Find related passages again for the current draft.");
       return;
     }
-    if (action === "reference") insertRefIntoCurrentDraft(match.suggested_ref);
+    if (action === "explain") Explain.open(block, match);
+    else if (action === "reference") insertRefIntoCurrentDraft(match.suggested_ref);
     else jumpToThesisBlock(match.file, match.block_index, true);
   }
 
@@ -8110,7 +8563,7 @@
     if (!stillCurrent()) return;
 
     const isOnline = llmStatus && llmStatus.online;
-    const modelName = (llmStatus && llmStatus.config && llmStatus.config.model) || "qwen2.5:1.5b";
+    const modelName = (llmStatus && llmStatus.config && llmStatus.config.model) || "qwen3:1.7b";
     const shortModel = modelName.split("/").pop();
     const qCount = (b.questions || []).length;
     const ansCount = (b.questions || []).filter(q => q.answer && q.answer.trim()).length;
@@ -8210,7 +8663,7 @@
           <button onclick="addCustomQuestionOption()" style="font-size:11.5px;padding:5px 10px;">➕ Save Option</button>
         </div>`;
 
-      bodyHtml = `
+      bodyHtml = `${scientificSkillCard()}
         <div class="focus-review-toolbar">
           <h2 id="focusReviewHeading" tabindex="-1">AI Review</h2>
           ${reviewButton}
@@ -8298,7 +8751,7 @@
               ${q.why_it_matters ? `<div class="rendered-prose" style="font-size:12px;color:var(--muted);font-style:italic;">Why: ${latexToReadableHtml(q.why_it_matters, false)}</div>` : ""}
               <textarea
                 id="q_ans_${escapeHtml(q.id)}"
-                style="width:100%;min-height:58px;font-size:12.5px;"
+                style="width:100%;min-height:112px;font-size:14px;line-height:1.55;resize:vertical;"
                 placeholder="Type a casual answer in your own words (auto-saved on blur, or click Save & Log Answer)..."
                 onblur="saveQuestionAnswer('${escapeHtml(q.id)}', true)"
               >${escapeHtml(q.answer || "")}</textarea>
@@ -8359,13 +8812,10 @@
                 </div>
                 <div style="white-space:pre-wrap;font-family:${m.mode === 'scaffold' ? 'var(--mono)' : 'var(--sans)'};font-size:${m.mode === 'scaffold' ? '12px' : '13px'};">${escapeHtml(m.content || "")}</div>
               </div>
-            `).join("") || `<div style="font-size:12px;color:var(--muted);">Discuss physics, ask how to structure this paragraph, or click "Turn My Answers into % LaTeX Outline".</div>`}
+            `).join("")}
           </div>
 
-          <div style="display:flex;gap:6px;margin-top:4px;">
-            <input id="partnerChatInput" aria-label="Discuss this passage" style="flex:1;min-width:0;" placeholder="Explain what happened or ask a question..." onkeydown="if(event.key==='Enter')sendPartnerChat('discuss')" />
-            <button class="primary" onclick="sendPartnerChat('discuss')" ${partnerLoading ? "disabled" : ""}>Send</button>
-          </div>
+          <div id="discussionReader"></div>
         </div>
       `;
     } else if (partnerSubTab === "similar") {
@@ -8411,6 +8861,7 @@
                   <button class="primary" style="font-size:11px;padding:4px 9px;background:var(--purple);border-color:var(--purple-dark);box-shadow:0 2px 0 var(--purple-dark);" onclick="openSideBySideComparison(${mi})">
                     ${isComparing ? "⚖️ Comparing (Active)" : "⚖️ Compare Side-by-Side"}
                   </button>
+                  <button onclick="useContextMatch(${mi}, 'explain')">Explain with this passage</button>
                   ${m.suggested_ref ? `<button style="font-size:11px;padding:3px 8px;" onclick="useContextMatch(${mi}, 'reference')" title="Insert into current block & copy">➕ ${escapeHtml(m.suggested_ref)}</button>` : ""}
                   <button style="font-size:11px;padding:3px 8px;" onclick="useContextMatch(${mi}, 'open')" title="Switch editor to this block (with ⬅ Back button to return here)">↗ Switch (Saves ⬅ Back)</button>
                 </div>
@@ -8661,7 +9112,7 @@
             <div>
               <label for="llmRoutineModelInput">Routine model (grammar, compile fixes, voice polish):</label>
               <input id="llmRoutineModelInput" style="width:100%;margin-top:3px;" value="${escapeHtml(cfg.routine_model || 'auto')}" placeholder="auto, selected, or detected model ID" />
-              <small>For Copilot, auto tries GPT-4o mini, then Claude Haiku 5.5 or 4.5. If none are available, it stops. Use selected to keep the interview model. Pricing depends on your plan.</small>
+              <small>For Copilot, auto prefers detected Claude Haiku 3.5/4.5/5.5 models, then GPT-4o mini. If none are available, it stops. Use selected to keep the interview model. Availability and pricing depend on your plan.</small>
             </div>
             <div>
               <label for="llmQualityMode" style="font-weight:700;color:var(--muted);">Quality mode:</label>
@@ -8682,7 +9133,7 @@
             <summary style="cursor:pointer;font-weight:700;color:var(--accent);">Connect Copilot or start Ollama</summary>
             <div style="margin-top:6px;line-height:1.5;">
               • <strong>GitHub Copilot (Zero GPUs)</strong>: Install GitHub Copilot Chat and the Cowriter bridge in the VS Code host running Cowriter. Open the Command Palette, run <em>Cowriter: Authorize &amp; Test GitHub Copilot Bridge</em>, and click <strong>Allow</strong>.<br/>
-              • <strong>Ollama</strong>: Start Ollama locally and run <code>ollama pull qwen2.5:1.5b</code>.
+              • <strong>Ollama</strong>: Start Ollama locally and run <code>ollama pull qwen3:1.7b</code>.
             </div>
           </details>
         </div>
@@ -8729,17 +9180,20 @@
         <button onclick="refreshLlmStatus()" style="font-size:11px;padding:2px 7px;" title="Re-check model servers">↻ Ping</button>
       </div>` : compactReview ? "" : `<div class="model-status"><span>${escapeHtml(badgeLabel)} · ${escapeHtml(shortModel)}</span>
         <button onclick="openPartnerTool('log')">Models</button></div>`}
+      ${partnerSubTab === "interview" ? `<button id="navExplain" onclick="Explain.open(getActiveBlock())">Explain this passage</button>` : ""}
       ${partnerSubTab === "interview" && (!compactReview || draftContent !== b.content) ? `<p class="tool-scope">Review the saved passage, with section/thesis context where requested. Save local source edits before asking AI.</p>` : ""}
-      ${partnerSubTab === "similar" ? `<p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
+      ${partnerSubTab === "similar" ? `<button id="kgOpen" onclick="CowriterKnowledge.open()">Knowledge graph</button><p class="tool-scope">Related passages in this manuscript. Local lookup does not use AI; AI comparison is a separate action.</p>` : ""}
 
       ${bodyHtml}
     `;
     typesetMath(pane);
+    const discussion=pane.querySelector('#discussionReader');
+    if (discussion) void Explain.mount(discussion,b,currentProjectInfo?.project_name,true);
   }
 
   // Keyboard shortcuts preserve manuscript and tool state.
   window.addEventListener("keydown", (e) => {
-    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open], #pdfImportDialog[open], #academicTemplates[open]")) return;
+    if (document.querySelector("#writingScheduleDialog[open], #writingFocusSwitch[open], #projectSearch[open], #passageChanges[open], #pdfImportDialog[open], #pdfLayout[open], #academicTemplates[open]")) return;
     if (figLightboxOpen && e.key === "Tab") {
       const focusable = [...document.querySelectorAll("#figureLightboxModal button, #figureLightboxModal [tabindex='0']")].filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable.at(-1);
@@ -8755,14 +9209,14 @@
         document.getElementById("writingTimerBadge").focus({preventScroll:true});
         return;
       }
-      const reviewOptions = document.querySelector("#focusReviewOptions[open], #focusPdfOptions[open]");
+      const reviewOptions = document.querySelector("#focusReviewOptions[open], #focusPdfOptions[open], #explainMap[open]");
       if (reviewOptions) {
         e.preventDefault();
         reviewOptions.open = false;
         reviewOptions.querySelector("summary").focus({preventScroll:true});
         return;
       }
-      const referencePicker = e.target.closest?.("#referencePicker[open], #editingOptions[open], #reviewProgress[open]");
+      const referencePicker = document.querySelector("#referencePicker[open], #editingOptions[open], #reviewProgress[open], #blockPicker[open], #passageDetails[open]");
       if (referencePicker) {
         referencePicker.open = false;
         referencePicker.querySelector("summary").focus({preventScroll:true});
@@ -8806,7 +9260,7 @@
 
   for (const eventName of ["pointerdown", "focusin"]) {
     document.addEventListener(eventName, event => {
-      for (const menu of document.querySelectorAll("header details[open], #focusReviewOptions[open], #focusPdfOptions[open]")) {
+      for (const menu of document.querySelectorAll("header details[open], #reviewProgress[open], #passageDetails[open], #blockPicker[open], #focusReviewOptions[open], #focusPdfOptions[open]")) {
         if (!menu.contains(event.target)) menu.open = false;
       }
       document.addEventListener("scroll", scheduleFigurePreviews, {capture:true, passive:true});
@@ -8817,9 +9271,10 @@
     const workspace = divider.parentElement, inspector = document.getElementById("inspectorPane");
     const outline = workspace.querySelector(".outline-pane");
     const key = "cowriter_manuscript_split";
-    let preference = Number(localStorage.getItem(key)) || null;
+    let preference = Number(workspaceStorage.getItem(key)) || null;
     let drag = null;
-    const available = () => workspace.clientWidth - outline.offsetWidth - divider.offsetWidth;
+    const available = () => workspace.clientWidth - outline.offsetWidth - divider.offsetWidth
+      - (document.getElementById("studioRail")?.offsetWidth || 0);
     const current = () => (available() - inspector.offsetWidth) / available();
     const clamp = value => {
       const minimum = Math.min(0.5, 320 / available());
@@ -8836,8 +9291,8 @@
       divider.setAttribute("aria-valuetext", `${percent(current())}% manuscript`);
     }
     function save() {
-      if (preference === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, preference);
+      if (preference === null) workspaceStorage.removeItem(key);
+      else workspaceStorage.setItem(key, preference);
     }
     function reset() { preference = null; render(); save(); }
     divider.addEventListener("pointerdown", event => {
@@ -8858,7 +9313,7 @@
       if (drag?.moved) save();
       drag = null;
     });
-    divider.addEventListener("dblclick", reset);
+    divider.addEventListener("dblclick", () => closeInspector(false));
     divider.addEventListener("keydown", event => {
       const next = {ArrowLeft:current() - 0.05, ArrowRight:current() + 0.05, Home:0, End:1};
       if (!Object.hasOwn(next, event.key) && event.key !== "Enter") return;
@@ -8877,7 +9332,7 @@
     picker.value = value;
     if (picker.selectedIndex < 0) picker.value = "lora";
     document.getElementById("manuscriptPane").dataset.proseFont = picker.value;
-    localStorage.setItem("cowriter_prose_font", picker.value);
+    workspaceStorage.setItem("cowriter_prose_font", picker.value);
   }
 
   document.getElementById("projectSearchForm").addEventListener("input", invalidateProjectSearch);
@@ -8885,10 +9340,15 @@
   document.getElementById("projectReplaceAll").addEventListener("click", replaceProjectSearch);
   document.getElementById("projectSearchResults").addEventListener("click", openProjectSearchMatch);
   installManuscriptResize();
-  setProseFont(localStorage.getItem("cowriter_prose_font") || "lora");
-  document.body.classList.toggle("dark", localStorage.getItem("cowriter_dark") === "true");
-  setFocusTheme(localStorage.getItem("phd_refiner_focus_palette") || "continuity");
+  setProseFont(workspaceStorage.getItem("cowriter_prose_font") || "lora");
+  document.body.classList.toggle("dark", workspaceStorage.getItem("cowriter_dark") === "true");
+  setFocusTheme(workspaceStorage.getItem("phd_refiner_focus_palette") || "midnight");
   RefinerUX.install();
+</script>
+<script src="/studio-history.js"></script>
+<script src="/workspace.js"></script>
+<script src="/workspace-voice.js"></script>
+<script>
   initApp().catch(error => showToast("Could not load workspace: " + error.message));
 </script>
 </body>

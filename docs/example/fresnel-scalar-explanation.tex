@@ -1,0 +1,175 @@
+% Cowriter Explain: completed, model-generated; source current.
+% Suggested insertion after appendix_theory/appendix_theory.tex:44 (Root; saved revision).
+\paragraph{From a vector electromagnetic field to a scalar optical field.}
+The essential physical assumption behind the scalar description is that
+\emph{the polarisation of the field can be treated as fixed, so that
+polarisation-dependent effects and coupling between different polarisation
+components can be neglected}. Under this assumption, a single complex
+scalar field carries the relevant spatial variation of the electromagnetic
+field. This assumption should be distinguished from monochromaticity, which
+allows the time dependence to be separated, and from paraxiality, which
+subsequently permits the Fresnel approximation.
+
+\paragraph{Scope of the derivation.}
+The supplied foundations excerpt explicitly establishes free-space
+propagation and a time-harmonic (monochromatic) field, and states that each
+Cartesian component satisfies the Helmholtz equation. The excerpt is
+truncated before the remainder of the scalar diffraction argument.
+Consequently, the fixed-polarisation assumption is the standard physical
+justification for the scalar reduction, but its explicit wording in the
+foundations section cannot be verified from the available passage.
+% [S4]
+
+\paragraph{Notation.}
+Let $\mathbf{E}(\mathbf{r},t)$ denote the real electric field,
+$\mathbf{r}=(x,y,z)$ the spatial position, $t$ time, $\omega$ the angular
+frequency, and $\lambda$ the free-space wavelength. The wavenumber is
+$k=2\pi/\lambda$, with units of $\mathrm{m}^{-1}$ when $\lambda$ is
+expressed in metres. Let $\mathbf{E}_0(\mathbf{r})$ denote the complex
+electric-field amplitude, $\mathbf{e}$ a spatially constant unit
+polarisation vector, and $u(\mathbf{r})$ the complex scalar field.
+The operator $\mathcal{P}_z$ propagates the scalar field through a
+distance $z$ under the Fresnel approximation.
+% [S1]
+% [S4]
+
+\paragraph{Derivation and conditions.}
+In source-free free space, Maxwell's equations yield the vector wave
+equation
+\begin{equation}
+  \nabla^2\mathbf{E}
+  -\mu_0\varepsilon_0\frac{\partial^2\mathbf{E}}{\partial t^2}
+  =0.
+\end{equation}
+For a monochromatic field, write
+\begin{equation}
+  \mathbf{E}(\mathbf{r},t)
+  =\operatorname{Re}\!\left\{
+    \mathbf{E}_0(\mathbf{r})e^{-i\omega t}
+  \right\}.
+\end{equation}
+Substitution gives the vector Helmholtz equation
+\begin{equation}
+  \nabla^2\mathbf{E}_0+k^2\mathbf{E}_0=0,
+  \qquad
+  k^2=\mu_0\varepsilon_0\omega^2.
+\end{equation}
+Since the Laplacian acts componentwise in Cartesian coordinates, each
+component satisfies
+\begin{equation}
+  \nabla^2 E_{0,j}+k^2E_{0,j}=0,
+  \qquad j\in\{x,y,z\}.
+\end{equation}
+This establishes the existence of scalar component equations, but does
+not by itself establish that one scalar field is sufficient to describe
+the entire electromagnetic field.
+% [S4]
+
+\paragraph{The scalar reduction.}
+As a physical modelling assumption, suppose that the relevant electric
+field can be represented, to the required accuracy, by
+\begin{equation}
+  \mathbf{E}_0(\mathbf{r})\simeq\mathbf{e}\,u(\mathbf{r}),
+  \qquad
+  \mathbf{e}^{*}\cdot\mathbf{e}=1,
+  \qquad
+  \nabla\mathbf{e}=0.
+\end{equation}
+Because the polarisation vector is spatially constant, substitution
+into the vector Helmholtz equation gives
+\begin{align}
+  \nabla^2(\mathbf{e}u)+k^2\mathbf{e}u
+  &=\mathbf{e}\bigl(\nabla^2u+k^2u\bigr)
+  \simeq 0.
+\end{align}
+The resulting scalar model is therefore
+\begin{equation}
+  \nabla^2u+k^2u=0.
+\end{equation}
+All relevant spatial amplitude and phase variations are now represented
+by $u$. Within this model, and for a polarisation-insensitive measurement
+with the usual optical intensity normalisation,
+\begin{equation}
+  \mathbf{E}_0^{*}\cdot\mathbf{E}_0
+  \simeq
+  (\mathbf{e}^{*}\cdot\mathbf{e})|u|^2
+  =|u|^2.
+\end{equation}
+This explains why the forward model can propagate a complex scalar field
+and subsequently take its squared modulus.
+% [S1]
+
+\paragraph{Worked numerical example (illustrative).}
+Consider a monochromatic field with fixed linear polarisation at
+$45^\circ$ to the $x$-axis,
+\begin{equation}
+  \mathbf{e}
+  =\frac{1}{\sqrt{2}}
+  \begin{pmatrix}1\\1\\0\end{pmatrix}.
+\end{equation}
+Suppose that at a particular observation point the propagated scalar
+amplitude is $u=2e^{i\pi/3}\,\mathrm{V\,m^{-1}}$. The corresponding
+electric-field components in the scalar model are
+\begin{equation}
+  E_{0,x}=E_{0,y}
+  =\sqrt{2}e^{i\pi/3}\,\mathrm{V\,m^{-1}},
+  \qquad E_{0,z}=0.
+\end{equation}
+The squared vector amplitude is
+\begin{align}
+  |E_{0,x}|^2+|E_{0,y}|^2+|E_{0,z}|^2
+  &=(2+2+0)\,\mathrm{V^2\,m^{-2}}\\
+  &=4\,\mathrm{V^2\,m^{-2}}\\
+  &=|u|^2.
+\end{align}
+Thus the scalar representation retains the squared field amplitude
+without separately propagating two proportional transverse components.
+The numerical value is a squared electric-field amplitude, not an
+irradiance in $\mathrm{W\,m^{-2}}$.
+
+\paragraph{Physical interpretation and limiting cases.}
+The scalar reduction is most readily justified when the illumination
+has a well-defined polarisation, the specimen does not appreciably
+change that polarisation, and longitudinal field components are
+negligible. An additional consistency check follows from the
+source-free Maxwell condition
+\begin{equation}
+  \nabla\cdot\mathbf{E}_0=0.
+\end{equation}
+For an exactly constant polarisation vector, this would require
+\begin{equation}
+  \mathbf{e}\cdot\nabla u=0.
+\end{equation}
+A general diffracting scalar field need not satisfy this condition
+exactly. Consequently, the fixed-polarisation representation is not
+an exact vector Maxwell solution for every possible scalar field.
+It is an approximation whose accuracy must be assessed against the
+angular spread and polarisation sensitivity of the imaging geometry.
+
+If polarisation varies appreciably across the field, the individual
+Cartesian components still satisfy the free-space Helmholtz equation
+under monochromatic conditions, but one scalar amplitude generally no
+longer determines them all. A vector description that respects the
+transversality constraint is then required. If monochromaticity fails,
+a frequency-resolved description remains possible, but a single
+wavenumber $k$ no longer describes the complete field.
+
+Finally, failure of the paraxial approximation does not necessarily
+invalidate scalar diffraction. The angular spectrum method retains the
+exact scalar Helmholtz propagation phase, whereas $\mathcal{P}_z$
+uses its paraxial approximation. Replacing the Fresnel propagator by
+the scalar angular spectrum propagator therefore addresses nonparaxial
+propagation errors, but does not restore polarisation information
+discarded during the scalar reduction.
+% [S3]
+
+\paragraph{Criterion for checking the argument.}
+The decisive question is whether the relative complex amplitudes of
+the relevant polarisation components remain effectively constant
+throughout the imaging process. If they do, one complex scalar field
+is sufficient to the accuracy of the model. Monochromaticity explains
+the passage from the time-dependent wave equation to the Helmholtz
+equation; fixed polarisation explains the passage from a vector field
+to one scalar field; and paraxiality explains the subsequent passage
+from scalar Helmholtz propagation to the Fresnel propagator
+$\mathcal{P}_z$. These are logically distinct assumptions.

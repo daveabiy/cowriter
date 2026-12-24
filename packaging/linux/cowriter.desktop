@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Cowriter Studio
+Exec=Cowriter
+Icon=cowriter
+Terminal=false
+Categories=Office;Science;WordProcessor;

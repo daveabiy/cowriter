@@ -26,3 +26,15 @@ Equation~\ref{eq:ridge} should improve estimates whenever measurements
 are noisy. The two rows represent individual perturbations, so they give
 no estimate of the distribution of reconstruction error. Try adding a
 negative perturbation and checking whether the same penalty helps.
+
+\subsection{Challenge the generalization}
+Select the claim that the penalty should always improve noisy estimates.
+Use Review and Trace claim to distinguish explicit evidence from shared
+terms. Independently set $\epsilon_2=-0.05$: the direct inverse is $0.50$,
+whereas the penalized estimate is $0.25$. With truth equal to 1,
+the direct absolute error is 0.50 and the penalized error is 0.75.
+One noisy observation therefore contradicts the general claim.
+For a practice revision, state that the penalty trades bias against
+sensitivity and that performance depends on the noise and true signal.
+Review the change in LaTeX and compile the root rather than only the
+included results file.

@@ -22,7 +22,8 @@ import math
 import mimetypes
 import os
 import re
-import resource
+if os.name == "posix":
+    import resource
 import secrets
 import shutil
 import socketserver
@@ -47,9 +48,12 @@ import llm_diag
 import latex_env
 import latex_repair
 import manuscript_review
+import knowledge
 import thesis_review
+import explanation
 import paper_suggest
 import academic_templates
+import scientific_skills
 from pdf_import import extract as pdf_extract, pipeline as pdf_pipeline
 import zipfile
 try:
@@ -91,6 +95,7 @@ _LATEX_ENV_INFO = latex_env.ensure_texlive_env()
 logger.info(f"TeX Live compiler initialized: {_LATEX_ENV_INFO}")
 
 REFINER_DIR = Path(__file__).resolve().parent  # app assets (index.html, calm.*)
+DEMO_DIR = REFINER_DIR.parent / "demo"
 THESIS_ROOT = Path(os.environ.get("COWRITER_PROJECT") or os.environ.get("COWRITER_DEFAULT_PROJECT") or os.getcwd()).expanduser().resolve()
 _DATA_BASE = Path(os.environ.get("COWRITER_HOME") or (Path.home() / ".cowriter")).expanduser()
 DATA_DIR = _DATA_BASE / f"{THESIS_ROOT.name}-{hashlib.sha1(str(THESIS_ROOT).encode()).hexdigest()[:8]}"
@@ -108,6 +113,7 @@ VOICES_DIR = Path(os.environ.get("COWRITER_VOICES") or (_DATA_BASE / "voices")).
 
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024  # 4 MiB
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1", "[::1]"))
+_LOCAL_EXPLAIN_TIMEOUT_SECONDS = 600
 _BLOCKED_METADATA_HOSTS = frozenset((
     "169.254.169.254",
     "169.254.170.2",
@@ -163,7 +169,7 @@ def _startup_project(port: int, history_enabled: bool) -> Path:
 
 
 def _is_demo_project(path: Path) -> bool:
-    return path == (REFINER_DIR.parent / "demo").resolve()
+    return path == DEMO_DIR.resolve()
 
 
 def _ensure_private_dir(path: Path) -> None:
@@ -354,8 +360,14 @@ def get_project_bib() -> Dict[str, Any]:
 
 
 DEFAULT_LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
-DEFAULT_LOCAL_LLM_MODEL = "qwen2.5:1.5b"
+DEFAULT_LOCAL_LLM_MODEL = "qwen3:1.7b"
 DEFAULT_COPILOT_MODEL = "gpt-4o-mini"
+COPILOT_CHEAP_MODELS = (
+    "claude-haiku-3.5",
+    "claude-haiku-4.5",
+    "claude-haiku-5.5",
+    "gpt-4o-mini",
+)
 
 
 def _load_dotenv_files() -> Dict[str, str]:
@@ -463,7 +475,437 @@ def state_transaction(*, strict=False):
 
 
 def repository_id():
-    return hashlib.sha256(str(THESIS_ROOT.resolve()).encode("utf-8")).hexdigest()
+    return knowledge.project_id(THESIS_ROOT)
+
+
+_knowledge_jobs = knowledge.Jobs()
+
+
+def knowledge_request(operation, fields):
+    with STATE_LOCK:
+        project = THESIS_ROOT.resolve()
+        if fields.get('project') != repository_id():
+            raise ValueError('Project changed. Reload the workspace.')
+        if operation == 'status' and not fields.get('root'):
+            names = list(dict.fromkeys(name for chapter in discover_thesis_structure() for name in chapter['files']))
+            candidates = [name for name in names if '/' not in name and name.lower() in ('main.tex', 'paper.tex', 'article.tex', 'thesis.tex')]
+            return {'choices': names, 'name': project.name, 'suggested': candidates[0] if len(candidates) == 1 else None}
+        store = knowledge.Store(project, fields.get('root'), _DATA_BASE)
+    job = re.fullmatch(r'jobs/([a-f0-9]{32})(/cancel)?', operation)
+    if job:
+        return {'job': _knowledge_jobs.status(store, job[1], bool(job[2]))}
+    if operation == 'build':
+        return {'job': _knowledge_jobs.start(store, fields.get('mode', 'build'))}
+    if operation == 'remove':
+        if fields.get('confirm') is not True:
+            raise ValueError('Confirm index removal first.')
+        store.remove(fields.get('revision'))
+        return {'removed': True}
+    try:
+        graph = store.read()
+    except ValueError as error:
+        if operation != 'status':
+            raise
+        return {'job': _knowledge_jobs.status(store), 'index': None, 'stale': True, 'notice': str(error)}
+    if operation == 'status':
+        return {'job': _knowledge_jobs.status(store), 'index': knowledge.summary(graph) if graph else None,
+                'stale': bool(graph and not knowledge.current(project, graph))}
+    if not graph or graph['revision'] != fields.get('revision'):
+        raise ValueError('Index changed. Reopen the knowledge graph.')
+    stale = not knowledge.current(project, graph)
+    if operation == 'query':
+        options = {key: fields[key] for key in ('anchor', 'terms', 'offset', 'file', 'line') if key in fields}
+        return {'stale': stale, **knowledge.query(graph, fields.get('intent'), **options)}
+    if operation != 'locate' or stale:
+        raise ValueError('Saved sources changed. Refresh before opening a passage.')
+    source = next((node for node in graph['nodes'] if node['id'] == fields.get('anchor')), None)
+    if not source or sum(node['file'] == source['file'] and node['text'] == source['text'] and
+                         node['scope_headings'] == source['scope_headings'] for node in graph['nodes']) != 1:
+        raise ValueError('Passage missing or ambiguous. Use the source preview.')
+    with STATE_LOCK:
+        if project != THESIS_ROOT.resolve():
+            raise ValueError('Project changed. Reload the workspace.')
+        blocks = parse_tex_into_blocks(source['file'], load_state())
+        matches = [block for block in blocks if block['start_line'] <= source['line'] and
+                   block['end_line'] >= source['end_line'] and source['text'] in block['content']]
+        if len(matches) != 1:
+            raise ValueError('Could not verify this passage. Use the source preview.')
+        return {key: matches[0][key] for key in ('file', 'index', 'id', 'content_hash')}
+
+
+def _explain_document(file, owners):
+    root = THESIS_ROOT.resolve()
+    texts, children, missing = {}, {}, {}
+    limited = len(owners) > 160
+    remaining = 12 * 1024 * 1024
+    paths = [file] if limited else [file, *sorted(set(owners) - {file})]
+    for name in paths:
+        try:
+            path = _resolve_within(root, name)
+            size = path.stat().st_size
+            if size > min(remaining, 2 * 1024 * 1024):
+                limited = True
+                continue
+            remaining -= size
+            texts[name] = _read_text_exact(path)
+            includes = list(_tex_includes(texts[name], path, root))
+            children[name] = list(dict.fromkeys(found.relative_to(root).as_posix() for _, found in includes if found and found.relative_to(root).as_posix() in owners))
+            missing[name] = sum(not found or found.relative_to(root).as_posix() not in owners for _, found in includes)
+        except (OSError, UnicodeError, ValueError):
+            limited = True
+    incoming = {child for values in children.values() for child in values}
+    def closure(seed):
+        reached, pending = {seed}, [seed]
+        for current in pending:
+            for child in children.get(current, ()):
+                if child not in reached:
+                    pending.append(child)
+                    reached.add(child)
+        return reached
+    candidates = [(seed, group) for seed in sorted(set(texts) - incoming) if file in (group := closure(seed))] if not limited else []
+    document, members = candidates[0] if len(candidates) == 1 else (file, {file})
+    nodes = []
+    ordered, pending = [], [document]
+    while pending:
+        name = pending.pop()
+        if name in ordered or name not in members or name not in texts:
+            continue
+        ordered.append(name)
+        pending.extend(reversed(children.get(name, ())))
+    for name in ordered:
+        text = texts[name]
+        nodes.extend(thesis_review.index(name, owners[name], hashlib.sha256(text.encode()).hexdigest(), text))
+    gaps = sum(missing.get(name, 0) for name in members)
+    return members, nodes, {"root": document, "indexed_files": len(members & texts.keys()), "missing_includes": gaps,
+                            "partial": limited or bool(gaps) or len(candidates) != 1}
+
+
+def agent_observation(body):
+    """Private, read-only projection. Browser tools never supply arbitrary file paths."""
+    import agent_evidence
+    tool = body.get("tool")
+    with STATE_LOCK:
+        if body.get("project") != repository_id():
+            return {"error": "PROJECT_CHANGED"}
+        owners = {name: ch["id"] for ch in discover_thesis_structure() for name in ch["files"]}
+        file = body.get("file")
+        if not isinstance(file, str) or file not in owners:
+            return {"error": "PASSAGE_NOT_FOUND"}
+        blocks = parse_tex_into_blocks(file, load_state(strict=True))
+        block = next((b for b in blocks if b["id"] == body.get("block")), None)
+        if not block or block["content_hash"] != body.get("hash"):
+            return {"error": "SOURCE_CHANGED"}
+        if tool == "validate":
+            return {"valid": True}
+        if tool not in ("structure", "resolve", "inspect_citations", "inspect_definitions", "search_context"):
+            raise ValueError
+        _, nodes, coverage = _explain_document(file, owners)
+        if tool == "resolve":
+            node = next((n for n in nodes if agent_evidence.reference(n) == body.get("passage_id")), None)
+            if not node:
+                return {"error": "SOURCE_CHANGED"}
+            return {"file": node["file"], "line": node["start_line"], "end": node["end_line"],
+                    "quote": node["text"]}
+        if tool == "structure":
+            headings = [agent_evidence.excerpt(n, "heading") for n in nodes
+                        if n["scope_headings"] and n["body"] == n["scope_headings"][-1]][:101]
+            result = {"headings": headings[:100], "truncated": len(headings) > 100}
+        else:
+            result = agent_evidence.inspect(body, nodes, block,
+                                            get_project_bib() if tool == "inspect_citations" else {})
+        result["coverage"] = {k: coverage[k] for k in ("partial", "indexed_files", "missing_includes")}
+        return result
+
+
+def _explain_section(section, lines):
+    content = '\n'.join(lines[section['start_line']-1:section['end_line']])
+    return {**section, 'content':content, 'content_hash':hashlib.sha256(content.encode()).hexdigest()}
+
+
+def _explain_source_status(item, members, nodes, file_blocks, coverage):
+    if item.get('coverage', {}).get('root', coverage['root']) != coverage['root']:
+        return 'unresolved'
+    by_id = {'node:' + node['id']: node for node in nodes}
+    for index, ref in enumerate(item['evidence']):
+        if ref['file'] not in members:
+            return 'unresolved'
+        if ref['id'].startswith('node:'):
+            candidate = by_id.get(ref['id'])
+            if candidate is None and any(node['file'] == ref['file'] and node['section_path'] == ref.get('scope_path') and
+                                         node['start_line'] == ref['start_line'] and node['kind'] == ref.get('kind') for node in nodes):
+                return 'context changed'
+            text = candidate['text'] if candidate else None
+        elif ref['id'].startswith('section:'):
+            sections = explanation.chapter_sections(nodes, ref['file'], ref['start_line'])
+            span = next((entry for entry in sections if entry['id'] == ref['id']), None)
+            candidate = _explain_section(span, _read_text_exact(_resolve_within(THESIS_ROOT, ref['file'])).splitlines()) if span else None
+            text = candidate['content'] if candidate else None
+        else:
+            base_id, separator, _ = ref['id'].partition('::topic_')
+            candidate = next((block for block in file_blocks(ref['file']) if block['id'] == base_id), None)
+            if candidate and separator:
+                candidate = next((part for part in explanation.subtopics(candidate) if part['id'] == ref['id']), None)
+            text = candidate['content'] if candidate else None
+        if text is None:
+            return 'unresolved'
+        if (hashlib.sha256(text.encode()).hexdigest() != ref['sha256'] or
+            any(candidate[key] != ref[key] for key in ('section','start_line','end_line')) or
+            ('scope_path' in ref and ref['scope_path'] != candidate.get('section_path'))):
+            return 'source changed' if index == 0 else 'context changed'
+    return 'current'
+
+
+def _argument_request(body):
+    with STATE_LOCK:
+        if body.get('project') != repository_id():
+            raise ValueError('Project changed. Reopen the graph.')
+        store = knowledge.Store(THESIS_ROOT, body.get('root'), _DATA_BASE)
+        graph = store.read()
+        if not graph or graph['revision'] != body.get('revision') or not knowledge.current(THESIS_ROOT, graph):
+            raise ValueError('Refresh the saved graph before explaining this passage.')
+        config = get_effective_llm_config()
+        provider, model = config['provider'], config['model']
+        preview = explanation.argument_preview(graph, body.get('anchor'), body.get('mode'), body.get('question', ''), config)
+        account = chatgpt_auth.MANAGER.status().get('state') if provider == 'chatgpt' else None
+        limit_message = 'ChatGPT usage limit reached. Check Manage usage before trying again.'
+        _, context = thesis_review.budget(provider, os.environ.get('COWRITER_EXPLAIN_CONTEXT_TOKENS', '24576' if provider == 'chatgpt' else None))
+        supported = bool(model and preview['estimated_input'] + 900 <= context and (
+            provider == 'local_vllm' or (provider == 'openrouter' and config.get('openrouter_logged_in')) or
+            (provider == 'chatgpt' and account == 'usage_authorized')))
+        if body['action'] == 'argument_preview':
+            return dict(preview, provider=provider, model=model, supported=supported,
+                        reason=limit_message if account == 'usage_limit' else '',
+                        host=urllib.parse.urlsplit(config['base_url']).hostname or '')
+        if account == 'usage_limit':
+            raise ValueError(limit_message)
+        if not supported or body.get('confirm') is not True or preview['token'] != body.get('token'):
+            raise ValueError('Preview and confirm the current model and evidence first.')
+        _review_connection(body, config)
+    try:
+        content = _call_review_model(preview['messages'], config, {'call_output': 900}, 'explain-argument-1')
+    except (OSError, RuntimeError) as error:
+        if provider == 'chatgpt' and getattr(error.__cause__, 'code', '') == 'usage_limit':
+            raise ValueError(limit_message) from None
+        raise ValueError('Argument generation failed. Check the selected model and connection.') from None
+    return {'answer': explanation.argument_answer(content, preview['sources'])}
+
+
+def explanation_request(body):
+    action = body.get("action")
+    if action in ('argument_preview', 'argument_run'):
+        return _argument_request(body)
+    with STATE_LOCK:
+        project = repository_id()
+        if body.get("project") != project:
+            raise ValueError("Project changed. Reopen Explain in the current project.")
+        state = load_state(strict=True)
+        library = state.get("explanations", {})
+        item = library.get(body.get("id", ""))
+        if action == "list":
+            return {"items": [{**{key: entry[key] for key in ("id", "title", "created", "status", "depth")},
+                               'block':entry['source']['id'], 'hash':entry['source']['content_hash'],
+                               'asked':entry['settings'].get('question') or '; '.join(row['question'] for row in entry.get('review_questions', [])) or entry['title']}
+                              for entry in reversed(list(library.values()))]}
+        if action in ("get", "locate", "cancel", "run") and not item:
+            raise ValueError("Explanation not found in this project.")
+        if action == "cancel":
+            if item["status"] == "partial":
+                with state_transaction(strict=True) as update:
+                    update["explanations"][item["id"]]["stage"] = "cancelled"
+            return {"cancelled": item["status"] == "partial"}
+        if action not in ("get", "locate", "topics", "context", "outline", "learning_path", "learning_step", "preview", "start", "run"):
+            raise ValueError("Unknown Explain action.")
+        alias = body.get('alias')
+        if action in ("get", "locate", "run"):
+            source = item["source"]
+            body = {**item["settings"], "block": source["id"], "hash": source["content_hash"], "project": project}
+        source_id = body.get("block")
+        file = source_id.rpartition("::block_")[0] if isinstance(source_id, str) else ""
+        owners = {path: chapter['id'] for chapter in discover_thesis_structure() for path in chapter['files']}
+        cache = {}
+        def file_blocks(name):
+            if name not in cache:
+                cache[name] = parse_tex_into_blocks(name, state) if name in owners else []
+            return cache[name]
+        blocks = file_blocks(file)
+        if file not in owners:
+            if action == 'get':
+                return {'item': item, 'source_status': 'unresolved'}
+            raise ValueError('The saved passage is unavailable in this project.')
+        files, nodes, coverage = _explain_document(file, owners)
+        learning_root = body.get('learning_root')
+        if action in ('preview','start','run') and learning_root is not None and coverage['root'] != learning_root:
+            raise ValueError('The manuscript root changed. Refresh the learning path.')
+        if action in ("topics", "context", "outline", "learning_path", "learning_step"):
+            block = next((entry for entry in blocks if entry["id"] == source_id and entry["content_hash"] == body.get("hash")), None)
+            if not block:
+                raise ValueError("The saved passage changed. Reopen Explain.")
+            if action in ('learning_path', 'learning_step'):
+                headings = [node for node in nodes if node['kind'] == 'heading' and manuscript_review.HEADING.match(node['text'])]
+                def step(node):
+                    return {key:node[key] for key in ('id', 'file', 'section', 'start_line')}
+                if action == 'learning_path':
+                    offset = body.get('offset', 0)
+                    if type(offset) is not int or not 0 <= offset <= len(headings):
+                        raise ValueError('Invalid learning path page.')
+                    page = headings[offset:offset+32]
+                    cues = {node['section_path'][-1]:set() for node in page}
+                    for part in nodes:
+                        for scope in part['section_path']:
+                            if scope in cues:
+                                if part['kind'] in ('equation','figure','table','theorem','proof'):
+                                    cues[scope].add(part['kind'])
+                                if part['refs']:
+                                    cues[scope].add('explicit references')
+                    return {'coverage':coverage, 'total':len(headings), 'steps':[
+                        {**step(node), 'cues':sorted(cues[node['section_path'][-1]])} for node in page]}
+                node = next((node for node in headings if node['id'] == body.get('step')), None)
+                if not node or body.get('root') != coverage['root']:
+                    raise ValueError('The outline changed. Refresh the learning path.')
+                target = next((entry for entry in file_blocks(node['file']) if entry['start_line'] <= node['start_line'] <= entry['end_line']), None)
+                if not target:
+                    raise ValueError('This heading has no editable source anchor.')
+                sections = explanation.chapter_sections(nodes, node['file'], node['start_line'])
+                span = next((entry for entry in sections if entry['id']=='section:'+node['id']), None)
+                if not span:
+                    raise ValueError('This section is outside the accessible chapter outline.')
+                scoped = _explain_section(span, _read_text_exact(_resolve_within(THESIS_ROOT, node['file'])).splitlines())
+                saved = [entry['id'] for entry in reversed(list(library.values())) if entry['status']=='completed'
+                         and entry['source']['id']==target['id'] and entry.get('coverage', {}).get('root')==coverage['root']
+                         and not entry['settings'].get('parent') and [choice['id'] for choice in entry['settings'].get('related',[])]==[scoped['id']]
+                         and any(ref['id']==scoped['id'] and ref['sha256']==scoped['content_hash'] for ref in entry['evidence'])]
+                return {'block':{key:target[key] for key in ('id','content_hash','file','section','start_line','end_line')},
+                        'section':{key:scoped[key] for key in ('id','content_hash','file','section','start_line','end_line','prerequisites')}, 'saved':saved[:8]}
+            if action == 'outline':
+                entries = explanation.chapter_sections(nodes, file, block['start_line'])
+                lines, result = {}, []
+                for entry in entries[:128]:
+                    if entry['file'] not in lines:
+                        lines[entry['file']] = _read_text_exact(_resolve_within(THESIS_ROOT, entry['file'])).splitlines()
+                    section = _explain_section(entry, lines[entry['file']]); section.pop('content')
+                    result.append(section)
+                return {'sections':result, 'omitted':len(entries)-len(result)}
+            if action == "context":
+                matches = find_similar_blocks_across_thesis(file, block["index"], allowed_files=files)["matches"]
+                return {"topics": [{key: entry[key] for key in ("id", "content_hash", "file", "section", "score_pct", "start_line")} for entry in matches]}
+            return {"subsections": [{key: entry[key] for key in ("id", "content_hash", "file", "section", "start_line")} for entry in explanation.subtopics(block)][:128],
+                    "topics": [{key: entry[key] for key in ("id", "content_hash", "file", "section", "start_line")} for entry in blocks
+                               if entry is not block and entry["section"] != block["section"] and (entry.get("heading_content") or entry["kind"] == "heading")][:64],
+                    "questions": [{"id": entry["id"], "question": entry["question"]} for entry in block.get("questions", []) if entry.get("id") and entry.get("question")]}
+        if action in ('get', 'locate'):
+            status = _explain_source_status(item, files, nodes, file_blocks, coverage)
+            if action == 'get':
+                return {'item': item, 'source_status': status}
+            ref = next((entry for entry in item['evidence'] if alias and entry.get('alias') == alias and entry['excerpt']), None)
+            if not ref or status != 'current':
+                raise ValueError('Unresolved source reference or changed evidence. The saved excerpt is still available.')
+            candidates = [entry for entry in file_blocks(ref['file']) if entry['start_line'] <= ref['start_line'] and
+                          ref['end_line'] <= entry['end_line'] and ref['excerpt'] in entry['content']]
+            if len(candidates) != 1:
+                raise ValueError('Source no longer maps to a unique manuscript passage.')
+            return {key:candidates[0][key] for key in ('file','id','index','content_hash')}
+        config = get_effective_llm_config()
+        provider, model = config["provider"], config["model"]
+        supported = bool(model and (provider == "local_vllm" or (provider == "chatgpt" and chatgpt_auth.MANAGER.status().get("state") == "usage_authorized") or (provider == "openrouter" and config.get("openrouter_logged_in"))))
+        parent = library.get(body.get("parent", ""))
+        if body.get("parent") and (not parent or parent["status"] != "completed"):
+            raise ValueError("Follow-up requires a completed explanation in this project.")
+        if parent and _explain_source_status(parent, files, nodes, file_blocks, coverage) != 'current':
+            raise ValueError('Supporting evidence changed or is unresolved. Start a new explanation.')
+        if parent and (body.get('related') or body.get('questions')):
+            raise ValueError('Follow-ups use the saved evidence. Start a new explanation to change the selection.')
+        related = []
+        selections = body.get("related", [])
+        if not isinstance(selections, list) or len(selections) > 3:
+            raise ValueError("Select at most three related passages.")
+        for choice in selections:
+            if not isinstance(choice, dict) or not isinstance(choice.get("id"), str):
+                raise ValueError("Invalid related passage.")
+            if choice['id'].startswith('section:'):
+                base = next((entry for entry in blocks if entry['id'] == source_id and entry['content_hash'] == body.get('hash')), None)
+                anchor = next((node for node in nodes if learning_root and base and node['file']==file and
+                               'section:'+node['id']==choice['id'] and base['start_line']<=node['start_line']<=base['end_line']), None)
+                spans = explanation.chapter_sections(nodes, file, anchor['start_line'] if anchor else base['start_line']) if base else []
+                span = next((entry for entry in (spans if anchor else spans[:128]) if entry['id'] == choice['id']), None)
+                found = _explain_section(span, _read_text_exact(_resolve_within(THESIS_ROOT, span['file'])).splitlines()) if span else None
+                if not found or found['content_hash'] != choice.get('hash'):
+                    raise ValueError('Chapter section changed. Refresh the outline.')
+                related.append(found)
+                continue
+            target = choice["id"].rpartition("::block_")[0]
+            if target not in files:
+                raise ValueError('Selected Context passage is outside this document. Remove it before previewing.')
+            candidates = file_blocks(target) if target in files else []
+            if choice["id"].startswith(source_id + "::topic_"):
+                base = next((entry for entry in blocks if entry["id"] == source_id), None)
+                candidates = explanation.subtopics(base) if base else []
+            found = next((entry for entry in candidates if entry["id"] == choice["id"] and entry["content_hash"] == choice.get("hash")), None)
+            if not found:
+                raise ValueError("A related passage changed. Refresh the topic map.")
+            related.append(found)
+        _, context = thesis_review.budget(provider, os.environ.get("COWRITER_EXPLAIN_CONTEXT_TOKENS", "24576" if provider == "chatgpt" else None))
+        output_limit = min(config.get("max_tokens", 2000), 2400, context // 3)
+        packet, messages, token = explanation.prepare(blocks, body, config, parent, related, nodes=nodes, coverage=coverage, context=context, output=output_limit)
+        estimate = thesis_review.estimated_tokens(messages)
+        fits = output_limit > 0 and estimate + output_limit <= context
+        if action == "preview":
+            return {"packet": packet, "token": token, "model": model, "provider": provider,
+                    "estimated_input": estimate, "context_limit": context, "reserved_output": output_limit,
+                    "existing": next((row['id'] for row in reversed(list(library.values())) if row['token'] == token and row['status'] == 'completed'), None),
+                    "host": urllib.parse.urlsplit(config.get("base_url", "")).hostname or "",
+                    "supported": supported and fits, "reason": "" if supported and fits else
+                    ("Evidence exceeds the configured context budget." if supported else
+                     "Select a local model, authorize ChatGPT plan usage, or sign in to OpenRouter in Log & Model.")}
+        if not supported or not fits or token != (item["token"] if action == "run" else body.get("token")):
+            raise ValueError("Evidence, model or budget changed. Preview the request again.")
+        if action == "start":
+            if provider == "chatgpt":
+                _review_connection(body, config)
+            item = {"id": uuid.uuid4().hex, "project": project, "source": packet["evidence"][0], "token": token,
+                    "evidence": packet["evidence"], "scope": packet["scope"], "provider": provider, "model": model,
+                    "prompt_version": explanation.VERSION, "created": datetime.now(timezone.utc).isoformat(),
+                    "title": packet["question"][:80] or packet["evidence"][0]["section"], "depth": packet["depth"],
+                    "settings": {"question": packet["question"], "depth": packet["depth"], "parent": body.get("parent"), "questions": body.get("questions", []), "related": selections, "learning_root": learning_root},
+                    **{key:packet[key] for key in ('review_questions', 'symbols', 'unresolved', 'coverage', 'omitted') if key in packet},
+                    "schema": explanation.SCHEMA, "estimated_input": estimate, "context_limit": context,
+                    "output_limit": None if provider == "chatgpt" else output_limit, "status": "partial", "stage": "ready", "content": ""}
+            item['settings']['question_focus'] = body.get('question_focus') is True
+            item['settings']['output_format'] = body.get('output_format','md')
+            if 'placement' in packet:
+                item['placement'] = packet['placement']
+            with state_transaction(strict=True) as update:
+                update.setdefault("explanations", {})[item["id"]] = item
+            return {"id": item["id"]}
+        if item["stage"] != "ready":
+            raise ValueError("This request already ran or was cancelled.")
+        with state_transaction(strict=True) as update:
+            update["explanations"][item["id"]]["stage"] = "waiting"
+
+    document = None
+    try:
+        content = (_call_chatgpt(messages, model=model) if provider == "chatgpt" else
+               call_local_llm(messages, temperature=0.2, max_tokens=output_limit, task="explain",
+                      prompt_version=explanation.VERSION, bounded_config=config))
+        if not isinstance(content, str) or not content.strip() or len(content.encode()) > 100000:
+            raise ValueError("Invalid response")
+        document = None if item['settings'].get('output_format')=='tex' else explanation.explanation_document.decode(content, packet['evidence'])
+        if document is not None:
+            content = explanation.explanation_document.transcript(document)
+        status = "completed"
+    except explanation.PartialResponse as error:
+        status, content = "partial", error.content
+    except Exception:
+        status, content = "error", ""
+    with STATE_LOCK:
+        if project != repository_id():
+            raise ValueError("Project changed. The response was discarded.")
+        with state_transaction(strict=True) as update:
+            saved = update["explanations"][item["id"]]
+            if saved["stage"] == "waiting":
+                saved.update(status=status, stage="finished", content=content)
+                if status == 'completed' and document is not None:
+                    saved['document'] = document
+            return {"id": item["id"], "status": saved["status"]}
 
 
 def graph_review_request(body):
@@ -937,7 +1379,7 @@ def thesis_review_request(body):
             _review_connection(body, config)
         if action == "start" and (not run or not run["running"]):
             files = {path: chapter["id"] for chapter in discover_thesis_structure() for path in chapter["files"]}
-            run = {"project": project, "running": True, "stop": False, "phase": "Indexing",
+            run = {"project": project, "task_id": uuid.uuid4().hex, "running": True, "stop": False, "phase": "Indexing",
                    "files": len(files), "indexed": 0, "excluded": [], "unresolved": [], "candidates": 0, "checked": 0,
                    "skipped": 0, "failed": 0, "stale": 0, "invalid": 0, "input": 0, "output": 0,
                    "added": 0, "calls": 0, "reported": {}, "error": "", "model": config["model"],
@@ -3477,7 +3919,9 @@ def _save_repair_history(history: Dict[str, Any]) -> None:
         try:
             json.dump(history, handle, ensure_ascii=False, indent=2)
             handle.flush()
-            os.fchmod(handle.fileno(), 0o600)
+            if os.name == "posix":
+                os.fchmod(handle.fileno(), 0o600)
+            handle.close()
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -3597,7 +4041,7 @@ def _python_install_environment() -> Dict[str, Any]:
     is_venv = sys.prefix != sys.base_prefix
     is_conda = bool(conda_prefix and Path(conda_prefix).resolve() == prefix and
                     (prefix / "conda-meta" / "history").is_file())
-    return {"available": is_venv or is_conda, "python": sys.executable, "prefix": str(prefix)}
+    return {"available": not getattr(sys, "frozen", False) and (is_venv or is_conda), "python": sys.executable, "prefix": str(prefix)}
 
 
 def _install_python_package(package: str) -> Dict[str, Any]:
@@ -4270,7 +4714,7 @@ def call_local_llm(
         text = _call_llm_core(messages, temperature, max_tokens, task, meta, quality, bounded_config)
         return text
     except Exception as e:
-        meta["error"] = str(e)
+        meta["error"] = "Explanation provider request failed or was interrupted." if task == "explain" else str(e)
         raise
     finally:
         meta["output_chars"] = len(text)
@@ -4304,11 +4748,20 @@ def _call_llm_core(
         if task in ("grammar", "latex_fix", "voice_polish", "triage"):
             preferred = cfg.get("routine_model", "auto")
         if preferred == "auto":
-            candidates = (DEFAULT_COPILOT_MODEL, "claude-haiku-5.5", "claude-haiku-4.5")
-            active_model = next((model for name in candidates
-                                 if (model := _copilot_model_id(name, models, details))), None)
+            candidates = (*COPILOT_CHEAP_MODELS,)
+            active_model = next((
+                model
+                for name in candidates
+                if (model := _copilot_model_id(name, models, details))
+            ), None)
             if active_model is None:
-                raise RuntimeError("No supported GPT-4o mini or Haiku model is available. Choose a routine model in Log & Model.")
+                active_model = next((
+                    model
+                    for model in models
+                    if "haiku" in str(model).lower() or "mini" in str(model).lower()
+                ), None)
+            if active_model is None:
+                raise RuntimeError("No supported Haiku or lightweight GPT model is available. Choose a routine model in Log & Model.")
         else:
             name = requested if preferred == "selected" else preferred
             active_model = _copilot_model_id(name, models, details)
@@ -4332,6 +4785,10 @@ def _call_llm_core(
         "temperature": temperature if temperature is not None else cfg["temperature"],
         "max_tokens": budget,
     }
+    if (provider == "local_vllm" and cfg.get("base_url") == DEFAULT_LOCAL_LLM_BASE_URL
+            and re.match(r"^qwen3(?:[.:_-]|$)", str(active_model), re.IGNORECASE)):
+        # Ollama maps this OpenAI-compatible field to Qwen3's non-thinking mode.
+        payload["reasoning_effort"] = "none"
     if provider == "openrouter":
         if quality != "fast":
             payload["reasoning"] = {"effort": "high" if quality == "deep" else "medium"}
@@ -4353,10 +4810,14 @@ def _call_llm_core(
         headers["X-Title"] = "Cowriter"
     meta.update(temperature=payload["temperature"], max_tokens=budget, max_tokens_used=budget, retried=False)
     content = ""
+    initial_timeout = 120
+    if (bounded_config is not None and task == "explain" and provider == "local_vllm"
+            and urllib.parse.urlsplit(chat_url).hostname in _LOOPBACK_HOSTS):
+        initial_timeout = _LOCAL_EXPLAIN_TIMEOUT_SECONDS
     for attempt in ((0,) if bounded_config is not None else (0, 1)):
         req = urllib.request.Request(chat_url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
         try:
-            with _safe_urlopen(req, timeout=180 if attempt else 120) as resp:
+            with _safe_urlopen(req, timeout=180 if attempt else initial_timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
         except urllib.error.HTTPError as he:
             err_body = he.read().decode("utf-8", errors="replace")
@@ -4386,6 +4847,8 @@ def _call_llm_core(
             meta.update(retried=True, max_tokens_used=payload["max_tokens"])
             continue
         break
+    if task == "explain" and bounded_config is not None and meta.get("finish_reason") not in (None, "stop"):
+        raise explanation.PartialResponse(content)
     if bounded_config is not None and meta.get("finish_reason") == "length":
         raise RuntimeError("The model reached the output limit; no truncated comparison was saved.")
     if not content and meta.get("finish_reason") == "length":
@@ -5154,6 +5617,7 @@ def find_similar_blocks_across_thesis(
     block_index: int,
     draft_override: str = "",
     run_llm_synthesis: bool = False,
+    *, allowed_files=None,
 ) -> Dict[str, Any]:
     """
     Scans all chapters and appendices in the thesis to find paragraphs/equations
@@ -5179,8 +5643,12 @@ def find_similar_blocks_across_thesis(
     doc_freq: Dict[str, int] = {}
     total_docs = 0
 
+    seen_files = set()
     for ch in chapters:
         for fpath in ch.get("files", []):
+            if fpath in seen_files or (allowed_files is not None and fpath not in allowed_files):
+                continue
+            seen_files.add(fpath)
             f_blocks = parse_tex_into_blocks(fpath, state)
             current_sec_label = ""
             for fb in f_blocks:
@@ -5200,6 +5668,7 @@ def find_similar_blocks_across_thesis(
                 for t in tset:
                     doc_freq[t] = doc_freq.get(t, 0) + 1
                 all_candidates.append({
+                    "id": fb["id"], "content_hash": fb["content_hash"],
                     "chapter": ch["id"],
                     "file": fpath,
                     "index": fb["index"],
@@ -5235,6 +5704,7 @@ def find_similar_blocks_across_thesis(
         top_terms = sorted(shared_toks, key=lambda t: doc_freq.get(t, 9999))[:8]
 
         scored.append({
+            "id": cand["id"], "content_hash": cand["content_hash"],
             "chapter": cand["chapter"],
             "file": cand["file"],
             "block_index": cand["index"],
@@ -5842,6 +6312,8 @@ def _synthesize_voice_text(text: str) -> bytes:
             "~/.cowriter/voices (see README) or set REFINER_PIPER_MODEL to a local .onnx voice."
         )
 
+    if getattr(sys, "frozen", False):
+        raise RuntimeError("Voice tools require the source installation.")
     with tempfile.TemporaryDirectory(prefix="refiner-voice-") as directory:
         source = Path(directory) / "text.txt"
         output = Path(directory) / "narration.wav"
@@ -5940,6 +6412,77 @@ def plan_question(rel_file: str, block_index: int, question_id: str, draft_overr
     }
 
 
+def scientific_skill_request(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Route the compact scientific-writing skill system. It proposes only."""
+    action = str(body.get("action") or "inventory").strip().lower()
+    if action == "inventory":
+        return scientific_skills.inventory()
+    if action == "route":
+        text = str(body.get("text") or "").strip()
+        skill = scientific_skills.route_intent(text)
+        names = {item["id"]: item for item in scientific_skills.inventory()["skills"]}
+        item = names.get(skill, {})
+        return {"skill": skill, "name": item.get("name", ""), "surface": item.get("surface", "")}
+
+    project_value = str(body.get("project") or "")
+    if project_value not in ("", repository_id(), str(THESIS_ROOT)):
+        raise SourceConflictError({"file": str(body.get("file") or "")})
+    rel_file = str(body.get("file") or "")
+    block_index = int(body.get("block_index", 0))
+    skill_id = scientific_skills.resolve_skill(str(body.get("skill") or ""))
+    if skill_id is None:
+        raise ValueError("Choose a supported scientific-writing skill.")
+    context = build_thesis_block_context(
+        rel_file,
+        block_index,
+        str(body.get("draft") or ""),
+        context_tier="local",
+    )
+    if not context.get("block"):
+        raise ValueError("Block not found")
+    preview = scientific_skills.build_preview(
+        skill_id,
+        context["context_text"],
+        str(body.get("draft") or ""),
+    )
+    if action == "preview":
+        return preview
+    if action != "run":
+        raise ValueError("Choose inventory, route, preview or run.")
+
+    config = get_effective_llm_config()
+    if config.get("provider") == "chatgpt" and not body.get("allow_chatgpt"):
+        raise ValueError("Confirm before sending saved passage text to ChatGPT.")
+    try:
+        raw = call_local_llm(
+            [
+                {"role": "system", "content": preview["model_preview"].split("CONTEXT\n", 1)[0]},
+                {"role": "user", "content": "CONTEXT\n" + context["context_text"] +
+                                          (("\nDRAFT OVERRIDE\n" + str(body.get("draft") or "")) if body.get("draft") else "")},
+            ],
+            temperature=0.2,
+            max_tokens=900,
+            task=skill_id,
+            prompt_version="cowriter-scientific-v1",
+        )
+        parsed = _extract_json_from_llm(raw)
+        result = scientific_skills.normalize_review(parsed)
+        result["skill"] = skill_id
+        result["model_preview_bytes"] = preview["estimated_bytes"]
+        return result
+    except ValueError:
+        raise
+    except Exception as error:
+        return {
+            "skill": skill_id,
+            "summary": "",
+            "findings": [],
+            "advisory_only": True,
+            "error": "The scientific-writing review could not run. " +
+                     ("Check the selected model or try an offline provider." if str(error) else "Retry."),
+        }
+
+
 class RefinerHandler(http.server.BaseHTTPRequestHandler):
     _CSP_HEADER = (
         "default-src 'self'; "
@@ -6034,6 +6577,11 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         uploaded = False
         try:
             title = query.get("title", ["Imported PDF"])[0][:180]
+            confirm = getattr(self.server, "confirm_pdf", None)
+            if confirm and not confirm(title):
+                self.close_connection = True
+                self._send_json({"error": "PDF opening cancelled. No PDF was processed."}, status=403)
+                return
             stem = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "document"
             identifier = f"{stem}-{uuid.uuid4().hex}"
             directory = self._pdf_import_directory(identifier)
@@ -6053,10 +6601,14 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                         raise ValueError("The file does not start with a PDF header.")
                     output.write(chunk)
                     remaining -= len(chunk)
-            extractor = pdf_extract.Extractor(directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
-            inspection = extractor.inspect()
+            if confirm:
+                inspection = json.loads(pdf_extract.windows_layout(directory, None))
+                self.server.approved_pdf_id = identifier
+            else:
+                extractor = pdf_extract.Extractor(directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
+                inspection = extractor.inspect()
             uploaded = True
-            self._send_json({"id": identifier, "inspection": inspection})
+            self._send_json({"id": identifier, "inspection": inspection, "layout_only": bool(confirm)})
         except (OSError, ValueError) as error:
             self.close_connection = True
             self._send_json({"error": str(error)}, status=400)
@@ -6092,6 +6644,23 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             output.seek(0)
             shutil.copyfileobj(output, self.wfile)
 
+    def _knowledge(self, route, fields, method):
+        operation = route.removeprefix('/api/knowledge/')
+        allowed = (r'status|jobs/[a-f0-9]{32}' if method == 'GET' else
+                   r'build|query|locate|remove|jobs/[a-f0-9]{32}/cancel')
+        if not re.fullmatch(allowed, operation):
+            self._send_json({'error': 'Unknown graph operation.'}, status=404)
+            return
+        try:
+            result = knowledge_request(operation, fields)
+        except ValueError as error:
+            self._send_json({'error': str(error)}, status=409)
+            return
+        except (OSError, RuntimeError, KeyError, TypeError, AttributeError):
+            self._send_json({'error': 'Index unavailable. Check the project or rebuild.'}, status=400)
+            return
+        self._send_json(result, status=202 if operation == 'build' else 200)
+
     def do_GET(self) -> None:
         if not self._valid_host():
             self._send_json({"error": "Invalid Host header."}, status=403)
@@ -6099,6 +6668,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         route = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+
+        if route.startswith('/api/knowledge/'):
+            return self._knowledge(route, {key: values[0] for key, values in qs.items()}, 'GET')
 
         if route == "/api/templates":
             if not self._can_use_project_history():
@@ -6146,9 +6718,13 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(REFINER_DIR / "index.html", "text/html; charset=utf-8")
             return
 
-        if route in ("/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js"):
+        if route in ("/knowledge.js", "/knowledge.css", "/calm.js", "/calm.css", "/writing-planner.js", "/writing-focus.js", "/writing-calendar.js", "/thesis-review.js", "/pdf-layout.js", "/explanation.js", "/explanation-experiments.js", "/explanation.css", "/agent-environment.js", "/agent-webmcp.js", "/agent-panel.css", "/agent-chat.js", "/workspace.js", "/workspace-voice.js", "/workspace.css", "/studio-history.js"):
             self._send_file(REFINER_DIR / route.lstrip("/"),
                             "text/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8")
+            return
+
+        if route in ("/vendor/explain/katex.min.js", "/vendor/explain/markdown-it.min.js", "/knowledge-vendor.min.js", "/knowledge-network.js"):
+            self._send_file(REFINER_DIR / route[1:], "text/javascript; charset=utf-8")
             return
 
         if re.fullmatch(r"/fonts/lora-latin-(400|700)-(normal|italic)\.woff2", route):
@@ -6159,7 +6735,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             has_tex = bool(list(THESIS_ROOT.glob("*.tex")) or list(THESIS_ROOT.glob("*/*.tex")))
             chapters = discover_thesis_structure()
             notebooks = sorted(path.name for path in THESIS_ROOT.glob("*.ipynb") if path.is_file())
-            demo_dir = (REFINER_DIR.parent / "demo").resolve()
+            demo_dir = DEMO_DIR.resolve()
             self._send_json({
                 "project_path": str(THESIS_ROOT),
                 "project_name": THESIS_ROOT.name,
@@ -6171,6 +6747,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 "notebooks": notebooks,
                 "remember_projects": self._can_use_project_history(),
                 "pdf_import_available": self._can_use_project_history(),
+                "pdf_layout_only": hasattr(self.server, "confirm_pdf"),
                 "pdf_import_id": THESIS_ROOT.parent.name if (
                     self._can_use_project_history() and THESIS_ROOT.name == "project" and
                     THESIS_ROOT.parent.parent == (_DATA_BASE / "pdf-imports").resolve() and
@@ -6700,7 +7277,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
     def _open_project(self, path: Path) -> None:
         with STATE_LOCK:
             set_project_root(path)
-            if self._can_use_project_history() and not _is_demo_project(THESIS_ROOT):
+            if getattr(getattr(self, "server", None), "profile", None):
+                self.server.profile.save(project=str(THESIS_ROOT))
+            elif self._can_use_project_history() and not _is_demo_project(THESIS_ROOT):
                 _remember_project(self.server.server_port, THESIS_ROOT)
 
     def do_POST(self) -> None:
@@ -6738,6 +7317,9 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self._send_json({"error": "JSON body must be an object."}, status=400)
             return
+
+        if route.startswith('/api/knowledge/'):
+            return self._knowledge(route, body, 'POST')
 
         try:
             if route == "/api/project/search":
@@ -6793,7 +7375,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
             if route == "/api/project/open":
                 path_arg = (body.get("path") or "").strip()
                 if body.get("demo"):
-                    path_arg = str(REFINER_DIR.parent / "demo")
+                    path_arg = str(DEMO_DIR)
                 overleaf_id_raw = (body.get("overleaf_id") or "").strip()
                 overleaf_token = (body.get("overleaf_token") or "").strip()
 
@@ -6886,7 +7468,7 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(result)
                 return
 
-            if route == "/api/pdf_import/convert":
+            if route in ("/api/pdf_import/convert", "/api/pdf_import/preview", "/api/pdf_import/export"):
                 if not self._can_use_project_history():
                     self._send_json({"error": "PDF import requires loopback access."}, status=403)
                     return
@@ -6895,6 +7477,35 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                     return
                 try:
                     directory = self._pdf_import_directory(str(body.get("id", "")))
+                    windows = hasattr(self.server, "confirm_pdf")
+                    if windows and (route == "/api/pdf_import/convert" or
+                                    directory.name != getattr(self.server, "approved_pdf_id", None)):
+                        self._send_json({"error": "Open and confirm this PDF in Preserve Layout first."}, status=403)
+                        return
+                    if route != "/api/pdf_import/convert":
+                        edits = body.get("edits", [])
+                        preview = route == "/api/pdf_import/preview"
+                        page = body.get("page") if preview else None
+                        if preview and type(page) is not int:
+                            raise ValueError("Select a PDF page.")
+                        if windows:
+                            data = pdf_extract.windows_layout(directory, {"page": page, "edits": edits})
+                        else:
+                            extractor = pdf_extract.Extractor(
+                                directory, trusted=os.environ.get("COWRITER_TRUSTED_PDF_IMPORT") == "1")
+                            data = extractor.layout(edits, page=page)
+                        if preview:
+                            self._send_json(json.loads(data))
+                        else:
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/pdf")
+                            self.send_header("Content-Disposition", 'attachment; filename="edited.pdf"')
+                            self.send_header("Content-Length", str(len(data)))
+                            self.send_header("Cache-Control", "no-store")
+                            self._send_security_headers()
+                            self.end_headers()
+                            self.wfile.write(data)
+                        return
                     destination = directory / "project"
                     if destination.exists():
                         raise ValueError("This import has already been generated. Its edited files are retained.")
@@ -7168,12 +7779,77 @@ class RefinerHandler(http.server.BaseHTTPRequestHandler):
                 ))
                 return
 
+            if route == "/api/agent/turn":
+                import agent_turn
+                if not self._can_use_project_history():
+                    self._send_json({"error": "Private session required."}, status=403)
+                    return
+                with STATE_LOCK:
+                    if body.get("project") != repository_id():
+                        self._send_json({"error": "Project changed. Reconnect."}, status=409)
+                        return
+                    config = get_effective_llm_config()
+
+                def generate(messages):
+                    try:
+                        if config["provider"] == "chatgpt":
+                            return _call_chatgpt(messages, model=config["model"])
+                        return call_local_llm(messages, temperature=0.1, max_tokens=1200,
+                                              task="agent_turn", prompt_version="agent-v1", bounded_config=config)
+                    except Exception:
+                        raise ValueError("Model request failed. Check Models and retry.") from None
+
+                try:
+                    result = agent_turn.decide(body, config, generate)
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, status=400)
+                    return
+                if body.get("project") != repository_id():
+                    self._send_json({"error": "Project changed. Reconnect."}, status=409)
+                    return
+                self._send_json(result)
+                return
+
+            if route == "/api/agent/observation":
+                if not self._can_use_project_history():
+                    self._send_json({"error": "PRIVATE_SESSION_REQUIRED"}, status=403)
+                    return
+                try:
+                    result = agent_observation(body)
+                except (TypeError, ValueError, OSError):
+                    result = {"error": "EVIDENCE_UNAVAILABLE"}
+                self._send_json(result, status=409 if "error" in result else 200)
+                return
+
             if route == "/api/graph_review":
                 self._send_json(graph_review_request(body))
                 return
 
             if route == "/api/thesis_review":
                 self._send_json(thesis_review_request(body))
+                return
+
+            if route == "/api/scientific_skills":
+                try:
+                    self._send_json(scientific_skill_request(body))
+                except SourceConflictError as error:
+                    self._send_json(error.payload, status=409)
+                except (ValueError, OSError) as error:
+                    self._send_json({"error": str(error)}, status=400)
+                return
+
+            if route == "/api/explain":
+                if not self._can_use_project_history():
+                    self._send_json({"error": "Explain requires a private local session."}, status=403)
+                    return
+                try:
+                    result = explanation_request(body)
+                except ValueError as error:
+                    self._send_json({"error": str(error)}, status=400)
+                except (OSError, KeyError, TypeError):
+                    self._send_json({"error": "Could not access explanation state."}, status=400)
+                else:
+                    self._send_json(result)
                 return
 
             if route == "/api/llm_questions":

@@ -34,7 +34,7 @@ def clean_bibtex_value(val: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
-def parse_bibtex(text: str) -> Dict[str, Dict[str, Any]]:
+def parse_bibtex(text: str, *, occurrences=None) -> Dict[str, Dict[str, Any]]:
     """
     Parses BibTeX text into a dictionary mapping citation keys to entry dicts.
     Resolves @string macros across entries.
@@ -191,6 +191,8 @@ def parse_bibtex(text: str) -> Dict[str, Dict[str, Any]]:
             else:
                 fpos = curr + 1
 
+        if occurrences is not None and entry_type != 'preamble':
+            occurrences.append((key, start_idx, end_idx + 1))
         entries[key] = fields
 
     return entries

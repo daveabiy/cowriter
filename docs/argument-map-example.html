@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cowriter Studio · Argument map study</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:clamp(16px,4vw,48px);max-width:1180px;background:#f8f7f2;color:#193630;font:16px/1.5 system-ui}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #cdd7cf;padding-bottom:15px}
+h1,h2{font:normal clamp(27px,4vw,44px)/1.15 Georgia;margin:22px 0 12px}h2{font-size:25px}p{margin:8px 0 16px}
+small,.eyebrow{font-size:12px;letter-spacing:.07em;color:#44655c;font-weight:650;text-transform:uppercase}
+button{background:white;border:1px solid #b5c8bf;padding:10px 14px;border-radius:9px;color:inherit;font:inherit;cursor:pointer}
+button:hover{border-color:#196655;background:#eef6f1}button:focus-visible{outline:3px solid #bf751f;outline-offset:3px}
+nav button[aria-pressed=true]{background:#184e43;color:white}
+main{display:grid;grid-template-columns:1.35fr 1fr;gap:28px;margin-top:24px;align-items:start}
+aside{background:white;padding:22px;border-radius:14px;border:1px solid #dde3dc;min-width:0}
+.row{align-items:stretch}.node{flex:1;min-width:125px;text-align:left;font-weight:550;padding:12px}.node small{display:block;margin-bottom:4px}
+.node[aria-pressed=true]{border:2px solid #226759;background:#e6f4eb;padding:11px}
+.node[data-id=accuracy]{background:#fff0d9;color:#704311;border-color:#ad6814}
+.arrow{text-align:center;color:#47665a;font-size:14px;padding:8px 0}
+blockquote{border-left:3px solid #68947d;padding-left:13px;font:18px/1.5 Georgia;margin:16px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#links button{font-size:14px;text-align:left;padding:7px 10px;margin-bottom:6px;display:block;width:100%}
+#question{margin-top:16px;border-top:1px solid #dfe5e0;padding-top:16px}
+details{margin-top:20px}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+@media(max-width:750px){main{grid-template-columns:1fr}.row{display:grid;grid-template-columns:1fr 1fr}.node{min-width:0}}
+#chapters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid #b5c8bf;padding:10px 0;margin:20px 0;gap:6px}
+#chapters button{text-align:left;border-radius:4px}#chapters small{display:block;color:inherit}button[hidden]{display:none}
+dialog{max-width:min(650px,90%);border:1px solid #789487;border-radius:6px;color:inherit;padding:22px}dialog::backdrop{background:#19363066}
+#pathNote{color:#435b52}#title:focus{outline:none}#display table{border-collapse:collapse;width:100%}#display th,#display td{text-align:left;padding:4px;border-bottom:1px solid #dde3dc}#display meter{width:5em;max-width:100%}
+#map .node{display:block;width:100%;margin-bottom:5px;text-align:left}#map h2{margin-top:0}#openPassage{margin-bottom:12px}
+@media(max-width:750px){#chapters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header><strong>Cowriter Studio &nbsp; / &nbsp; Argument map</strong><small>Design study · Offline · No AI calls</small></header>
+<h1>The observed peak fell from 7 to 4</h1>
+<p>Demo manuscript · Four chapters · Selected excerpts only</p>
+<nav id="chapters" aria-label="Thesis chapters"></nav>
+<nav aria-label="Review perspective">
+<button id="claim" aria-pressed="true">Examine the interpretation</button>
+<button id="result" aria-pressed="false">Check the calculation</button>
+<button id="returnClaim">Return to conclusion</button>
+<button id="download">Export example JSON</button>
+</nav>
+<main><section aria-label="Argument from foundations to conclusion" id="map"></section>
+<aside aria-label="Source and relationships"><small id="place"></small><h2 id="title" tabindex="-1"></h2>
+<blockquote id="quote"></blockquote><button id="openPassage">Open passage preview</button><div id="display"></div><p id="pathNote"></p><div id="links"></div>
+<div id="question"><small>Illustrative review</small><p id="prompt"></p></div>
+<details><summary>Preview selected context</summary><p id="scope"></p><pre id="context"></pre></details>
+</aside></main>
+<dialog id="passage" aria-labelledby="passageTitle"><small>Simulated passage · Read-only fixture</small><h2 id="passageTitle"></h2><pre id="passageText"></pre><form method="dialog"><button>Back to map</button></form></dialog>
+<p>Explicit links are LaTeX references. Illustrative links are hand-curated readings; proposed links are not verified support.</p>
+<script type="application/json" id="graph">
+{
+  "schema_version": 1,
+  "fixture": true,
+  "root": "demo/main.tex",
+  "revision": "a8ca5dc1377665769a4c1d761a69975890b666ac",
+  "coverage": "Selected excerpts only",
+  "nodes": [
+    {
+      "id": "abstract",
+      "kind": "Summary",
+      "label": "The abstract introduces a practice exercise",
+      "source": {
+        "file": "main.tex",
+        "lines": [
+          15,
+          17
+        ],
+        "quote": "checks, model selection, draft review, and PDF preview. The illustrated\ntour uses Cowriter screenshots, and a moving-average exercise provides a\nsmall manuscript for practicing the workflow.",
+        "sha256": "15be3cee49a58e428be53a8c403948785ad3f05b49e47c7b0c04dff8a0abff94"
+      }
+    },
+    {
+      "id": "background",
+      "kind": "Citation",
+      "label": "Polynomial smoothing · Savitzky and Golay",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          82,
+          84
+        ],
+        "quote": "and \\textbf{Citations} to inspect the citation below. The reference\ndescribes polynomial smoothing~\\cite{savitzky1964}. This exercise uses a\nsimpler equal-weight average to show how smoothing changes a narrow peak.",
+        "sha256": "8f04288bc426a5ae4e215d42fc2b914cffab65ec6898b1e78cf7edfc2fd69a36"
+      }
+    },
+    {
+      "id": "data",
+      "kind": "Data",
+      "label": "One sequence · 0, 2, 7, 3, 0",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          85,
+          86
+        ],
+        "quote": "We use the hand-constructed sequence $y=(0,2,7,3,0)$ and treat its samples\nas evenly spaced. For the three interior samples we compute",
+        "sha256": "6b9547414280a3661221779115b1007516aae94bfdde30ce08abbff1c47c2629"
+      }
+    },
+    {
+      "id": "spacing",
+      "kind": "Assumption",
+      "label": "Samples are evenly spaced",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          85,
+          86
+        ],
+        "quote": "We use the hand-constructed sequence $y=(0,2,7,3,0)$ and treat its samples\nas evenly spaced. For the three interior samples we compute",
+        "sha256": "6b9547414280a3661221779115b1007516aae94bfdde30ce08abbff1c47c2629"
+      }
+    },
+    {
+      "id": "method",
+      "kind": "Equation",
+      "label": "Average three neighboring values",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          87,
+          90
+        ],
+        "quote": "\\begin{equation}\n  \\widehat{y}_i = \\frac{y_{i-1}+y_i+y_{i+1}}{3}, \\qquad i=2,3,4.\n  \\label{eq:moving-average}\n\\end{equation}",
+        "sha256": "5a146128e27de9cb6cd40dfa8a884985fa83270a262fa3fc297c2e04d45a1695"
+      }
+    },
+    {
+      "id": "boundary",
+      "kind": "Scope",
+      "label": "Exclude both endpoints",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          91,
+          92
+        ],
+        "quote": "We exclude the endpoints from comparisons because the averaging rule\nrequires a neighbor on each side.",
+        "sha256": "14e8ce3ff050b697866541067c5041980c1aaa54fab6ce4bca13db6b83f2417a"
+      }
+    },
+    {
+      "id": "calculation",
+      "kind": "Calculation",
+      "label": "At sample 3, (2 + 7 + 3) / 3 = 4",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          93,
+          93
+        ],
+        "quote": "At sample 3 the average is $(2+7+3)/3=4$, compared with the raw peak of 7.",
+        "sha256": "3997a4e5966d686e248427737477e470479b152c6e3ce118ad03726f85684440"
+      }
+    },
+    {
+      "id": "table",
+      "kind": "Table",
+      "label": "Raw and smoothed values",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          106,
+          110
+        ],
+        "quote": "    Sample & Raw & Smoothed \\\\\n    \\hline\n    2 & 2 & $3$ \\\\\n    3 & 7 & $4$ \\\\\n    4 & 3 & $10/3$ \\\\",
+        "sha256": "34db6d9e91d93007d3e07afc42cd1b566b7754648df80ac2dccb2a5eb0f6df8f"
+      }
+    },
+    {
+      "id": "figure",
+      "kind": "Figure",
+      "label": "Two bars per sample, from the same table",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          131,
+          133
+        ],
+        "quote": "  \\caption{Raw (solid) and smoothed (outlined) values by sample index.\n    Bar heights use the values from Table~\\ref{tab:samples}.}\n  \\label{fig:peak}",
+        "sha256": "0c194096083ddda5e60d6bbed236280d3cd7cfbcc1e46bb7550ed5e3db28b8d8"
+      }
+    },
+    {
+      "id": "peak",
+      "kind": "Result",
+      "label": "The peak falls from 7 to 4",
+      "source": {
+        "file": "ch2_Body/main.tex",
+        "lines": [
+          96,
+          98
+        ],
+        "quote": "Equation~\\ref{eq:moving-average} reduces the peak at sample 3 from 7 to 4.\nTable~\\ref{tab:samples} gives the interior values. Figure~\\ref{fig:peak}\nshows the same comparison on a common scale.",
+        "sha256": "9ae0232ee3d03a9265f82b7542f134688d709da6f3dafd0a9726b786c1c5589b"
+      }
+    },
+    {
+      "id": "limit",
+      "kind": "Limitation",
+      "label": "No reference signal or error model",
+      "source": {
+        "file": "ch3_Conclusion/main.tex",
+        "lines": [
+          5,
+          6
+        ],
+        "quote": "The example contains a single synthetic sequence and does not specify a\nnoise-free reference or a model for the measurement error.",
+        "sha256": "0db8d6ba18de824df83baa898c76802ddd7e9639a7cb85dc03c16c30a40fd4b3"
+      }
+    },
+    {
+      "id": "accuracy",
+      "kind": "Interpretation",
+      "label": "A lower peak suggests better accuracy",
+      "source": {
+        "file": "ch3_Conclusion/main.tex",
+        "lines": [
+          4,
+          4
+        ],
+        "quote": "The lower peak suggests that the smoothed measurements are more accurate.",
+        "sha256": "71d72362aef0be9155198cdf06aab246b9735c36b3aabe12620a28d79daa2aec"
+      }
+    },
+    {
+      "id": "revision",
+      "kind": "Revision guidance",
+      "label": "Limit the claim to the observed change",
+      "source": {
+        "file": "ch3_Conclusion/main.tex",
+        "lines": [
+          8,
+          11
+        ],
+        "quote": "Select the paragraph in this section and ask what evidence would establish\naccuracy. The example supports a narrower claim: the moving average reduced\nthe observed peak from 7 to 4. A known reference signal and repeated noisy\nmeasurements would help evaluate whether smoothing improves accuracy.",
+        "sha256": "edf01a18eec5bc669965ab3631e4cd64e82fb7db76653359db7bf3b58f7beb58"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "subject": "abstract",
+      "relation": "introduces",
+      "object": "method",
+      "status": "illustrative"
+    },
+    {
+      "id": "e2",
+      "subject": "background",
+      "relation": "provides context for",
+      "object": "method",
+      "status": "illustrative"
+    },
+    {
+      "id": "e3",
+      "subject": "spacing",
+      "relation": "sets context for",
+      "object": "method",
+      "status": "illustrative"
+    },
+    {
+      "id": "e4",
+      "subject": "boundary",
+      "relation": "limits the domain of",
+      "object": "method",
+      "status": "illustrative"
+    },
+    {
+      "id": "e5",
+      "subject": "method",
+      "relation": "is used in",
+      "object": "calculation",
+      "status": "illustrative"
+    },
+    {
+      "id": "e6",
+      "subject": "data",
+      "relation": "is used in",
+      "object": "calculation",
+      "status": "illustrative"
+    },
+    {
+      "id": "e7",
+      "subject": "calculation",
+      "relation": "supports",
+      "object": "peak",
+      "status": "illustrative"
+    },
+    {
+      "id": "e8",
+      "subject": "table",
+      "relation": "reports",
+      "object": "peak",
+      "status": "illustrative"
+    },
+    {
+      "id": "e9",
+      "subject": "figure",
+      "relation": "references",
+      "object": "table",
+      "status": "explicit"
+    },
+    {
+      "id": "e10",
+      "subject": "peak",
+      "relation": "references",
+      "object": "figure",
+      "status": "explicit"
+    },
+    {
+      "id": "e11",
+      "subject": "peak",
+      "relation": "references",
+      "object": "table",
+      "status": "explicit"
+    },
+    {
+      "id": "e12",
+      "subject": "peak",
+      "relation": "references",
+      "object": "method",
+      "status": "explicit"
+    },
+    {
+      "id": "e13",
+      "subject": "peak",
+      "relation": "supports",
+      "object": "accuracy",
+      "status": "proposed"
+    },
+    {
+      "id": "e14",
+      "subject": "limit",
+      "relation": "qualifies",
+      "object": "accuracy",
+      "status": "illustrative"
+    },
+    {
+      "id": "e15",
+      "subject": "revision",
+      "relation": "narrows",
+      "object": "accuracy",
+      "status": "illustrative"
+    },
+    {
+      "id": "e16",
+      "subject": "revision",
+      "relation": "restates",
+      "object": "peak",
+      "status": "illustrative"
+    }
+  ]
+}
+</script>
+<script>
+const el = id => document.getElementById(id);
+const graph = JSON.parse(el('graph').textContent);
+const nodes = new Map(graph.nodes.map(node => [node.id,node]));
+const chapters=[['Introduction','ch1_Intro/main.tex'],['Body','ch2_Body/main.tex','calculation'],['Conclusion','ch3_Conclusion/main.tex','revision'],['References','ch4_References/main.tex']];
+const labels={revision:'Smoothing reduced the observed peak from 7 to 4',peak:'Reported peak reduction: 7 to 4'};
+const label=id=>labels[id] || nodes.get(id).label;
+let activeFile='';
+function chapter(file){
+  activeFile=file;
+  for(const button of el('chapters').children) button.setAttribute('aria-pressed',String(button.dataset.file===file));
+  const map=el('map'); map.replaceChildren();
+  const entries=graph.nodes.filter(node=>node.source.file===file);
+  const heading=document.createElement('h2'); heading.textContent=chapters.find(entry=>entry[1]===file)[0]; map.append(heading);
+  for(const node of entries){
+    const button=document.createElement('button'); button.className='node'; button.dataset.id=node.id;
+    button.textContent=label(node.id); button.onclick=()=>inspect(node.id); map.append(button);
+  }
+  if(!entries.length){
+    el('title').textContent='No passage on this evidence path'; el('place').textContent=file;
+    el('quote').textContent='This chapter is included in the manuscript, but has no indexed excerpt in this example.';
+    el('links').replaceChildren(); el('display').replaceChildren(); el('pathNote').textContent=''; el('openPassage').hidden=true;
+  }
+}
+function inspect(id){select(id);el('title').focus()}
+const samples=[[2,2,3],[3,7,4],[4,3,10/3]];
+function showDisplay(id){
+  const container=el('display');container.replaceChildren();
+  if(id!=='table' && id!=='figure') return;
+  const table=document.createElement('table');const caption=table.createCaption();caption.textContent=id==='table'?'Interior samples':'Raw and smoothed values · common scale 0–7';
+  const head=table.createTHead().insertRow();for(const name of ['Sample','Raw','Smoothed']){const th=document.createElement('th');th.textContent=name;head.append(th)}
+  for(const row of samples){const tr=table.insertRow();row.forEach((value,column)=>{const cell=tr.insertCell(); if(id==='figure' && column){const bar=document.createElement('meter');bar.min=0;bar.max=7;bar.value=value;bar.setAttribute('aria-label',column===1?'Raw':'Smoothed');cell.append(bar,' ')}cell.append(value===10/3?'10/3':String(value))})}
+  container.append(table);
+}
+function select(id) {
+  const node=nodes.get(id), source=node.source;
+  if(activeFile!==source.file) chapter(source.file);
+  el('openPassage').hidden=false;
+  document.querySelectorAll('.node').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
+  el('place').textContent=source.file+' · '+source.lines.join('–');
+  el('title').textContent=label(id);
+  el('quote').textContent=source.quote;
+  el('links').replaceChildren();
+  showDisplay(id);
+  el('pathNote').textContent=({table:'The figure uses these table values; it is not independent confirmation.',figure:'One sequence, two displays. The bars use the same observations as the table.',calculation:'Interior means: 3, 4, 10/3. Both endpoints are excluded.',revision:'This is a claim about the observed peak, not improved accuracy.',accuracy:'Proposed inference only. No independent reference establishes accuracy.'})[id] || '';
+  for(const edge of graph.edges.filter(e=>[e.subject,e.object].includes(id))){
+    const other= edge.subject===id ? edge.object : edge.subject;
+    const b=document.createElement('button');
+    b.textContent=label(edge.subject)+' → '+edge.relation+' → '+label(edge.object)+' · '+edge.status;
+    b.dataset.target=other;b.dataset.edge=edge.id;b.onclick=()=>inspect(other);
+    el('links').append(b);
+  }
+}
+function draw(interpretation) {
+  el('claim').setAttribute('aria-pressed',String(interpretation));
+  el('result').setAttribute('aria-pressed',String(!interpretation));
+  const ids=interpretation ? ['accuracy','peak','limit','revision'] : ['data','method','boundary','calculation','peak'];
+  el('prompt').textContent=interpretation ?
+    'The text already acknowledges the missing reference. Should the accuracy suggestion be framed as a hypothesis, or should the conclusion report only the observed peak change?' :
+    'The arithmetic gives 4 for sample 3. Does the draft make clear why the endpoints are excluded? Lines 91–92 already explain this. No new question is needed.';
+  el('scope').textContent=ids.length+' of '+graph.nodes.length+' source excerpts. This example shows what could be sent for the selected review, independent of which card you inspect.';
+  el('context').textContent=ids.map(id=>id+'\n'+nodes.get(id).source.quote).join('\n\n');
+  select(interpretation?'revision':'calculation');
+}
+for(const [index,[name,file,entry]] of chapters.entries()){
+  const button=document.createElement('button');button.dataset.file=file;
+  const number=document.createElement('small');number.textContent='Chapter 0'+(index+1);button.append(number,name);
+  button.onclick=()=>{chapter(file);if(entry) inspect(entry);else el('title').focus()};el('chapters').append(button);
+}
+el('openPassage').onclick=()=>{el('passageTitle').textContent=el('place').textContent;el('passageText').textContent=el('quote').textContent;el('passage').showModal()};
+el('returnClaim').onclick=()=>{draw(true);el('title').focus()};
+el('claim').onclick=()=>draw(true);
+el('result').onclick=()=>draw(false);
+el('download').onclick=()=>{
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(graph,null,2)],{type:'application/json'}));
+ link.download='cowriter-argument-example.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+draw(true);
+</script></html>

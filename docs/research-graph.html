@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Research graph | Cowriter Studio</title>
+<style>
+:root {
+  --ink:#172d2e; --muted:#506565; --line:#cedbd7; --teal:#076958; --paper:#f8faf8;
+  --book:Charter, 'Bitstream Charter', Georgia, serif;
+  font:16px/1.5 'Avenir Next', 'Segoe UI', 'Liberation Sans', sans-serif;
+  color:var(--ink); background:var(--paper); accent-color:var(--teal);
+}
+* {box-sizing:border-box}
+body {max-width:1380px; margin:auto; padding:22px 4% 48px}
+header, .row, nav, .legend {display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+header, .row {justify-content:space-between}
+header {border-bottom:1px solid var(--line); padding-bottom:14px; color:var(--muted); font-size:14px}
+header strong {font: bold 20px var(--book); color:var(--teal)}
+h1,h2,p {margin:0}
+h1 {font:normal 34px/1.16 var(--book); margin:22px 0 18px}
+h2 {font:normal 24px/1.23 var(--book); margin:6px 0 10px}
+button, input {font:inherit; color:inherit; cursor:pointer}
+button {background:none; padding:0; border:0}
+button:focus-visible, input:focus-visible, summary:focus-visible {outline:3px solid #bc6507; outline-offset:3px}
+nav {gap:22px; border-bottom:1px solid var(--line)}
+nav button {border-bottom:3px solid transparent; padding:6px 0; font-weight:600; color:var(--muted)}
+nav button:hover, nav button[aria-pressed=true] {color:var(--teal); border-color:currentColor}
+main {display:grid; grid-template-columns:minmax(0, 1.65fr) minmax(340px, 1fr); gap:4%; margin-top:22px}
+section, aside {min-width:0}
+small, .legend, #location, #kind, #case {font-size:13px; color:var(--muted)}
+.legend {gap:18px; margin-top:12px}
+.legend span:before {content:''; display:inline-block; width:24px; margin-right:6px; vertical-align:middle; border-top:2px solid #5c7774}
+.legend span:last-child:before {border-top:2px dashed #9a6125}
+#map {display:grid; position:relative; isolation:isolate; grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:58px 12px; padding:24px 16px; margin:18px 0 12px; border-block:1px solid var(--line);
+  background:radial-gradient(#dae5e1 0.9px, transparent 1px) 0 0/16px 16px, #f3f7f5}
+svg {position:absolute; inset:0; width:100%; height:100%; z-index:-1; overflow:visible}
+svg text {font-size:12px; font-weight:600; text-anchor:middle; paint-order:stroke; stroke:#f3f7f5; stroke-width:6px; stroke-linejoin:round}
+.node {display:flex; flex-direction:column; justify-content:center; min-width:0; min-height:76px; padding:8px;
+  font-size:15px; line-height:1.25; font-weight:600; background:white; border:1px solid var(--line);
+  border-top:3px solid var(--tone); border-radius:5px; overflow-wrap:anywhere; box-shadow:0 2px 4px #1038320a}
+.node small {font-size:12px; font-weight:600; color:var(--tone); margin-bottom:5px}
+.node:hover {border-color:var(--tone)}
+.node[aria-pressed=true] {background:var(--tone); color:white; border-color:var(--tone)}
+.node[aria-pressed=true] small {color:inherit}
+#kind {color:var(--tone); font-weight:bold}
+#location {overflow-wrap:anywhere; font-family:monospace}
+#links {display:grid; gap:4px; margin-top:14px}
+#links button {color:var(--teal); text-align:left; text-decoration:underline; text-underline-offset:3px; font-size:14px}
+#source {background:white; border-block:1px solid var(--line); margin:16px 0; padding:9px 0; font:13px/1.6 'Cascadia Mono',Consolas,monospace}
+#source div {display:grid; grid-template-columns:36px 1fr; padding:2px 10px 2px 0}
+#source span {color:var(--muted); text-align:right; margin-right:10px; user-select:none}
+#source code {white-space:pre-wrap; overflow-wrap:anywhere; min-width:0; font:inherit}
+#source [data-focus] {background:#fff2cf}
+#experiment {margin-top:22px; border-top:1px solid var(--line); padding-top:14px}
+#experiment input {display:block; width:100%; margin:12px 0}
+output {font-variant-numeric:tabular-nums; font-weight:bold}
+table {width:100%; text-align:right; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; margin:10px 0}
+th {font-weight:600}
+tr {border-bottom:1px solid var(--line)}
+th,td {padding:4px 0}
+th:first-child {text-align:left}
+#verdict {color:var(--teal); font-weight:600}
+details {margin-top:10px; font-size:14px}
+summary {cursor:pointer; color:var(--teal)}
+@media (max-width:950px) {
+  main {display:block} aside {margin-top:24px; scroll-margin-top:14px}
+}
+@media (max-width:620px) {
+  body {padding:14px 12px 32px} h1 {font-size:26px} h2 {font-size:21px}
+  nav {font-size:14px; justify-content:space-between; gap:4px}
+  #map {gap:40px 6px; padding:16px 4px} svg text {display:none}
+  .node {padding:6px 3px; font-size:13px} .node small {font-size:11px}
+  .legend {gap:10px} header {gap:4px}
+}
+</style>
+</head>
+<body>
+<header><strong>Cowriter Studio</strong><span>Research demo &middot; Offline snapshot</span></header>
+<h1>Regularization under two noise conditions</h1>
+<nav aria-label="Example queries"></nav>
+<main>
+  <section aria-labelledby="question">
+    <h2 id="question"></h2>
+    <p id="answer"></p>
+    <div id="map">
+      <svg aria-hidden="true">
+        <defs>
+          <marker id="explicit" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#5c7774"/></marker>
+          <marker id="inferred" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#9a6125"/></marker>
+        </defs>
+        <g id="edges"></g>
+      </svg>
+    </div>
+    <div class="legend"><span>Explicit in source</span><span>Interpretation to check</span></div>
+    <details><summary>Relationships</summary><ul id="relations"></ul></details>
+  </section>
+  <aside aria-label="Selected source" tabindex="-1">
+    <div class="row"><span id="kind"></span><span id="location"></span></div>
+    <h2 id="title" aria-live="polite"></h2>
+    <p id="reading"></p>
+    <div id="links"></div>
+    <div id="source" aria-label="Numbered source excerpt"></div>
+    <button id="back" hidden>Back to map &uarr;</button>
+  </aside>
+</main>
+<section id="experiment" hidden aria-label="Numerical check">
+  <h2>Does the penalty always help?</h2>
+  <div class="row"><label for="noise">Second-component noise: <output id="value" for="noise"></output></label><span id="case"></span></div>
+  <input type="range" id="noise" min="-0.1" max="0.1" step="0.01" value="-0.05">
+  <table><thead><tr><th>Method</th><th>Estimate</th><th>Absolute error</th></tr></thead>
+    <tbody><tr><th>Direct inverse</th><td id="direct"></td><td id="directError"></td></tr>
+    <tr><th>Penalized</th><td id="ridge"></td><td id="ridgeError"></td></tr></tbody>
+  </table>
+  <p id="verdict"></p>
+  <small>True component = 1. For noise e, the direct estimate is 1 + 10e and the penalized estimate is 0.5 + 5e. The first noise component stays zero.</small>
+</section>
+<script>
+const get = id => document.getElementById(id);
+const files = {
+  root: ['main.tex', 4, String.raw`\input{notation}
+\title{Regularization under two noise conditions}
+\author{Cowriter Studio demonstration}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A two-component inverse problem illustrates how regularization trades
+bias against sensitivity to noise. The numbers are constructed examples.
+\end{abstract}
+\input{sections/methods}
+\input{sections/results}
+\input{appendix_rationale/main}
+\bibliographystyle{plain}
+\bibliography{references}`],
+  macros: ['notation.tex', 2, String.raw`\newcommand{\vecx}{\mathbf{x}}
+\newcommand{\norm}[1]{\lVert #1\rVert_2}`],
+  methods: ['sections/methods.tex', 3, String.raw`We observe $\mathbf y=A\vecx+\boldsymbol\epsilon$, with
+$A=\operatorname{diag}(1,0.1)$ and true $\vecx=(1,1)^\top$.
+Compare the direct inverse with the minimizer of
+\begin{equation}
+  \norm{A\vecx-\mathbf y}^2 + \lambda\norm{\vecx}^2.
+  \label{eq:ridge}
+\end{equation}
+The penalty follows the ridge formulation~\cite{hoerl1970}.
+Take $\lambda=0.01$ and hold the first noise component at zero.
+For the second component use two fixed perturbations, $0$ and $0.1$.
+To reproduce the table, solve
+$(A^\top A+\lambda I)\widehat{\vecx}=A^\top\mathbf y$ and round the
+second component to two decimal places.`],
+  results: ['sections/results.tex', 3, String.raw`\begin{table}[htbp]
+\centering
+\caption{Second component estimates from two synthetic observations.}
+\label{tab:ridge}
+\begin{tabular}{lrr}
+Noise & Direct inverse & Penalized estimate \\
+\hline
+$0.0$ & $1.00$ & $0.50$ \\
+$0.1$ & $2.00$ & $1.00$ \\
+\end{tabular}
+\end{table}
+\begin{figure}[htbp]
+\centering
+% Each rule has the same measurement scale.
+\begin{tabular}{rl}
+Truth & \rule{20mm}{2pt}\\
+Direct inverse & \rule{40mm}{2pt}\\
+Penalized estimate & \rule{20mm}{2pt}
+\end{tabular}
+\caption{Comparisons under the larger perturbation in Table~\ref{tab:ridge}.}
+\end{figure}
+% Review exercise: identify a missing comparison before accepting this claim.
+Equation~\ref{eq:ridge} should improve estimates whenever measurements
+are noisy. The two rows represent individual perturbations, so they give
+no estimate of the distribution of reconstruction error. Try adding a
+negative perturbation and checking whether the same penalty helps.`],
+  appendix: ['appendix_rationale/main.tex', 3, String.raw`For the two-component example in Methods, we chose $\lambda=0.01$
+because it equals the squared smaller singular value of $A$. In that
+direction the ridge denominator is therefore twice the unregularized
+normal-equation denominator. This illustrates the effect at one chosen
+scale; it is not a claim that this value is optimal for other datasets.`],
+  bib: ['references.bib', 2, String.raw`@article{hoerl1970,
+  author = {Hoerl, Arthur E. and Kennard, Robert W.},
+  title = {Ridge Regression: Biased Estimation for Nonorthogonal Problems},
+  journal = {Technometrics},
+  year = {1970},
+  volume = {12},
+  number = {1},
+  pages = {55--67},
+  doi = {10.1080/00401706.1970.10488634}
+}`]
+};
+const palette = {Document:'#076958', Methods:'#295e99', Results:'#166b54', Argument:'#a33e32', Appendix:'#8a560d', Reference:'#714586'};
+const nodes = {
+  root: ['Document', 'Main article', 'root', 10, 13, 'The abstract describes a trade-off between bias and sensitivity, using constructed observations.'],
+  macros: ['Methods', 'Notation', 'macros', 2, 3, 'The first command denotes a vector. The second takes one argument and renders its Euclidean norm. Neither defines a numerical parameter.'],
+  setup: ['Methods', 'Observation', 'methods', 3, 4, 'The true second component is 1. In that direction the observation is multiplied by 0.1 before noise is added.'],
+  model: ['Methods', 'Ridge model', 'methods', 6, 11, 'The objective adds a squared-norm penalty. The next sentences attribute the formulation and choose a value for this experiment.'],
+  choice: ['Methods', '\u03bb = 0.01', 'methods', 11, 12, 'The penalty is fixed. Only the second noise component varies, between 0 and 0.1 in the reported comparison.'],
+  solve: ['Methods', 'Normal equation', 'methods', 13, 15, 'The penalty adds 0.01 to each diagonal entry of the normal matrix. The smaller one becomes 0.02.'],
+  claim: ['Argument', 'Whenever noisy', 'results', 25, 26, 'The claim references the ridge equation. Its universal wording goes beyond the single nonzero perturbation tested.'],
+  caveat: ['Argument', 'Qualification', 'results', 26, 28, 'The author already acknowledges the missing distribution and proposes a negative perturbation.'],
+  table: ['Results', 'Two observations', 'results', 5, 11, 'The penalty reduces the absolute error for the positive perturbation and increases it in the noise-free case.'],
+  figure: ['Results', 'Figure', 'results', 18, 22, 'The caption ties this plot to the larger perturbation in the table. This is the same observation, not independent evidence.'],
+  reason: ['Appendix', 'Why 0.01?', 'appendix', 3, 7, 'The smaller singular value squared is 0.01. The choice doubles the denominator in that direction; it is not an optimality claim.'],
+  site: ['Reference', 'Citation site', 'methods', 10, 10, 'The author cites a formulation. The sentence does not attribute the value 0.01 or the claim about all noisy measurements to the paper.'],
+  bib: ['Reference', 'hoerl1970', 'bib', 2, 4, 'The key resolves to a local entry with a DOI. Online identity, full text and supporting passages have not been checked.']
+};
+const views = {
+  Overview: {
+    question:'What makes up this manuscript?', answer:'One root, four TeX inputs and one bibliography. The reason for the penalty is in a separate appendix.',
+    rows:[['macros','model','table'],['root'],['reason','bib']], start:'root',
+    edges:[
+      ['root','macros','includes','The article imports the notation definitions.'],
+      ['root','model','includes','The article includes the ridge model in Methods.'],
+      ['root','table','includes','The article includes the comparison in Results.'],
+      ['root','reason','includes','The article includes the appendix on the penalty.'],
+      ['root','bib','declares','The article declares the bibliography containing hoerl1970.']
+    ]
+  },
+  Argument: {
+    question:'What does the evidence establish?', answer:'The table and figure share one experiment. Only one reported case has nonzero noise, and the author already flags the limitation.',
+    rows:[['claim'],['model','caveat','table'],['reason','figure']], start:'claim',
+    edges:[
+      ['claim','model','references','The claim references the ridge equation.'],
+      ['caveat','claim','qualifies','The caveat limits the scope of the claim.',true],
+      ['table','claim','tests','The table tests two cases of the claim.',true],
+      ['reason','model','explains choice','The appendix explains the choice of penalty in Methods.',true],
+      ['figure','table','references','The figure refers to the second row of the table.']
+    ]
+  },
+  Notation: {
+    question:'Why this value of \u03bb?', answer:'The penalty halves the direct estimate in the weak direction. That choice illustrates shrinkage; it is not a general prescription.',
+    rows:[['macros','setup'],['model'],['choice','solve'],['reason']], start:'choice',
+    edges:[
+      ['model','macros','uses','The equation uses the vector and norm commands.'],
+      ['setup','model','specifies','The observation supplies the data for the model.',true],
+      ['choice','model','sets penalty','The assignment sets the penalty in the objective.',true],
+      ['solve','model','solves','The normal equation determines the minimizer.',true],
+      ['reason','choice','explains','The appendix explains why the penalty is 0.01.',true]
+    ]
+  },
+  Citations: {
+    question:'What is cited, and what is available?', answer:'1 citation site, 1 matching entry, 0 missing keys, 0 uncited entries. No external passage has been verified.',
+    rows:[['claim'],['model'],['site'],['bib']], start:'site',
+    edges:[
+      ['claim','model','references','The claim references the ridge equation.'],
+      ['site','model','attributes formulation','The citation attributes the penalty formulation.',true],
+      ['site','bib','cites','The citation key resolves to the local BibTeX record.']
+    ]
+  }
+};
+const map = get('map');
+const compact = matchMedia('(max-width:950px)');
+let view;
+function showSource(id, navigate=false) {
+  const [kind, title, file, first, last, reading] = nodes[id];
+  const [name, offset, excerpt] = files[file];
+  map.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.id === id));
+  get('kind').style.setProperty('--tone', palette[kind]);
+  get('kind').textContent = kind;
+  get('title').textContent = title;
+  get('location').textContent = name + ':' + first;
+  get('reading').textContent = reading;
+  get('source').replaceChildren();
+  excerpt.split('\n').forEach((text, index) => {
+    const line = index + offset;
+    if (file === 'results' && (first >= 25 ? line < 25 : first >= 14 ? line < 14 || line > 23 : line > 13)) return;
+    const row = document.createElement('div');
+    const number = document.createElement('span');
+    const code = document.createElement('code');
+    number.textContent = line;
+    code.textContent = text;
+    if (line >= first && line <= last) row.dataset.focus = '';
+    row.append(number, code);
+    get('source').append(row);
+  });
+  get('links').replaceChildren();
+  for (const [from, to, , description, inferred] of view.edges) {
+    if (from !== id && to !== id) continue;
+    const target = from === id ? to : from;
+    const link = document.createElement('button');
+    link.textContent = nodes[target][1] + (inferred ? ' (proposed link)' : '');
+    link.setAttribute('aria-label', 'Open source: ' + link.textContent);
+    link.title = description;
+    link.onclick = () => { get(target).focus({preventScroll:true}); showSource(target,true); };
+    get('links').append(link);
+  }
+  get('back').hidden = !compact.matches;
+  get('back').onclick = () => get(id).focus();
+  if (navigate && compact.matches) {
+    document.querySelector('aside').focus({preventScroll:true});
+    document.querySelector('aside').scrollIntoView();
+  }
+}
+function drawEdges() {
+  const group = get('edges');
+  group.replaceChildren();
+  for (const [from, to, verb, , inferred] of view.edges) {
+    const start = get(from), end = get(to);
+    const down = start.offsetTop < end.offsetTop;
+    const direction = Math.sign(end.offsetLeft - start.offsetLeft);
+    const startX = start.offsetLeft + start.offsetWidth * (0.5 + direction * 0.17);
+    const endX = end.offsetLeft + end.offsetWidth * (0.5 - direction * 0.17);
+    const startY = start.offsetTop + (down ? start.offsetHeight : 0), endY = end.offsetTop + (down ? 0 : end.offsetHeight);
+    const middle = (startY + endY) / 2;
+    const path = document.createElementNS(group.namespaceURI,'path');
+    const label = document.createElementNS(group.namespaceURI,'text');
+    const color = inferred ? '#9a6125' : '#5c7774';
+    path.setAttribute('d',`M${startX} ${startY} C${startX} ${middle} ${endX} ${middle} ${endX} ${endY}`);
+    path.setAttribute('fill','none');
+    path.setAttribute('stroke',color);
+    path.setAttribute('stroke-width','1.7');
+    path.setAttribute('marker-end',inferred ? 'url(#inferred)' : 'url(#explicit)');
+    if (inferred) path.setAttribute('stroke-dasharray','5 4');
+    label.setAttribute('x',(startX + endX) / 2);
+    label.setAttribute('y',middle + 4);
+    label.setAttribute('fill',color);
+    label.textContent = verb;
+    group.append(path,label);
+  }
+}
+function showView(name) {
+  view = views[name];
+  document.querySelectorAll('nav button').forEach(button => button.setAttribute('aria-pressed',button.textContent === name));
+  get('question').textContent = view.question;
+  get('answer').textContent = view.answer;
+  get('experiment').hidden = name !== 'Argument' && name !== 'Notation';
+  map.querySelectorAll('button').forEach(button => button.remove());
+  view.rows.forEach((row, level) => row.forEach((id, index) => {
+    const [kind, title] = nodes[id];
+    const button = document.createElement('button');
+    button.id = id;
+    button.className = 'node';
+    button.style.setProperty('--tone',palette[kind]);
+    button.style.gridColumn = `${row.length === 1 ? 3 : 1 + 4 * index / (row.length - 1)} / span 2`;
+    button.style.gridRow = level + 1;
+    const badge = document.createElement('small');
+    badge.textContent = kind;
+    button.append(badge,title);
+    button.onclick = () => showSource(id,true);
+    map.append(button);
+  }));
+  get('relations').replaceChildren();
+  for (const [, , , description, inferred] of view.edges) {
+    const item = document.createElement('li');
+    item.textContent = description + (inferred ? ' (Proposed)' : '');
+    get('relations').append(item);
+  }
+  showSource(view.start);
+  drawEdges();
+}
+function calculate() {
+  const noise = Math.round(get('noise').valueAsNumber * 100);
+  const direct = 100 + 10 * noise, ridge = 50 + 5 * noise;
+  const directError = Math.abs(direct - 100), ridgeError = Math.abs(ridge - 100);
+  for (const [id, amount] of Object.entries({value:noise, direct, ridge, directError, ridgeError})) {
+    get(id).textContent = (amount / 100).toFixed(2);
+  }
+  get('case').textContent = noise === 0 || noise === 10 ? 'Reported in the table' : 'Calculated example, not reported';
+  get('verdict').textContent = directError === ridgeError ? 'Equal absolute errors.' :
+    ridgeError < directError ? 'The penalty reduces absolute error.' : 'The penalty increases absolute error.';
+}
+for (const name of Object.keys(views)) {
+  const button = document.createElement('button');
+  button.textContent = name;
+  button.onclick = () => showView(name);
+  document.querySelector('nav').append(button);
+}
+showView('Overview');
+new ResizeObserver(drawEdges).observe(map);
+get('noise').oninput = calculate;
+calculate();
+</script>
+</body>
+</html>

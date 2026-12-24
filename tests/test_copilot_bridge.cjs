@@ -33,6 +33,21 @@ async function main() {
       };
     },
   };
+  const haiku = {
+    id: "copilot/claude-haiku-4.5",
+    family: "claude-haiku-4.5",
+    vendor: "copilot",
+    async sendRequest(messages, options, token) {
+      requests++;
+      return {
+        text: (async function* () {
+          await new Promise(resolve => setImmediate(resolve));
+          assert.equal(token.cancelled, false);
+          yield "OK";
+        })(),
+      };
+    },
+  };
   const vscode = {
     workspace: { getConfiguration: () => ({ get: () => 0 }) },
     commands: { registerCommand: (id, callback) => commands.set(id, callback) },
@@ -46,7 +61,7 @@ async function main() {
       selectChatModels: async ({ vendor }) => {
         assert.equal(vendor, "copilot");
         selections++;
-        return [mini];
+        return [mini, haiku];
       },
     },
     LanguageModelChatMessage: { User: text => ({ text }), Assistant: text => ({ text }) },
@@ -56,6 +71,8 @@ async function main() {
   const source = fs.readFileSync(path.join(__dirname, "../bridge/extension.js"), "utf8");
   vm.runInNewContext(source, {
     module: bridgeModule, Buffer, console, process, URL,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
     require(name) {
       if (name === "vscode") return vscode;
       if (name === "os") return { homedir: () => temp };
@@ -84,17 +101,18 @@ async function main() {
       body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }] }),
     });
 
-    assert.equal((await list()).data.length, 0);
-    assert.equal(selections, 0);
+    assert.equal((await list()).data.length, 2);
+    assert.equal(selections, 1);
     await commands.get("cowriterBridge.authorize")();
     assert.deepEqual(diagnostics, []);
-    assert.equal(selections, 1);
+    assert.equal(selections, 2);
     assert.equal(requests, 1);
     assert.equal((await list()).data[0].id, mini.id);
+    assert.equal((await list()).data[1].id, haiku.id);
 
-    const success = await chat();
+    const success = await chat(haiku.id);
     assert.equal(success.status, 200);
-    assert.equal((await success.json()).model, mini.id);
+    assert.equal((await success.json()).model, haiku.id);
     const unavailable = await chat("unknown");
     assert.equal(unavailable.status, 500);
     assert.match((await unavailable.json()).error.message, /unavailable/);

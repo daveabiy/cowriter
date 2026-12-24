@@ -35,7 +35,7 @@ let onLogStarted;
 const logStarted = new Promise(resolve => onLogStarted = resolve);
 const server = http.createServer((req,res) => {
   const filename = req.url === '/' ? 'index.html' : req.url.slice(1).split('?')[0];
-  if (!['index.html','calm.js','calm.css','writing-planner.js','writing-focus.js','writing-calendar.js','thesis-review.js'].includes(filename)) {res.writeHead(404);res.end();return;}
+  if (!['index.html','calm.js','calm.css','writing-planner.js','writing-focus.js','writing-calendar.js','thesis-review.js','pdf-layout.js','explanation.js','explanation.css','agent-environment.js','agent-webmcp.js','agent-panel.css','agent-chat.js','workspace.js','workspace-voice.js','workspace.css','studio-history.js','vendor/explain/markdown-it.min.js','vendor/explain/katex.min.js'].includes(filename)) {res.writeHead(404);res.end();return;}
   res.setHeader('Content-Type', filename.endsWith('.js') ? 'text/javascript' : filename.endsWith('.css') ? 'text/css' : 'text/html');
   res.end(fs.readFileSync(path.join(__dirname, '..', 'cowriter', filename)));
 });
@@ -69,6 +69,11 @@ async function main() {
       }
     }
     else if (url.pathname === '/api/llm_status') data = {online:true,available_models:['fixture'],config:{model:'fixture'}};
+    else if (url.pathname === '/api/explain') {
+      const {action}=body();
+      assert.ok(['list','topics'].includes(action));
+      data=action==='list'?{items:[]}:{subsections:[],questions:[],topics:[]};
+    }
     else if (url.pathname === '/api/llm_settings') {
       modelSettingsSaved = body();
       data = {online:true,vllm_online:true,available_models:[modelSettingsSaved.model],
@@ -248,6 +253,7 @@ async function main() {
   try {
     await page.goto(url);
     await page.waitForFunction(() => typeof getActiveBlock === 'function' && getActiveBlock());
+    await page.selectOption('#studioLayout','Classic');
     await page.getByRole('button',{name:'Search project',exact:true}).click();
     const projectSearch = page.getByRole('dialog',{name:'Search project',exact:true});
     await projectSearch.getByLabel('Find',{exact:true}).fill('phase');
@@ -378,7 +384,7 @@ async function main() {
     await generation.getByRole('button',{name:'Generate questions'}).click();
     assert.equal(thesisActions.includes('start'),false);
     await generation.getByRole('button',{name:'Generate questions'}).click();
-    await thesisButton.getByText('Project review · 1',{exact:true}).waitFor();
+    await thesisButton.getByText('Project review · 1',{exact:true}).waitFor({state:'attached'});
     thesisProvider = 'local_vllm';
     await page.getByRole('heading',{name:'Would a forward reference help?'}).waitFor();
     await page.setViewportSize({width:390,height:768});
@@ -397,7 +403,7 @@ async function main() {
     assert.equal(await viewMenu.evaluate(el => el.parentElement.nextElementSibling.id),'writingTimerBadge');
     assert.equal(await page.locator('#toolsMenu #restartServerBtn').count(), 1);
     await viewMenu.click();
-    assert.deepEqual(await page.locator('#viewModeGroup button').allTextContents(),['Section','Passage','Single block']);
+    assert.deepEqual(await page.locator('#viewModeGroup button').allTextContents(),['Section','Passage','Paragraph']);
     await page.getByRole('button',{name:'Two-pane',exact:true}).click();
     await referenceContent.getByText(blocks[1].content).waitFor();
     const activeCard = page.locator('#activeCardEl');
@@ -431,14 +437,18 @@ async function main() {
         scroll:pane.scrollTop,
         drift:after.y - before.y,
         visible:after.top >= bounds.top && after.bottom <= bounds.bottom,
-        besideReview:arrow.previousElementSibling?.textContent.includes('Mark reviewed'),
+        grouped: [...arrow.parentElement.children].map(button => button.id),
       };
       body.style.removeProperty('min-height');
       pane.scrollTop = 0;
       return position;
     });
     assert.ok(arrowPosition.scroll > 0);
-    assert.ok(arrowPosition.visible && arrowPosition.besideReview && Math.abs(arrowPosition.drift) < 2, JSON.stringify(arrowPosition));
+    assert.ok(arrowPosition.visible && Math.abs(arrowPosition.drift) < 2, JSON.stringify(arrowPosition));
+    assert.deepEqual(arrowPosition.grouped, ['prevSectionFooter','prevBlockFooter','nextBlockFooter','nextSectionFooter']);
+    const sectionIcon = await page.locator('#nextSectionFooter svg').boundingBox();
+    const passageIcon = await page.locator('#nextBlockFooter svg').boundingBox();
+    assert.ok(sectionIcon.width > passageIcon.width);
     assert.ok(await page.locator('#prevBlock').isDisabled());
     assert.ok(await page.locator('#prevBlockFooter').isDisabled());
     await page.locator('#nextBlockFooter').click();
@@ -542,12 +552,12 @@ async function main() {
     await page.getByText('The configured endpoint rejected the credentials.',{exact:false}).waitFor();
     await page.getByRole('button',{name:'Use local Ollama defaults'}).click();
     assert.equal(await page.locator('#llmBaseUrlInput').inputValue(),'http://127.0.0.1:11434/v1');
-    assert.equal(await page.locator('#llmModelInput').inputValue(),'qwen2.5:1.5b');
+    assert.equal(await page.locator('#llmModelInput').inputValue(),'qwen3:1.7b');
     assert.equal(modelSettingsSaved,null);
     await page.getByRole('button',{name:'Save & Probe'}).click();
     await page.getByText('Local model: Online',{exact:true}).waitFor();
     assert.equal(modelSettingsSaved.base_url,'http://127.0.0.1:11434/v1');
-    assert.equal(modelSettingsSaved.model,'qwen2.5:1.5b');
+    assert.equal(modelSettingsSaved.model,'qwen3:1.7b');
     assert.equal(Object.hasOwn(modelSettingsSaved,'api_key'),false);
     assert.equal(await page.getByText('Copilot bridge unavailable',{exact:false}).count(),0);
     console.log('PASS local Ollama defaults and provider-specific connection errors');
@@ -656,7 +666,7 @@ async function main() {
     assert.deepEqual(await page.locator('#sourceEditor').evaluate(el => [el.selectionStart,el.selectionEnd]),[4,9]);
     const inferenceBefore = calls.filter(p => p.startsWith('/api/llm_') && p !== '/api/llm_status').length;
     await page.locator('#navReview').click();
-    await page.locator('#partnerChatInput').fill('Keep this discussion draft.');
+    await page.locator('#discussionReader #explainQuestion').fill('Keep this discussion draft.');
     await page.locator('#navContext').click();
     assert.equal(await page.locator('#inspectorHeading').textContent(),'Context');
     assert.equal(await page.locator('#toolsBtn').getAttribute('aria-current'),null);
@@ -671,7 +681,7 @@ async function main() {
     await page.getByText('No related passages found for this passage.').waitFor();
     contextResult = 'matches';
     await page.locator('#navReview').click();
-    assert.equal(await page.locator('#partnerChatInput').inputValue(),'Keep this discussion draft.');
+    assert.equal(await page.locator('#discussionReader #explainQuestion').inputValue(),'Keep this discussion draft.');
     assert.equal(calls.filter(p => p.startsWith('/api/llm_') && p !== '/api/llm_status').length,inferenceBefore);
     await page.evaluate(() => setInspector('source'));
     assert.equal(await page.locator('#sourceEditor').inputValue(),changed);
@@ -697,7 +707,8 @@ async function main() {
 
     await page.locator('.workspace-options > summary').click();
     assert.ok(await page.locator('.workspace-options').getAttribute('open') !== null);
-    await page.locator('#navNotes').click();
+    const notesButton = page.getByRole('group',{name:'Manuscript tools'}).getByRole('button',{name:'Notes',exact:true});
+    await notesButton.click();
     assert.equal(await page.locator('.workspace-options').getAttribute('open'),null);
     await page.getByText('Tools',{exact:true}).click();
     await page.locator('#navSource').click();
@@ -1377,8 +1388,8 @@ async function main() {
     lastBlock.status = 'verified';
     await page.evaluate(index => reloadCurrentFile(index), lastBlock.index);
     const nextBlock = page.locator('#nextBlock');
-    const previousSection = page.getByRole('button',{name:'Previous section',exact:true});
-    const followingSection = page.locator('.section-navigation').getByRole('button',{name:'Next section',exact:true});
+    const previousSection = page.locator('#prevSectionFooter');
+    const followingSection = page.locator('#nextSectionFooter');
     assert.ok(await nextBlock.isDisabled());
     assert.ok(await previousSection.isDisabled());
     await page.keyboard.press('Alt+ArrowDown');
@@ -1403,7 +1414,7 @@ async function main() {
     console.log('PASS Next section requires all blocks reviewed, waits for an explicit click, and stops at the end');
     const focusPreviousSection = page.locator('#prevSectionFooter');
     const focusNextSection = page.locator('#nextSectionFooter');
-    assert.equal(await focusPreviousSection.isVisible(),false);
+    assert.ok(await focusPreviousSection.isVisible());
     await focusButton.click();
     await timerPopover.waitFor();
     await focusButton.click();

@@ -8,6 +8,8 @@ This guide covers full installation options, step-by-step AI backend setup, comm
 
 ## Contents
 
+- [Worked Explain example: Options 2 and 4](#worked-explain-example-options-2-and-4)
+- [Workspace and demo](#workspace-and-demo)
 - [Installation Options](#installation-options)
 - [Choose & Set Up an AI Backend](#choose--set-up-an-ai-backend)
 - [Configuration Reference](#configuration-reference)
@@ -20,6 +22,24 @@ This guide covers full installation options, step-by-step AI backend setup, comm
 - [Running the Test Suite](#running-the-test-suite)
 
 ---
+
+## Worked Explain example: Fresnel propagation
+
+Open [the public scalar Fresnel discussion](example/fresnel-scalar-explanation.tex)
+and [the appendix properties](example/appendix_theory.tex) in Explain. Ask:
+**Which assumptions distinguish fixed-polarisation scalar reduction, monochromaticity,
+and paraxial Fresnel propagation? Which result establishes linearity and invertibility?**
+
+Keep the answer in the selected public passage. The example is illustrative and does
+not replace the underlying theory or experimental validation.
+
+## Workspace and demo
+
+The [illustrated demo guide](../demo/README.md) includes navigation, layouts, themes, source editing, citations, figures, Review, Explain, Discuss, the knowledge graph and PDF compilation. It includes a moving-average exercise and links to the advanced LaTeX and research examples. The [screenshot catalogue](../demo/README.md#screenshot-catalogue) shows the captured interface, and the [verification report](../demo/VERIFICATION.md) records the limits of testing.
+
+In the desktop-width **Research workspace**, the explorer sits beside the manuscript and passage guide. Use the bottom bar for layout, palette, paragraph navigation and operational panels. The **•••** button reveals passage editing controls. **Classic** exposes the expanded controls. See [Workspace 2.0](workspace-v2.md) for voice, History and panel details.
+
+![Research workspace in Scholar Midnight](../demo/figures/palette-scholar-midnight.jpg)
 
 ## Installation Options
 
@@ -73,9 +93,10 @@ For documents in a subdirectory, previews and repairs also search beside the sel
 
 In Tools → LaTeX Diagnostics, review a validated repair's diff before applying it. Cowriter retains per-project backups from before the first and latest approved isolated repairs. The restore controls can restore the latest repair's files or all AI-repaired project files; they refuse to overwrite files edited since the repair or last restore. Quick AI suggestions are placed in the draft for review rather than applied automatically; manually saved drafts do not create these repair restore points.
 
-The top bar provides **AI Review**, **Context**, **Citations**, **PDF**, and **Tools**.
+The document tabs and activity rail provide **Review**, **Context**, **References**, **PDF**, and **Tools**. In Research workspace, use **•••** to reveal passage controls.
 Click an active tool again to close its right-hand panel; click a different tool
-to switch directly. This also applies to **Notes** and the choices inside **Tools**.
+to switch directly. Find passage-linked **Notes** beside **LaTeX**, **PDF**, and
+**AI Review** above the manuscript, including in Focus mode.
 Closing a panel retains unsaved drafts.
 **LaTeX** edits the exact active passage, sharing **Edit**'s draft
 and save/recovery behavior. **Show in Live Render** highlights the sentence at
@@ -86,11 +107,21 @@ preview of just the draft block. Return from PDF with **Go to LaTeX** or
 **Go to Live Render**. These buttons link the active passage, not arbitrary
 positions clicked inside the PDF.
 
+**Explain a saved passage.** Choose **AI Review → Explain this passage**, or choose **Explain with this passage** on a Context result. The inspector opens beside your text. In Section view, expand **Topic map → Contains subsections** to select the methods you want to compare. Include up to three related passages and four saved review questions. **Find Context matches** searches locally: overlap suggests comparison, not scientific support. Explain restricts cross-file evidence to the connected document; if ownership is ambiguous, it stays in the selected file. No review answers or unsaved edits are sent.
+
+Choose a depth and optionally ask a question. **Preview request** shows typeset source excerpts, exact TeX, provider, model and host before **Generate**. Supported connections are local-compatible endpoints (which may themselves be remote), signed-in OpenRouter and usage-authorized ChatGPT sign-in. ChatGPT uses your plan, with no enforced output-token cap. Previewing is not a model call. Inspect any excerpt truncation before generating a comparison.
+
+Preview reports a conservative input-size estimate, output reservation, index coverage and omissions, not actual usage or credits. **Open saved explanation** reuses a matching completed result without inference. Click a numbered citation to inspect the saved excerpt; **Open in manuscript** requires a current, verified source. Unknown citations are not links.
+
+Open **Library** to reread a result offline. A follow-up uses the same evidence and review questions, plus a bounded excerpt from the previous answer. Choose **Current passage** to change the selection. Changed or unresolved evidence blocks follow-ups without deleting the original. Copy or export Markdown with provenance, or **Return** to the originating tool. Cancellation stops local waiting, not necessarily provider billing. Model-generated explanations are not verified findings.
+
+The library is an additive `explanations` field in the private per-project review state, not in the LaTeX project. No migration is required. Back up the project state before downgrading; removing an installer or rolling back code is not a library backup.
+
 **View → Appearance** offers Follow Light/Dark,
 White, Black, Forest, Midnight and Parchment; selection persists independently
 of **View → Layout → Hide/Restore side panels** (Alt+Z).
 
-**View → Reading size** offers **Section**, **Passage**, and **Single block**.
+**View → Reading size** offers **Section**, **Passage**, and **Paragraph**.
 Independently, **View → Layout → Two-pane** puts the next block alongside the
 active block. Use **Choose block** to pin a read-only reference from any project
 file, or **Follow next block** to resume sequential reading. The left pane
@@ -99,10 +130,7 @@ stacks underneath it. Pins are kept while navigating in the current project,
 not across project switches or reloads. **Restart** is a separate toolbar button.
 
 Tables have **T** indicators and their own filter; figures retain **F**. The reading
-projection supports a single basic `tabular` inside a table float, `l/c/r/p{...}`
-columns, captions, horizontal rules, formatting and inline math. Complex spans,
-custom column types, longtable/tabularx and malformed drafts show a source/PDF
-fallback instead of invented cells. **Show LaTeX** preserves the exact environment.
+projection supports common `tabular` and `tabularx` tables, standard columns, selected merged cells, captions, rules and inline math. Unsupported structures, custom column types and malformed drafts show a source/PDF fallback. **Show LaTeX** preserves the exact environment.
 The [Tufte CSS](https://edwardtufte.github.io/tufte-css/) inspiration is limited to
 reading typography and integrated evidence; no external stylesheet or fonts are
 required.
@@ -132,6 +160,16 @@ open a question's source in AI Review. Browsing does not use a model. The
 toolbar count tracks saved cross-passage questions, not daily review progress.
 
 ![Project review with a question grouped under its source file](images/current-project-review.png)
+
+### Scientific-writing skills
+
+In **AI Review**, choose **Scientific writing skill** to use a bounded, advisory
+route: planning, evidence, scientific review, explanation, editing, figures and
+tables, or abstracts and communication. **Preview local request** estimates the
+selected context without calling a provider. **Run skill** sends the preview
+only after the normal provider confirmation and never persists proposed edits.
+The research-integrity policy is applied as a shared guardrail rather than a
+claim of automatic plagiarism or authorship detection.
 
 For a targeted scientific review, select a sentence in a saved paragraph and
 choose **Trace evidence** in the reading margin. Cowriter checks a small set of
@@ -217,8 +255,8 @@ default target of five blocks.
 
 At the last block, **Next section** becomes available once all blocks in the
 current file are marked reviewed. It opens the next file in outline order.
-The **<** and **>** buttons beside the **File** selector move between sections
-in outline order at any time, without waiting for review completion.
+The large arrows in the bottom action bar move between sections in outline
+order without waiting for review completion. The smaller chevrons move between passages.
 
 Open **Writing session** in the top bar to choose a small list in
 **My Day**. **Planned** (also **Tools → Tasks**) shows all project tasks, with
@@ -436,15 +474,16 @@ eligible account to sign in, list models, request a question, and sign out.
    register the Cowriter commands. Use **Cowriter: Show Copilot Bridge Status**
    to see the actual loopback port (8003 by default, higher if busy).
 4. When ready, run **Cowriter: Authorize & Test GitHub Copilot Bridge** in
-   that window and complete sign-in/consent. This command can send a short
-   live test prompt to GPT-4o mini; just checking status sends no prompt.
+that window and complete sign-in/consent. This command can send a short
+live test prompt to the cheapest available supported model; just checking
+status refreshes model discovery and sends no prompt.
 5. Launch with `./run.sh --fg --copilot`, or choose **GitHub Copilot** in
-   **Model**. Cowriter requests GPT-4o mini by default.
+   **Model**. Cowriter requests a selected model or detected lightweight fallback.
    Model access and usage limits depend on your account. If it is unavailable,
    select a model explicitly after checking your plan.
 
 For Copilot triage, grammar, LaTeX fixes and voice polish, the `auto` routine
-setting tries GPT-4o mini first, then Claude Haiku 5.5 and 4.5. If none are
+setting prefers detected Claude Haiku 3.5/4.5/5.5 models, then GPT-4o mini. If none are
 advertised it stops without sending the prompt. This is a fixed preference,
 not a live price comparison. `selected` uses your interview model instead.
 
@@ -469,8 +508,7 @@ that a different port or bearer is needed. Ollama remains the local default.
 
 ### Local vLLM, Ollama, or LM Studio
 
-The default is `qwen2.5:1.5b` through Ollama on `127.0.0.1:11434`.
-It can run on a CPU and uses no paid API calls. If you run Cowriter in WSL2,
+The default is [`qwen3:1.7b`](https://ollama.com/library/qwen3:1.7b) through Ollama on `127.0.0.1:11434`. The quantized download is approximately 1.4 GB and can run on a CPU if sufficient memory is available. Local inference does not incur provider API charges. Cowriter requests non-thinking mode for Qwen3 models on the default Ollama endpoint to keep responses within the output budget. Existing saved model choices and environment overrides are retained. For a smaller download, select `qwen3:0.6b` in Models. If you run Cowriter in WSL2,
 run these commands in the same WSL distribution.
 
 #### Set up Ollama on Linux or WSL2
@@ -502,14 +540,14 @@ the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
 3. In another terminal, download the model and send a short test prompt.
 
    ```bash
-   ollama pull qwen2.5:1.5b
-   ollama run qwen2.5:1.5b "Say hello in one sentence."
+   ollama pull qwen3:1.7b
+   ollama run qwen3:1.7b "Say hello in one sentence."
    ```
 
    A reply such as “Hello! How can I assist you today?” confirms local
    inference is working. Run `ollama ps` after the test to see where the
    model is loaded. **100% CPU** is expected on CPU-only machines.
-   [Ollama model card](https://ollama.com/library/qwen2.5:1.5b) · [Ollama CPU and GPU status](https://docs.ollama.com/faq#how-can-i-tell-if-my-model-was-loaded-onto-the-gpu)
+   [Ollama model card](https://ollama.com/library/qwen3:1.7b) · [Ollama CPU and GPU status](https://docs.ollama.com/faq#how-can-i-tell-if-my-model-was-loaded-onto-the-gpu)
 
 4. Start Cowriter from the repository root.
 
@@ -520,7 +558,7 @@ the Copilot bridge instead. Editing and LaTeX compilation do not require Ollama.
 
    Open **Model** and select **Local model**. Click
    **Use local Ollama defaults** to fill in `http://127.0.0.1:11434/v1`
-   and `qwen2.5:1.5b` without saving. Leave the API key field blank and
+   and `qwen3:1.7b` without saving. Leave the API key field blank and
    click **Save & Probe**. This address is for Ollama running on the same
    machine as Cowriter. For a shared server, use its own URL and API key;
    a **401 Unauthorized** means that endpoint rejected the credentials. When the local
@@ -586,7 +624,7 @@ Copy `.env.example` to `.env` (git-ignored). Every variable is optional.
 | `COWRITER_HOST` / `COWRITER_PORT` | `127.0.0.1` / `8765` | Server bind address and port |
 | `COWRITER_CONTACT` | unset | Contact email sent to OpenAlex / Crossref polite pool |
 | `TEXLIVE_BIN` | from `PATH` | Directory containing `pdflatex` and `bibtex` |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | `http://127.0.0.1:11434/v1`, `local`, `qwen2.5:1.5b` | Local OpenAI-compatible server settings |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | `http://127.0.0.1:11434/v1`, `local`, `qwen3:1.7b` | Local OpenAI-compatible server settings |
 | `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` | `1400`, `0.25` | Response length and creativity limits |
 | `OPENROUTER_API_KEY` | unset | OpenRouter key (overrides a key saved in the UI) |
 
@@ -834,10 +872,51 @@ GitHub release, then record the DOI Zenodo assigns to that version. Verify
 the archived title, author, date, and licenses before adding the DOI to the
 version's citation.
 
-## Import a PDF as a LaTeX project
+## Import a PDF
 
-Open **Project → Import PDF**, select a PDF, and choose **Inspect PDF**. Choose
-the document profile, output columns, and page range, then select **Generate LaTeX project**.
+Open **Project → Import PDF**, select a PDF, and choose **Inspect PDF**.
+
+### Preserve Layout (edit text directly)
+
+For a Linux or WSL source install, install the optional editor in Cowriter's
+environment with `.venv/bin/python -m pip install 'PyMuPDF>=1.26.5,<2'` and
+the local PDF import tools listed below. Restart Cowriter. Select **Preserve
+Layout → Open Preserve Layout**. No LaTeX project is generated.
+
+Select a paragraph on the rendered page. **Smart Fit** joins soft line breaks
+and wraps your replacement at word boundaries. Press Enter for a forced break.
+Choose **Apply and preview** to see the fitted lines and size. Smart Fit tries
+the original area, free space to the right and below, then tighter spacing.
+It can reduce the font by up to 10% only if you check the option. It won't
+move the next paragraph or flow to another page. If the text still doesn't
+fit, shorten it or break long words. Mixed formatting can split a paragraph
+into separate blocks.
+
+**Font and style** defaults to **Automatic — regular**. It uses the original
+regular font when possible and otherwise uses Helvetica Regular. Choose
+**Original PDF font and style** to retain bold or italic styling, or select
+Helvetica, Times or Courier in regular, bold, italic or bold italic. You can
+apply a style without changing the words. The PDF preview shows the actual
+result; the typing area approximates the font.
+
+Use **Undo edit** or **Redo edit** for applied changes, or **Restore original**
+to reset a block.
+**Export edited PDF** prepares a separate copy with all pages. If the browser
+doesn't download it automatically, click the displayed filename or use
+**Save PDF as…** in supported browsers. Verify the file before closing.
+The link stays available until you apply another edit or close the editor. Changes live
+only in memory until export. Cowriter retains the uploaded original locally.
+
+The editor starts with the original line positions, size and colour. Embedded font
+subsets may lack a usable character map or glyphs. If the original font is
+unavailable, select another font. Check the exported copy: spacing
+within changed lines can differ. Scans and rotated pages are view-only.
+Use unsigned drafts: edits invalidate digital signatures. This is not a
+secure redaction tool.
+
+### Reconstruct as a LaTeX project
+
+Choose the document profile, output columns, and page range, then select **Generate LaTeX project**.
 Open the result in Cowriter to edit it and use the PDF pane to compile it.
 Use the report's page links to compare detected issues against your original.
 The Project menu includes the original PDF, source map, and an export of the

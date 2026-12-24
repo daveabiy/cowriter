@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cowriter Studio • Workspace 2.0 preview</title>
+<style>
+*{box-sizing:border-box}body{--paper:#fffefa;--ink:#243539;--soft:#f4f6f5;--rule:#dfe6e2;--teal:#08685f;--tint:#dff2ec;color:var(--ink);background:var(--paper);font:14px/1.6 system-ui;margin:0;height:100dvh;display:flex;flex-direction:column}body.dark{--paper:#192428;--ink:#e0eae7;--soft:#132023;--rule:#354549;--teal:#86ded1;--tint:#224540}
+header,footer,nav{display:flex;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+b,small,h5{color:var(--teal)}small,h5{letter-spacing:.11em;font:600 11px system-ui}button,select,input{font:inherit;color:inherit;background:var(--soft);border:none;border-radius:6px;cursor:pointer;padding:6px 10px}button:hover,button.on,mark{color:var(--teal);background:var(--tint)}.push{margin-left:auto}main{display:flex;flex:1;min-height:0}aside{width:218px;background:var(--soft);padding:16px;resize:horizontal;overflow:auto;max-width:40vw}aside button,dialog button{display:block;width:100%;text-align:left}section{flex:1;min-width:0;overflow:auto}article{max-width:760px;margin:auto;padding:8% 10%;font:19px/1.8 Georgia}h1{font-size:1.75em;line-height:1.2;font-weight:500}blockquote{text-align:center;font-style:italic;font-size:1.35em}#rail{flex-flow:column;border-right:1px solid var(--rule);font-size:18px;padding:9px 5px;overflow:auto}
+#side{width:345px;border-left:1px solid var(--rule);display:flex;flex-direction:column;gap:12px}#side nav{padding:0 0 10px;gap:0}#side button{width:auto;font-size:13px}#thread{flex:1}#side input{padding:14px;background:var(--paper);width:100%;border:1px solid var(--rule)}
+#drawer{resize:vertical;overflow:auto;padding:12px 5%;height:130px;max-height:40vh;border-top:1px solid var(--rule)}footer{border-top:1px solid var(--rule);font-size:13px}#voice{background:var(--teal);color:var(--paper)}pre{white-space:pre-wrap;padding:24px}dialog{border:none;box-shadow:0 8px 60px #1234;width:440px;background:var(--paper);color:var(--ink)}[hidden]{display:none!important}@media(max-width:940px){#outline{display:none}#side{position:absolute;right:0;max-width:88vw;height:65vh;box-shadow:0 6px 22px #1233}}
+</style>
+<header><b>◈ &nbsp; Cowriter Studio</b>　/　Synthetic thesis　/　Chapter 2 <small class="push">INTERACTIVE PREVIEW</small><button onclick="palette.showModal()">⌕ Commands</button><select id="layouts"></select><button onclick="document.body.classList.toggle('dark')">◐</button></header>
+<main><nav id="rail"></nav><aside id="outline"></aside>
+<section><nav id="tabs"></nav><article id="paper"><small>CHAPTER 2　 /　 FORWARD MODEL</small><h1>Phase–attenuation coupling</h1>The attenuation is tied to the phase magnitude through a spatially varying ratio.
+<blockquote>A(x, y) = ρ(x, y) |φ(x, y)|</blockquote>
+This relation provides a compact model of the object. <mark>We assume a constant ratio</mark> within each region and allow it to vary across boundaries.<p>How does this assumption affect the reconstructed phase near a discontinuity?</p></article><pre id="source" hidden contenteditable>\section{Phase--attenuation coupling}
+
+\[A(x,y)=\rho(x,y)|\varphi(x,y)|\]</pre></section>
+<aside id="side"><b>Research companion</b><nav id="tools"></nav><div id="thread"></div><input id="ask" placeholder="Try “Show LaTeX” and press Enter"><button onclick="simulate()">◉ Simulate voice turn</button></aside></main>
+<div id="drawer" hidden></div><footer><span>Demo copy</span><nav id="consoleTabs"></nav><button id="voice" class="push" onclick="simulate()">◉ Voice demo</button></footer>
+<dialog id="palette"><input placeholder="Find command" oninput="for(const b of this.parentElement.querySelectorAll('button'))b.hidden=!b.textContent.toLowerCase().includes(this.value.toLowerCase())"></dialog>
+<script>
+const el=id=>document.getElementById(id), node=(id,title,fn)=>{const b=document.createElement('button');b.textContent=title;b.onclick=()=>{el('palette').close();fn()};el(id).append(b);return b};
+const notes={Review:'Does the normalization introduce image-size dependence?',Explain:'The ratio ρ relates attenuation to phase magnitude. It is undefined when the phase vanishes.',Discuss:'Select a passage and try the simulated voice turn. No audio or network access.',Context:'Chapter 1 · ρ denotes the attenuation-to-phase ratio.',Agent:'1 proposal · Define the region over which ρ is constant.'};
+function show(k){el('side').hidden=false;el('thread').textContent=notes[k];active('tools',k)}
+function active(id,k){for(const b of el(id).children)b.classList.toggle('on',b.textContent===k)}
+function tab(k){el('source').hidden=k!=='LaTeX';el('paper').hidden=k==='LaTeX';el('paper').style.boxShadow=k==='PDF'?'0 0 24px #1232':'';active('tabs',k)}
+function drawer(k,t){el('drawer').hidden=!k;el('drawer').textContent=t||k;active('consoleTabs',k)}
+function simulate(){show('Explain');drawer('Transcript','You · Explain this equation.     Cowriter · '+notes.Explain)}
+function command(t){if(/latex/i.test(t))tab('LaTeX');else if(/changes/i.test(t))drawer('Changes',notes.Agent);else simulate()}
+el('ask').onkeydown=e=>{if(e.key==='Enter'){command(e.target.value);e.target.value=''}};
+for(const [id,items,fn] of [['tabs',['Manuscript','LaTeX','PDF'],tab],['tools',Object.keys(notes),show],['consoleTabs',['Problems','Tasks','Transcript','Changes','×'],k=>drawer(k==='×'?'':k,({Problems:'1 unresolved reference · Eq. 2.14',Tasks:'Check the normalization assumption',Transcript:'Start a simulated voice turn.',Changes:notes.Agent})[k])]]) for(const k of items){node(id,k,()=>fn(k));node('palette',k,()=>fn(k))}
+for(const [title,icon] of Object.entries({Manuscript:'▤',Search:'⌕',Knowledge:'◇',Review:'✓',Discuss:'◌',Agent:'✧'}))node('rail',icon,()=>{if(notes[title])return show(title);el('outline').replaceChildren();const h=document.createElement('h5');h.textContent=title.toUpperCase();el('outline').append(h);for(const n of ['Motivation','Forward model','Coupling options','Uncertainty','Experiments','Discussion'])node('outline',n,()=>{el('paper').querySelector('h1').textContent=n;tab('Manuscript')});el('outline').children[2].className='on'}).title=title;
+for(const k of ['Discussion','Writing','Scientific review','LaTeX editing','Thesis defence','Research'])el('layouts').add(new Option(k,k));
+el('layouts').onchange=e=>{const k=e.target.value;show(k==='Scientific review'?'Review':k==='Research'?'Context':'Discuss');el('side').hidden=k==='Writing';tab(k==='LaTeX editing'?'LaTeX':'Manuscript');drawer(k==='Thesis defence'?'Transcript':'')};
+el('rail').firstChild.click();el('paper').querySelector('h1').textContent='Phase–attenuation coupling';show('Discuss');
+</script></html>

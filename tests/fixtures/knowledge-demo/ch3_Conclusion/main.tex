@@ -1,0 +1,107 @@
+% SPDX-License-Identifier: AGPL-3.0-or-later
+\section{Review a claim and save an edit}
+% Review exercise: ask what evidence would establish accuracy.
+The lower peak suggests that the smoothed measurements are more accurate.
+The example contains a single synthetic sequence and does not specify a
+noise-free reference or a model for the measurement error.
+
+Select the paragraph in this section and ask what evidence would establish
+accuracy. The example supports a narrower claim: the moving average reduced
+the observed peak from 7 to 4. A known reference signal and repeated noisy
+measurements would help evaluate whether smoothing improves accuracy.
+
+Revise the original claim in the practice copy and select
+\textbf{Save}. Reopen the card to check that the revision is present.
+To practice undoing a save, open \textbf{Tools} $\rightarrow$ \textbf{Backups}, check the
+file and timestamp, restore the snapshot, and reopen the card.
+
+\section{Use the optional AI partner}
+\subsection{Set up a model}
+Open \textbf{Models} to choose a
+backend and check whether it is reachable. The default local setup uses
+Ollama and \texttt{qwen2.5:1.5b}, which can run on a CPU. Start Ollama and
+download the model, then select \textbf{Local model} in Cowriter.
+\begin{verbatim}
+ollama pull qwen2.5:1.5b
+ollama run qwen2.5:1.5b "Say hello in one sentence."
+\end{verbatim}
+Set the endpoint to \url{http://127.0.0.1:11434/v1}, enter
+\texttt{qwen2.5:1.5b} as the model, leave the API key blank, and choose
+\textbf{Save \& Probe}. For another local server, use that server's endpoint
+and model name.
+
+The VS Code Copilot bridge uses your Copilot access and model limits.
+OpenRouter sends prompts to a remote service and usage can incur charges.
+ChatGPT account sign-in is experimental. When choosing a remote backend,
+check which service receives your manuscript context.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{figures/current-models.png}
+  \caption{Models shows the provider and connection settings.}
+  \label{fig:model-setup}
+\end{figure}
+
+\subsection{Review questions and discuss evidence}
+Select the claim above and open
+\textbf{AI Review} in the top bar. The Advisor, Harsh
+Critic, Friendly Peer, Curious Student, and Scientific Editor perspectives
+can draw attention to different gaps. Review the questions in context,
+pin useful questions, dismiss others, and record your own answers. The
+questions and discussion are stored in project state outside the LaTeX files.
+You can also try built-in offline questions.
+Use \textbf{Context} to find related passages elsewhere in the manuscript.
+Open \textbf{Project review} for saved questions across files and their
+source locations. \textbf{Share questions with Git} exports a separate
+\texttt{cowriter-questions.json} file. Review it before sharing.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.47\textheight,keepaspectratio]{figures/current-ai-review.png}
+  \caption{AI Review with a personalized prompt and a saved passage question.}
+  \label{fig:interview}
+\end{figure}
+
+\section{Set aside time to write}
+Choose \textbf{focus} beside \textbf{Project review}, set the writing
+and break lengths, and start explicitly. The manuscript countdown reopens the
+same timer. To link a session to a task, choose \textbf{Focus on task} from
+\textbf{Writing session}. Finishing a timer does not complete the task.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{figures/current-focus.png}
+  \caption{A running focus linked to a writing task.}
+  \label{fig:focus-session}
+\end{figure}
+
+\section{Link LaTeX, Live Render, and PDF}
+Open \textbf{LaTeX} to edit the same draft as \textbf{Edit}.
+\textbf{Show in Live Render} highlights the sentence at the source caret.
+In Live Render, double-click a sentence or focus it and press
+\texttt{Alt+Enter} to select its LaTeX.
+
+\textbf{Show passage in PDF} opens the compiled page for saved source or a
+block preview for unsaved edits. Use \textbf{Go to LaTeX} or
+\textbf{Go to Live Render} to return. These controls link the passage, not
+individual lines clicked inside the PDF.
+
+Open \textbf{PDF}, choose \textbf{Full document / chapter}, and
+select \textbf{Compile PDF} to build the complete guide. Check that the
+compilation target is the root \texttt{main.tex}, even when editing an
+included chapter. \textbf{Current file}
+builds the selected source file with its own or inherited preamble.
+\textbf{Active block} previews the selected draft block. Save edits before
+building a file or document. \textbf{Close PDF} returns to the same passage.
+If compilation fails, check
+the source shown in the preview and read the first error in the build log.
+
+Open the assembled PDF and check the equation, moving-average figure,
+screenshots, and bibliography. When you are ready to move on, open one of
+the additional projects in the \texttt{demo/examples} directory or launch
+Cowriter with your own manuscript. Start with one paragraph and the
+evidence it cites.
+
+Knowledge Graph from your document:
+
+Your thesis has different parts. If we think of it as a tree, we can say it has a roots - body - leaves - fruits. Your roots are the assumptions you make, the theories you build your arguements on, your small universe and it's governing axioms.

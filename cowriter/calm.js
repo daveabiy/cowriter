@@ -173,13 +173,14 @@ window.RefinerUX = (() => {
       label: manuscriptLabel(b), mode: activeMode, updated: Date.now(), note: saved.resume?.note || ""};
     persist();
   }
-  function captureEditor(value, add = false) {
+  function captureEditor(value, add = false, deferAutosave = false) {
     const b = getActiveBlock(); if (!b) return;
     const ctx = origin(b); if (add) ctx.question = "add-editor";
     if (!add && value === b.content) delete saved.drafts[key(ctx)];
     else saved.drafts[key(ctx)] = {ctx, text: value, state: "local", updated: Date.now(), mode: activeMode};
     remember(b); persist(); renderChecks();
-    if (!add) scheduleAutosave(b);
+    if (deferAutosave) clearTimeout(autosaveTimer);
+    else if (!add) scheduleAutosave(b);
   }
 
   function scheduleAutosave(block = getActiveBlock()) {
@@ -258,10 +259,13 @@ window.RefinerUX = (() => {
   async function partnerTask(task, url, extras, consume) {
     const b = getActiveBlock(); if (!b) return;
     captureInputs();
+    const record = window.StudioHistory?.capture(b);
     const op = beginTask(task, b); if (!op) return;
     try {
       const out = await jsonPost(url, {file: b.file, block_index: b.index, draft: op.input, ...extras}, op.controller.signal);
       if (op.controller.signal.aborted) return;
+      if (!out.cached && task === "questions") record?.("Review questions generated · "+(out.new_question_ids?.length ?? out.questions?.length ?? 0));
+      if (task === "chat") record?.("Research discussion generated");
       // Generation persists at its origin, but stale analysis must not be presented as current.
       if (!sameInput(op)) { endTask(op, "Finished for earlier input. Return/reload its saved results."); return; }
       consume(out, b, op);
@@ -314,8 +318,10 @@ window.RefinerUX = (() => {
     const op = {id, task: "answer", ctx, running: true, controller: new AbortController()}; tasks.set(id, op);
     setAnswerStatus(qid, "Saving answer…");
     try {
+      const recorded = window.StudioHistory?.capture(allBlocks.find(b=>b.id===ctx.block && b.file===ctx.file) || null);
       const out = await jsonPost("/api/save_question_answer", {block_id: ctx.block, question_id: ctx.question, answer: text,
         file: ctx.file, block_index: ctx.index, expected_revision: ctx.revision, expected_source_hash: ctx.hash});
+      recorded?.("Review answer saved");
       const revision = out.updated_revision;
       record.ctx.revision = revision; record.baseAnswer = text;
       record.state = record.text === text ? "saved" : "local";
@@ -494,7 +500,7 @@ window.RefinerUX = (() => {
   }
   async function startQuestionRecording(b, q) {
     if (recording) { stopRecording(); return; }
-    if (recorderPending || voiceRecorder || voiceBusy || tasks.get("transcription")?.running) { message("Another microphone or transcription operation is active."); return; }
+    if (window.StudioVoice?.active() || recorderPending || voiceRecorder || voiceBusy || tasks.get("transcription")?.running) { message("Another microphone or transcription operation is active."); return; }
     if (saved.transcript) { message("Review or discard the pending transcript before recording another answer."); return; }
     const element = $("q_ans_" + q.id); if (element) captureAnswer(element, b);
     const ctx = captureDestination(b, q);
@@ -935,15 +941,22 @@ window.RefinerUX = (() => {
       }
     };
     const originalEdit = onEditorInput, originalAdd = onAddEditorInput;
-    onEditorInput = value => { originalEdit(value); captureEditor(value); };
+    onEditorInput = (value, {deferAutosave = false} = {}) => {
+      originalEdit(value);
+      captureEditor(value, false, deferAutosave);
+    };
     onAddEditorInput = value => { originalAdd(value); captureEditor(value, true); };
     const originalReload = reloadCurrentFile;
-    reloadCurrentFile = async function(index = null) {
+    reloadCurrentFile = async function(index = null, verifiedData = null) {
       const token = ++loadingFile, file = currentFile;
       captureInputs();
-      const response = await fetch("/api/file?path=" + encodeURIComponent(file));
-      if (!response.ok) { message("Could not load section. Recovery copies are retained."); return; }
-      const data = await response.json(); if (token !== loadingFile || file !== currentFile) return;
+      let data = verifiedData;
+      if (!data) {
+        const response = await fetch("/api/file?path=" + encodeURIComponent(file));
+        if (!response.ok) { message("Could not load section. Recovery copies are retained."); return; }
+        data = await response.json();
+      }
+      if (token !== loadingFile || file !== currentFile) return;
       allBlocks = data.blocks || []; fileCitations = data.citations || {};
       currentCompileTarget = data.compile_target || file;
       const titleBlock = allBlocks.find(b => latexCommands(b.content).some(c => c.name === "title"));
@@ -954,11 +967,11 @@ window.RefinerUX = (() => {
     const originalSectionReader = toggleSectionReader, originalVoice = toggleVoiceRecording;
     const originalVoiceOperation = runVoiceOperation;
     runVoiceOperation = function(status, operation) {
-      if (recording || recorderPending || tasks.get("transcription")?.running) { voiceStatus("Finish the question recording/transcription first."); return; }
+      if (window.StudioVoice?.active() || recording || recorderPending || tasks.get("transcription")?.running) { voiceStatus("Finish the question recording/transcription first."); return; }
       stopQuestionSpeech(); return originalVoiceOperation(status, operation);
     };
-    toggleSectionReader = function() { if (recording || recorderPending || tasks.get("transcription")?.running) { message("Finish the question recording/transcription first."); return; } stopQuestionSpeech(); return originalSectionReader(); };
-    toggleVoiceRecording = function() { if (recording || recorderPending || tasks.get("transcription")?.running) { message("Use Stop & transcribe in the question recording bar first."); return; } stopQuestionSpeech(); return originalVoice(); };
+    toggleSectionReader = function() { if (window.StudioVoice?.active() || recording || recorderPending || tasks.get("transcription")?.running) { message("Finish the question recording/transcription first."); return; } stopQuestionSpeech(); return originalSectionReader(); };
+    toggleVoiceRecording = function() { if (window.StudioVoice?.active() || recording || recorderPending || tasks.get("transcription")?.running) { message("Use Stop & transcribe in the question recording bar first."); return; } stopQuestionSpeech(); return originalVoice(); };
     for (const [fn, getter, pref] of [["outline", () => $("outlinePane"), "outlineCollapsed"], ["inspector", () => $("inspectorPane"), "inspectorCollapsed"]]) {
       const original = fn === "outline" ? toggleOutline : toggleInspector;
       const wrap = (...args) => { original(...args); saved.prefs[pref] = getter().classList.contains("collapsed"); persist(); };
@@ -998,15 +1011,27 @@ window.RefinerUX = (() => {
       renderChecks();
       const text = auto ? draftContent : getEffectiveCurrentTex(b);
       try {
+        const note = $("userCommentInput")?.value ?? b.comment;
+        const recorded = window.StudioHistory?.capture(b);
         const out = await jsonPost("/api/save_block", {file:b.file,start_line:b.start_line,end_line:b.end_line,content:text,status:status || b.status, source_only:auto, project,
           block_id:b.id,expected_source_hash:b.content_hash,comment:$("userCommentInput")?.value ?? b.comment,prof_comment:$("profCommentInput")?.value ?? b.prof_comment,
           prof_resolved:$("profResolvedCheck")?.checked ?? b.prof_resolved});
         if (!out.ok) throw new Error("Source was not saved");
         if (project !== repo) { endTask(op, "saved to thesis"); return true; }
+        if (!auto && note !== b.comment) recorded?.(note ? "Passage note saved" : "Passage note removed");
+        if (!auto && status && status !== b.status) recorded?.(status==="verified" ? "Passage reviewed" : "Review status changed");
         // Rebase untouched blocks' line coordinates without rerendering focused editors.
-        const refresh = await fetch("/api/file?path=" + encodeURIComponent(b.file));
+        let refresh, fresh = [];
+        try {
+          refresh = await fetch("/api/file?path=" + encodeURIComponent(b.file));
+          if (refresh.ok && currentFile === b.file) fresh = (await refresh.json()).blocks || [];
+        } finally {
+          if (text !== b.content && project === repo) {
+            const updated = fresh.find(item=>item.id===b.id && item.content.trim()===text.trim());
+            recorded?.(auto ? "Manuscript autosaved" : "Manuscript edited",updated);
+          }
+        }
         if (refresh.ok && currentFile === b.file) {
-          const fresh = (await refresh.json()).blocks || [];
           if (project !== repo) { endTask(op, "saved to thesis"); return true; }
           if (auto && allBlocks.includes(b)) {
             const next = fresh.find(item => item.id === b.id);
@@ -1078,7 +1103,7 @@ window.RefinerUX = (() => {
     setInterval(() => tickReminder(), 30000);
     renderRail();
   }
-  return {install, init, setAutosave, remember, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
+  return {microphoneBusy: () => Boolean(recording || recorderPending || tasks.get("transcription")?.running), install, init, setAutosave, remember, stopQuestionSpeech, readQuestions, startQuestionRecording, transcribeAnswer,
     applyTranscript, saveAnswer, tickReminder, progressCounts, flushPersistence, captureInputs, prepareReadingAnswers, searchContext,
     // Testable state, never contains raw audio. No telemetry or automatic inference.
     debug: () => ({saved,tasks,recording,compileState,storageWarning,writeChain})};

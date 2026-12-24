@@ -43,7 +43,8 @@ def test_picture_figure_has_local_cropped_preview(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "FIG_PREVIEW_DIR", tmp_path / "figures")
     monkeypatch.delenv("COWRITER_TRUSTED_COMPILE", raising=False)
     source = (DEMO / "ch2_Body/main.tex").read_text()
-    figure = source[source.rindex(r"\begin{figure}"):source.rindex(r"\end{figure}") + len(r"\end{figure}")]
+    picture = source.index(r"\begin{picture}")
+    figure = source[source.rfind(r"\begin{figure}", 0, picture):source.index(r"\end{figure}", picture) + len(r"\end{figure}")]
     result = server.render_figure_preview("ch2_Body/main.tex", figure)
     assert result["ok"], result
     png = (server.FIG_PREVIEW_DIR / result["preview_url"].rsplit("/", 1)[-1]).read_bytes()

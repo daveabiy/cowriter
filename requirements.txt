@@ -1,5 +1,6 @@
 # Cowriter's server uses only the Python standard library (Python >= 3.12).
 # Optional features:
+PyMuPDF>=1.26.5,<2  # Preserve Layout PDF editing
 cryptography     # ChatGPT sign-in (ID-token signature verification)
 faster-whisper   # voice dictation
 piper-tts        # read-aloud
